@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
 import { Mail, CheckCircle2, AlertTriangle, XCircle, ArrowRight, RefreshCw, Sparkles } from 'lucide-react';
 
@@ -8,6 +9,7 @@ type VerificationState = 'loading' | 'waiting' | 'success' | 'expired' | 'invali
 export const VerifyEmail: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { user, organization, refreshProfile } = useAuth();
   const token = searchParams.get('token');
   const emailParam = searchParams.get('email') || '';
 
@@ -27,6 +29,9 @@ export const VerifyEmail: React.FC = () => {
       try {
         const res = await api.verifyEmail(token);
         setMessage(res.message || 'Email verified successfully.');
+        if (localStorage.getItem('onceclic_token')) {
+          await refreshProfile().catch(() => {});
+        }
         setState('success');
       } catch (err: any) {
         if (err.code === 'TOKEN_EXPIRED') {
@@ -41,6 +46,18 @@ export const VerifyEmail: React.FC = () => {
 
     performVerification();
   }, [token]);
+
+  const handleContinueAfterVerify = () => {
+    if (!user && !localStorage.getItem('onceclic_token')) {
+      navigate(email ? `/login?email=${encodeURIComponent(email)}` : '/login');
+      return;
+    }
+    if (organization?.businessType === 'ONBOARDING_REQUIRED') {
+      navigate('/onboarding');
+      return;
+    }
+    navigate('/app');
+  };
 
   const handleResend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,7 +177,7 @@ export const VerifyEmail: React.FC = () => {
               </p>
 
               <button
-                onClick={() => navigate('/login')}
+                onClick={handleContinueAfterVerify}
                 className="w-full inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-medium py-3 px-4 rounded-xl shadow-lg shadow-emerald-500/25 transition text-sm"
               >
                 Continue to ONCEClic

@@ -121,13 +121,19 @@ export async function runWebsiteVoiceV1Tests() {
     [`bs_${orgId}`, orgId, JSON.stringify(businessHours)]
   );
 
+  const futureApptDate = new Date(Date.now() + 7 * 86400000);
+  while (futureApptDate.getUTCDay() === 0 || futureApptDate.getUTCDay() === 6) {
+    futureApptDate.setUTCDate(futureApptDate.getUTCDate() + 1);
+  }
+  const futureDateStr = futureApptDate.toISOString().split('T')[0];
+
   // Test check_calendar_availability tool
   const availResult = await VoiceService.executeVoiceTool({
     callId: `call_test_${Date.now()}`,
     organizationId: orgId,
     toolName: 'check_calendar_availability',
     args: {
-      date: '2026-12-01',
+      date: futureDateStr,
       durationMinutes: 30,
     },
   });
@@ -142,8 +148,8 @@ export async function runWebsiteVoiceV1Tests() {
       customerName: 'Sarah Jenkins',
       customerPhone: '+14155552671',
       customerEmail: 'sarah@example.com',
-      startTime: '2026-12-01T10:00:00Z',
-      endTime: '2026-12-01T10:30:00Z',
+      startTime: `${futureDateStr}T10:00:00Z`,
+      endTime: `${futureDateStr}T10:30:00Z`,
       serviceName: 'Consultation',
     },
   });
@@ -170,8 +176,8 @@ export async function runWebsiteVoiceV1Tests() {
     args: {
       customerName: 'Another Visitor',
       customerPhone: '+14155559999',
-      startTime: '2026-12-01T10:00:00Z',
-      endTime: '2026-12-01T10:30:00Z',
+      startTime: `${futureDateStr}T10:00:00Z`,
+      endTime: `${futureDateStr}T10:30:00Z`,
       serviceName: 'Consultation',
     },
   });
@@ -193,7 +199,7 @@ export async function runWebsiteVoiceV1Tests() {
     toolName: 'reschedule_appointment',
     args: {
       appointmentId: bookResult.appointmentId,
-      newStartTime: '2026-12-01T14:00:00Z',
+      newStartTime: `${futureDateStr}T14:00:00Z`,
     },
   });
   assert.strictEqual(rescheduleResult.success, true, 'Reschedule must succeed');

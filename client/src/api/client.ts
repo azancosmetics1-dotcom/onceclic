@@ -32,6 +32,8 @@ import {
   TelephonyCountryInfo,
   AvailablePhoneNumber,
   PaidPlanTier,
+  WidgetSettings,
+  AdminTrialRecord,
 } from '@onceclic/shared';
 
 
@@ -222,6 +224,17 @@ class ApiClient {
     });
   }
 
+  async getWidgetSettings(): Promise<WidgetSettings> {
+    return this.request('/orgs/widget-settings');
+  }
+
+  async updateWidgetSettings(data: Partial<WidgetSettings>): Promise<WidgetSettings> {
+    return this.request('/orgs/widget-settings', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
   async completeOnboarding(data: {
     industry: string;
     businessKnowledge: string;
@@ -298,9 +311,19 @@ class ApiClient {
     return this.request(`/appointments${query}`);
   }
 
-  async getAppointmentSlots(date: string, duration?: number): Promise<AvailableSlot[]> {
-    const query = `?date=${date}${duration ? `&duration=${duration}` : ''}`;
-    return this.request(`/appointments/slots${query}`);
+  async getAppointmentSlots(
+    date: string,
+    duration?: number,
+    serviceName?: string,
+    serviceId?: string,
+    partySize?: number
+  ): Promise<AvailableSlot[]> {
+    const params = new URLSearchParams({ date });
+    if (duration) params.set('duration', String(duration));
+    if (serviceName) params.set('serviceName', serviceName);
+    if (serviceId) params.set('serviceId', serviceId);
+    if (partySize !== undefined) params.set('partySize', String(partySize));
+    return this.request(`/appointments/slots?${params.toString()}`);
   }
 
   async bookAppointment(data: any): Promise<Appointment> {
@@ -455,9 +478,23 @@ class ApiClient {
     });
   }
 
-  async getPublicAppointmentSlots(orgSlug: string, date: string, duration?: number): Promise<AvailableSlot[]> {
-    const query = `?orgSlug=${orgSlug}&date=${date}${duration ? `&duration=${duration}` : ''}`;
-    return this.request(`/public/chat/slots${query}`);
+  async getPublicAppointmentSlots(
+    orgSlug: string,
+    date: string,
+    durationOrOptions?:
+      | number
+      | { duration?: number; serviceName?: string; serviceId?: string; partySize?: number }
+  ): Promise<AvailableSlot[]> {
+    const params = new URLSearchParams({ orgSlug, date });
+    if (typeof durationOrOptions === 'number') {
+      if (durationOrOptions > 0) params.set('duration', String(durationOrOptions));
+    } else if (durationOrOptions) {
+      if (durationOrOptions.duration) params.set('duration', String(durationOrOptions.duration));
+      if (durationOrOptions.serviceName) params.set('serviceName', durationOrOptions.serviceName);
+      if (durationOrOptions.serviceId) params.set('serviceId', durationOrOptions.serviceId);
+      if (durationOrOptions.partySize !== undefined) params.set('partySize', String(durationOrOptions.partySize));
+    }
+    return this.request(`/public/chat/slots?${params.toString()}`);
   }
 
   async bookPublicAppointment(data: any): Promise<Appointment> {
@@ -868,6 +905,19 @@ class ApiClient {
     salonSettings?: any;
   }): Promise<any> {
     return this.request('/voice/industry-config', { method: 'PUT', body: JSON.stringify(data) });
+  }
+
+  // ─── Admin Platform Visibility ────────────────────────────────────────────
+
+  async getAdminTrials(params?: { status?: string; search?: string }): Promise<{
+    trials: AdminTrialRecord[];
+    summary: { total: number; active: number; consumed: number; expired: number; converted: number };
+  }> {
+    const searchParams = new URLSearchParams();
+    if (params?.status) searchParams.set('status', params.status);
+    if (params?.search) searchParams.set('search', params.search);
+    const qs = searchParams.toString() ? `?${searchParams.toString()}` : '';
+    return this.request(`/admin/trials${qs}`);
   }
 
   // ─── Voice Recording Playback ─────────────────────────────────────────────

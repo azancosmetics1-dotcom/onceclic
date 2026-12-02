@@ -996,7 +996,14 @@ export class IntegrationService {
     timeMin: string, // ISO 8601
     timeMax: string  // ISO 8601
   ): Promise<Array<{ start: number; end: number }>> {
+    const conn = await db.getOne<{ is_active: boolean }>(
+      'SELECT is_active FROM calendar_connections WHERE organization_id = $1',
+      [organizationId]
+    );
+    const hasActiveDirectCalendar = Boolean(conn?.is_active);
+
     // 1. Primary: Composio Managed OAuth
+    let composioConnected = false;
     if (ComposioService.isAvailable()) {
       try {
         const busyPeriods = await ComposioService.getCalendarBusyPeriods(organizationId, timeMin, timeMax);
@@ -1005,48 +1012,56 @@ export class IntegrationService {
         }
       } catch (composioErr) {
         console.warn('[IntegrationService] Composio free-busy check notice:', composioErr);
+        try {
+          const acc = await ComposioService.getConnectedAccount(organizationId, 'googlecalendar');
+          composioConnected = Boolean(acc?.isConnected);
+        } catch {
+          composioConnected = false;
+        }
+        if (composioConnected && !hasActiveDirectCalendar) {
+          throw new Error('Unable to verify external calendar availability via Composio.');
+        }
       }
     }
 
     // 2. Secondary: Direct Google OAuth token fallback
+    if (!hasActiveDirectCalendar) {
+      return [];
+    }
+
     const accessToken = await this.getValidAccessToken(organizationId);
     if (!accessToken) {
-      return [];
+      throw new Error('Google Calendar is connected for this organization, but the access token could not be refreshed.');
     }
 
-    try {
-      const body = {
-        timeMin,
-        timeMax,
-        items: [{ id: 'primary' }],
-      };
+    const body = {
+      timeMin,
+      timeMax,
+      items: [{ id: 'primary' }],
+    };
 
-      const res = await fetch('https://www.googleapis.com/calendar/v3/freeBusy', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      });
+    const res = await fetch('https://www.googleapis.com/calendar/v3/freeBusy', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
 
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        console.warn('[Google Calendar FreeBusy Error]', errorData);
-        return [];
-      }
-
-      const data = (await res.json()) as any;
-      const busyList = data?.calendars?.primary?.busy || [];
-
-      return busyList.map((item: any) => ({
-        start: new Date(item.start).getTime(),
-        end: new Date(item.end).getTime(),
-      }));
-    } catch (err: any) {
-      console.error('[Google Calendar FreeBusy Exception]', err.message || err);
-      return [];
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({}));
+      console.warn('[Google Calendar FreeBusy Error]', errorData);
+      throw new Error(`Google Calendar freeBusy check failed with status ${res.status}.`);
     }
+
+    const data = (await res.json()) as any;
+    const busyList = data?.calendars?.primary?.busy || [];
+
+    return busyList.map((item: any) => ({
+      start: new Date(item.start).getTime(),
+      end: new Date(item.end).getTime(),
+    }));
   }
 
   /**

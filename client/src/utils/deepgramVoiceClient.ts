@@ -73,6 +73,12 @@ export class DeepgramVoiceClient {
   private activeResponseId: string | null = null;
   private isInterrupted: boolean = false;
   private lastSubmittedTranscript: string = '';
+  private lastSubmittedTime: number = 0;
+  private lastSubmittedAudioStart: number | null = null;
+  private newSpeechDetected: boolean = false;
+  private isSubmittingTurn: boolean = false;
+  private activeTurnAbortController: AbortController | null = null;
+  private activeTurnToken: string | null = null;
 
   private ws: WebSocket | null = null;
   private status: VoiceSessionStatus = 'idle';
@@ -420,6 +426,7 @@ export class DeepgramVoiceClient {
 
     // ── Deepgram Nova-2 / STT (listen) Events ──
     if (eventType === 'SpeechStarted' || msg.speech_started === true) {
+      this.newSpeechDetected = true;
       this.handleBargeIn('STT_SPEECH_STARTED');
       return;
     }
@@ -427,18 +434,50 @@ export class DeepgramVoiceClient {
     if (eventType === 'Results' || msg.channel?.alternatives) {
       const alt = msg.channel?.alternatives?.[0];
       const transcript = alt?.transcript?.trim();
-      const isSpeechFinal = Boolean(msg.speech_final || msg.is_final);
+      const isSpeechFinal = msg.speech_final !== undefined ? Boolean(msg.speech_final) : Boolean(msg.is_final);
 
       if (transcript) {
         if (!isSpeechFinal) {
           // Interim customer transcript for UI display
+          this.newSpeechDetected = true;
           this.callbacks.onTranscript?.('user', transcript, 'interim_turn');
         } else {
-          // Final customer turn: deduplicate against immediate last transcript
-          if (transcript !== this.lastSubmittedTranscript) {
-            this.lastSubmittedTranscript = transcript;
-            await this.submitFinalTranscript(transcript);
+          // Final customer turn: guard against duplicate submissions and race conditions
+          if (
+            this.isSubmittingTurn ||
+            this.isCallEnded ||
+            this.pendingCallEnd ||
+            (this.responseState as VoiceResponseState) === 'TERMINATED'
+          ) {
+            return;
           }
+          const now = Date.now();
+          const hasAudioStart = typeof msg.start === 'number' && Number.isFinite(msg.start);
+          const isSameAudioSegment =
+            hasAudioStart &&
+            this.lastSubmittedAudioStart !== null &&
+            Math.abs(msg.start - this.lastSubmittedAudioStart) < 0.05;
+          const isNewAudioSegment =
+            hasAudioStart &&
+            this.lastSubmittedAudioStart !== null &&
+            msg.start >= this.lastSubmittedAudioStart + 0.05;
+          const isDuplicateTranscriptWindow =
+            !isNewAudioSegment &&
+            transcript === this.lastSubmittedTranscript &&
+            !this.newSpeechDetected &&
+            now - this.lastSubmittedTime < 3500;
+
+          if (isSameAudioSegment || isDuplicateTranscriptWindow) {
+            console.log('[DeepgramVoiceClient] Duplicate finalized transcript ignored:', transcript);
+            return;
+          }
+          this.newSpeechDetected = false;
+          this.lastSubmittedTranscript = transcript;
+          this.lastSubmittedTime = now;
+          if (hasAudioStart) {
+            this.lastSubmittedAudioStart = msg.start;
+          }
+          await this.submitFinalTranscript(transcript);
         }
       }
       return;
@@ -1092,6 +1131,14 @@ export class DeepgramVoiceClient {
     this.activeResponseId = null;
     this.suppressAudio = true;
     this.interruptPlayback();
+    if (this.activeTurnAbortController) {
+      try {
+        this.activeTurnAbortController.abort();
+      } catch {}
+      this.activeTurnAbortController = null;
+    }
+    this.activeTurnToken = null;
+    this.isSubmittingTurn = false;
     this.responseState = 'CUSTOMER_TURNING';
     this.setStatus('listening');
     this.currentTurnRole = 'user';
@@ -1103,17 +1150,26 @@ export class DeepgramVoiceClient {
    */
   public async submitFinalTranscript(transcript: string): Promise<any> {
     const cleanText = transcript.trim();
-    if (!cleanText || this.isCallEnded || this.responseState === 'TERMINATED') {
+    if (!cleanText || this.isCallEnded || this.pendingCallEnd || (this.responseState as VoiceResponseState) === 'TERMINATED') {
       return null;
     }
+    if (this.isSubmittingTurn) {
+      return null;
+    }
+    this.isSubmittingTurn = true;
 
     this.turnSequence++;
     const turnId = `turn_user_${this.turnSequence}_${Date.now()}`;
+    this.activeTurnToken = turnId;
     this.callbacks.onTranscript?.('user', cleanText, turnId);
 
     this.isInterrupted = false;
     this.responseState = 'CUSTOMER_TURNING';
     this.setStatus('connecting');
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this.activeTurnAbortController = controller;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 15000) : null;
 
     try {
       const fetchImpl = typeof window !== 'undefined' && window.fetch ? window.fetch.bind(window) : global.fetch;
@@ -1125,7 +1181,9 @@ export class DeepgramVoiceClient {
         body: JSON.stringify({
           sessionTicket: this.sessionTicket,
           userTranscript: cleanText,
+          clientTurnId: turnId,
         }),
+        signal: controller?.signal,
       });
 
       if (!res.ok) {
@@ -1138,9 +1196,19 @@ export class DeepgramVoiceClient {
         throw new Error(data.error || 'Voice turn failed on server');
       }
 
+      // If call is ended by server (e.g. goodbye), stop microphone immediately
+      if (data.callEnded) {
+        this.isCallEnded = true;
+        this.pendingCallEnd = true;
+        if (this.mediaStream) {
+          this.mediaStream.getTracks().forEach((track) => track.stop());
+          this.mediaStream = null;
+        }
+      }
+
       // Interruption guard during network latency:
       // If customer interrupted while the server was working, drop response immediately!
-      if (this.isInterrupted || (this.responseState as VoiceResponseState) === 'TERMINATED') {
+      if (this.isInterrupted || this.activeTurnToken !== turnId || (this.responseState as VoiceResponseState) === 'TERMINATED') {
         console.log('[DeepgramVoiceClient] Customer interrupted during server turn; dropping stale response');
         return data;
       }
@@ -1160,13 +1228,36 @@ export class DeepgramVoiceClient {
 
       if (audioBase64) {
         this.playTurnAudio(responseId, audioBase64, sampleRate || 24000, callEnded);
+      } else if (callEnded) {
+        this.stop('NORMAL_END').catch(() => {});
+      } else {
+        this.responseState = 'RESPONSE_COMPLETED';
+        this.setStatus('listening');
       }
 
       return data;
     } catch (err: any) {
-      console.error('[DeepgramVoiceClient] Error processing voice turn:', err);
-      this.setStatus('listening');
+      if (err?.name === 'AbortError') {
+        console.log('[DeepgramVoiceClient] Voice turn request aborted/cancelled');
+      } else {
+        console.error('[DeepgramVoiceClient] Error processing voice turn:', err);
+      }
+      if (
+        this.activeTurnToken === turnId &&
+        !this.isCallEnded &&
+        !this.pendingCallEnd &&
+        (this.responseState as VoiceResponseState) !== 'TERMINATED'
+      ) {
+        this.setStatus('listening');
+      }
       return null;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      if (this.activeTurnToken === turnId) {
+        this.isSubmittingTurn = false;
+        this.activeTurnAbortController = null;
+        this.activeTurnToken = null;
+      }
     }
   }
 
@@ -1342,6 +1433,19 @@ export class DeepgramVoiceClient {
     this.cleanedUp = true;
     this.responseState = 'TERMINATED';
     this.suppressAudio = true;
+
+    if (this.activeTurnAbortController) {
+      try {
+        this.activeTurnAbortController.abort();
+      } catch {}
+      this.activeTurnAbortController = null;
+    }
+    this.activeTurnToken = null;
+    this.isSubmittingTurn = false;
+    this.lastSubmittedTranscript = '';
+    this.lastSubmittedTime = 0;
+    this.lastSubmittedAudioStart = null;
+    this.newSpeechDetected = false;
 
     this.clearTimer();
     if (this.holdDrainTimer) {

@@ -2,10 +2,12 @@ import { Router, Request, Response } from 'express';
 import { db } from '../db';
 import { ConversationService } from '../services/ConversationService';
 import { AppointmentService } from '../services/AppointmentService';
+import { SalonService } from '../services/SalonService';
 import { VoiceService } from '../services/voice/VoiceService';
 import { DeepgramVoiceAgentService } from '../services/voice/DeepgramVoiceAgentService';
 import { ModularVoiceService } from '../services/voice/ModularVoiceService';
 import { rateLimit } from '../middleware/rateLimitMiddleware';
+import { validateAndNormalizeWidgetSettings } from '../utils/widgetSettings';
 import { ConversationChannel, SubscriptionStatus } from '@onceclic/shared';
 import jwt from 'jsonwebtoken';
 import { config } from '../config';
@@ -30,7 +32,7 @@ router.get('/org/:slug', async (req: Request, res: Response, next) => {
     }
 
     const settings = await db.getOne(
-      'SELECT services, business_hours, website_chat_enabled, contact_instructions, reservation_settings FROM business_settings WHERE organization_id = $1',
+      'SELECT services, business_hours, website_chat_enabled, contact_instructions, reservation_settings, widget_settings FROM business_settings WHERE organization_id = $1',
       [org.id]
     );
 
@@ -38,6 +40,15 @@ router.get('/org/:slug', async (req: Request, res: Response, next) => {
       "SELECT name, role_title, greeting_message FROM ai_employees WHERE organization_id = $1 AND status = 'ACTIVE' LIMIT 1",
       [org.id]
     );
+
+    const widgetSettings = validateAndNormalizeWidgetSettings(settings?.widget_settings, {
+      orgName: org.name,
+      defaultGreeting: aiEmployee?.greeting_message || `Hi! Welcome to ${org.name}. How can I assist you today?`,
+      websiteChatEnabled: settings?.website_chat_enabled ?? true,
+      strict: false,
+    });
+    const websiteChatEnabled =
+      settings?.website_chat_enabled === false ? false : widgetSettings.websiteChatEnabled !== false;
 
     const assistantRow = await db.getOne<{
       vapi_assistant_id: string | null;
@@ -78,12 +89,19 @@ router.get('/org/:slug', async (req: Request, res: Response, next) => {
           name: aiEmployee?.name || 'Luna',
           roleTitle: aiEmployee?.role_title || 'AI Receptionist',
           greetingMessage:
+            widgetSettings.welcomeMessage ||
             aiEmployee?.greeting_message ||
             `Hi! Welcome to ${org.name}. How can I assist you today?`,
         },
-        websiteChatEnabled: settings?.website_chat_enabled ?? true,
+        websiteChatEnabled,
+        widgetSettings,
         voiceAssistant,
-        services: settings?.services ? (typeof settings.services === 'string' ? JSON.parse(settings.services) : settings.services) : [],
+        services: (settings?.services
+          ? typeof settings.services === 'string'
+            ? JSON.parse(settings.services)
+            : settings.services
+          : []
+        ).filter((s: any) => s && s.isActive !== false),
         businessHours: settings?.business_hours ? (typeof settings.business_hours === 'string' ? JSON.parse(settings.business_hours) : settings.business_hours) : [],
         reservationSettings: settings?.reservation_settings ? (typeof settings.reservation_settings === 'string' ? JSON.parse(settings.reservation_settings) : settings.reservation_settings) : null,
       },
@@ -92,6 +110,51 @@ router.get('/org/:slug', async (req: Request, res: Response, next) => {
     next(err);
   }
 });
+
+// Public widget configuration endpoint consumed by widget.js
+const handlePublicWidgetConfig = async (req: Request, res: Response, next: any) => {
+  try {
+    const { slug } = req.params;
+    const org = await db.getOne<{ id: string; name: string; slug: string }>(
+      'SELECT id, name, slug FROM organizations WHERE (slug = $1 OR id = $1) AND is_active = TRUE',
+      [slug]
+    );
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Business not found.' });
+    }
+    const settings = await db.getOne<{ widget_settings?: any; website_chat_enabled?: boolean }>(
+      'SELECT widget_settings, website_chat_enabled FROM business_settings WHERE organization_id = $1',
+      [org.id]
+    );
+    const aiEmployee = await db.getOne<{ greeting_message?: string }>(
+      "SELECT greeting_message FROM ai_employees WHERE organization_id = $1 AND status = 'ACTIVE' LIMIT 1",
+      [org.id]
+    );
+    const widgetSettings = validateAndNormalizeWidgetSettings(settings?.widget_settings, {
+      orgName: org.name,
+      defaultGreeting: aiEmployee?.greeting_message || `Hi! Welcome to ${org.name}. How can I assist you today?`,
+      websiteChatEnabled: settings?.website_chat_enabled ?? true,
+      strict: false,
+    });
+    const websiteChatEnabled =
+      settings?.website_chat_enabled === false ? false : widgetSettings.websiteChatEnabled !== false;
+
+    res.json({
+      success: true,
+      data: {
+        orgSlug: org.slug,
+        orgName: org.name,
+        websiteChatEnabled,
+        widgetSettings,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+router.get('/widget-config/:slug', handlePublicWidgetConfig);
+router.get('/org/:slug/widget-config', handlePublicWidgetConfig);
 
 /**
  * Start or verify browser voice receptionist session for website visitors
@@ -160,7 +223,7 @@ router.post('/chat/org/:slug/voice-session', handlePublicVoiceSession);
  */
 const handlePublicVoiceTurn = async (req: Request, res: Response, next: any) => {
   try {
-    const { sessionTicket, userTranscript, conversationId } = req.body;
+    const { sessionTicket, userTranscript, conversationId, clientTurnId } = req.body;
     if (!sessionTicket || typeof userTranscript !== 'string') {
       return res.status(400).json({ success: false, error: 'sessionTicket and userTranscript are required' });
     }
@@ -168,6 +231,7 @@ const handlePublicVoiceTurn = async (req: Request, res: Response, next: any) => 
     const result = await ModularVoiceService.handleVoiceTurn({
       sessionTicket,
       userTranscript,
+      clientTurnId,
       conversationId,
       orgSlug: req.params.slug,
     });
@@ -249,6 +313,14 @@ router.post('/session', async (req: Request, res: Response, next) => {
     const org = await db.getOne('SELECT id, name, slug FROM organizations WHERE (slug = $1 OR id = $1) AND is_active = TRUE', [orgSlug]);
     if (!org) {
       return res.status(404).json({ success: false, error: 'Organization not found.' });
+    }
+
+    const chatSetting = await db.getOne<{ website_chat_enabled?: boolean }>(
+      'SELECT website_chat_enabled FROM business_settings WHERE organization_id = $1',
+      [org.id]
+    );
+    if (chatSetting?.website_chat_enabled === false) {
+      return res.status(403).json({ success: false, error: 'Website chat is currently disabled for this business.' });
     }
 
     const conversation = await ConversationService.getOrCreateConversation({
@@ -362,12 +434,22 @@ router.post('/message', async (req: Request, res: Response, next) => {
   }
 });
 
-// Public appointment available slots
+// Public appointment available slots (resolves configured service duration strictly from org catalog)
 router.get('/slots', async (req: Request, res: Response, next) => {
   try {
     const orgSlug = req.query.orgSlug as string;
     const date = req.query.date as string;
-    const duration = req.query.duration ? parseInt(req.query.duration as string, 10) : 30;
+    const serviceId = typeof req.query.serviceId === 'string' ? req.query.serviceId.trim() : undefined;
+    const serviceName = typeof req.query.serviceName === 'string' ? req.query.serviceName.trim() : undefined;
+    const rawPartySize = req.query.partySize;
+    let parsedPartySize: number | undefined;
+    if (rawPartySize !== undefined && rawPartySize !== '') {
+      const n = Number(rawPartySize);
+      if (!Number.isInteger(n) || n < 1) {
+        return res.status(400).json({ success: false, error: 'partySize must be a positive integer.' });
+      }
+      parsedPartySize = n;
+    }
 
     if (!orgSlug || !date) {
       return res.status(400).json({ success: false, error: 'orgSlug and date are required.' });
@@ -378,9 +460,56 @@ router.get('/slots', async (req: Request, res: Response, next) => {
       return res.status(404).json({ success: false, error: 'Organization not found.' });
     }
 
-    const slots = await AppointmentService.getAvailableSlots(org.id, date, duration);
-    res.json({ success: true, data: slots });
-  } catch (err) {
+    let resolvedDuration = 30;
+    const serviceMeta = await AppointmentService.resolveServiceMetadata(org.id, serviceName, serviceId);
+    if (serviceId || serviceName) {
+      if (!serviceMeta.matchedConfigured) {
+        return res.status(400).json({
+          success: false,
+          error: 'Requested service was not found for this organization.',
+        });
+      }
+      resolvedDuration = serviceMeta.durationMinutes;
+    } else if (serviceMeta.hasConfiguredServices) {
+      // Do not allow client-supplied ?duration to override organization's configured services
+      const settingsRow = await db.getOne<{ services: any }>(
+        'SELECT services FROM business_settings WHERE organization_id = $1',
+        [org.id]
+      );
+      let firstConfiguredDuration: number | undefined;
+      try {
+        const list = typeof settingsRow?.services === 'string' ? JSON.parse(settingsRow.services) : settingsRow?.services;
+        const firstActive = Array.isArray(list)
+          ? list.find((s: any) => s && s.isActive !== false && Number(s.durationMinutes) > 0)
+          : undefined;
+        if (firstActive && Number(firstActive.durationMinutes) > 0) {
+          firstConfiguredDuration = Math.round(Number(firstActive.durationMinutes));
+        }
+      } catch {}
+      if (!firstConfiguredDuration) {
+        try {
+          const salonFirst = await db.getOne<{ duration_minutes: number }>(
+            'SELECT duration_minutes FROM salon_services WHERE organization_id = $1 AND is_active = TRUE LIMIT 1',
+            [org.id]
+          );
+          if (salonFirst?.duration_minutes && Number(salonFirst.duration_minutes) > 0) {
+            firstConfiguredDuration = Math.round(Number(salonFirst.duration_minutes));
+          }
+        } catch {}
+      }
+      resolvedDuration = firstConfiguredDuration ?? 30;
+    }
+
+    const slots = await AppointmentService.getAvailableSlots(org.id, date, resolvedDuration, parsedPartySize);
+    res.json({ success: true, data: slots, durationMinutes: resolvedDuration });
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    if (/invalid date|party size/i.test(msg)) {
+      return res.status(400).json({ success: false, error: msg });
+    }
+    if (/unable to verify|calendar.*failed|access token could not be refreshed/i.test(msg)) {
+      return res.status(503).json({ success: false, error: msg });
+    }
     next(err);
   }
 });
@@ -388,22 +517,8 @@ router.get('/slots', async (req: Request, res: Response, next) => {
 // Public appointment booking
 router.post('/book', async (req: Request, res: Response, next) => {
   try {
-    const { orgSlug, serviceId, serviceName, customerName, customerEmail, customerPhone, startTime, notes, conversationId } = req.body;
-
-    if (!orgSlug || !serviceName || !customerName || !customerEmail || !startTime) {
-      return res.status(400).json({
-        success: false,
-        error: 'orgSlug, serviceName, customerName, customerEmail, and startTime are required.',
-      });
-    }
-
-    const org = await db.getOne('SELECT id FROM organizations WHERE (slug = $1 OR id = $1) AND is_active = TRUE', [orgSlug]);
-    if (!org) {
-      return res.status(404).json({ success: false, error: 'Organization not found.' });
-    }
-
-    const appointment = await AppointmentService.bookAppointment({
-      organizationId: org.id,
+    const {
+      orgSlug,
       serviceId,
       serviceName,
       customerName,
@@ -412,10 +527,95 @@ router.post('/book', async (req: Request, res: Response, next) => {
       startTime,
       notes,
       conversationId,
-    });
+      partySize,
+      seatingPreference,
+    } = req.body;
+
+    if (!orgSlug || (!serviceName && !serviceId) || !customerName || (!customerEmail && !customerPhone) || !startTime) {
+      return res.status(400).json({
+        success: false,
+        error: 'orgSlug, serviceName or serviceId, customerName, customerEmail or customerPhone, and startTime are required.',
+      });
+    }
+
+    const org = await db.getOne<{ id: string; business_type?: string }>(
+      'SELECT id, business_type FROM organizations WHERE (slug = $1 OR id = $1) AND is_active = TRUE',
+      [orgSlug]
+    );
+    if (!org) {
+      return res.status(404).json({ success: false, error: 'Organization not found.' });
+    }
+
+    const settingsRow = await db.getOne<{ industry_type?: string }>(
+      'SELECT industry_type FROM business_settings WHERE organization_id = $1',
+      [org.id]
+    );
+    const effectiveType = `${org.business_type || ''} ${settingsRow?.industry_type || ''}`.toLowerCase();
+    const isRestaurant = effectiveType.includes('restaurant');
+
+    let resolvedPartySize: number | undefined;
+    if (partySize !== undefined && partySize !== null && partySize !== '') {
+      const parsed = Number(partySize);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        return res.status(400).json({ success: false, error: 'Invalid party size.' });
+      }
+      resolvedPartySize = parsed;
+    } else if (isRestaurant) {
+      const notesMatch = typeof notes === 'string' ? notes.match(/party\s*size\s*:\s*(\d+)/i) : null;
+      resolvedPartySize = notesMatch ? Math.max(1, parseInt(notesMatch[1], 10)) : 2;
+    }
+
+    const cleanPhone = typeof customerPhone === 'string' ? customerPhone.trim() : '';
+    const cleanEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
+    const effectiveEmail =
+      cleanEmail || `${cleanPhone.replace(/[^\d]/g, '') || 'guest'}@public-visitor.onceclic.com`;
+
+    const appointment =
+      isRestaurant || resolvedPartySize !== undefined
+        ? await SalonService.bookSalonAppointment({
+            organizationId: org.id,
+            serviceId,
+            serviceName: serviceName || serviceId,
+            customerName: String(customerName).trim(),
+            customerEmail: effectiveEmail,
+            customerPhone: cleanPhone || undefined,
+            startTime,
+            verifyAvailabilityBeforeInsert: true,
+            requireConfiguredService: true,
+            partySize: resolvedPartySize,
+            seatingPreference: typeof seatingPreference === 'string' ? seatingPreference.trim() : undefined,
+            source: 'AI',
+            notes,
+            conversationId,
+            dispatchPostBookingSideEffects: true,
+          })
+        : await AppointmentService.bookAppointment({
+            organizationId: org.id,
+            serviceId,
+            serviceName: serviceName || serviceId,
+            customerName: String(customerName).trim(),
+            customerEmail: effectiveEmail,
+            customerPhone: cleanPhone || undefined,
+            startTime,
+            verifyAvailabilityBeforeInsert: true,
+            requireConfiguredService: true,
+            source: 'AI',
+            notes,
+            conversationId,
+          });
 
     res.status(201).json({ success: true, data: appointment });
-  } catch (err) {
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    if (/already been booked|conflicts with an external calendar|staff member is already booked|not available|don't have capacity|seats reserved/i.test(msg)) {
+      return res.status(409).json({ success: false, error: msg });
+    }
+    if (/unable to verify|calendar.*failed|access token could not be refreshed/i.test(msg)) {
+      return res.status(503).json({ success: false, error: msg });
+    }
+    if (/outside business|outside staff|in the past|not configured|not found|invalid|after start time|maximum party size/i.test(msg)) {
+      return res.status(400).json({ success: false, error: msg });
+    }
     next(err);
   }
 });

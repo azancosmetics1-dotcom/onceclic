@@ -85,7 +85,7 @@ router.post('/browser/session', requirePermission('voice:read'), async (req: Req
  */
 router.post('/turn', requirePermission('voice:read'), async (req: Request, res: Response, next) => {
   try {
-    const { sessionTicket, userTranscript, conversationId } = req.body;
+    const { sessionTicket, userTranscript, conversationId, clientTurnId } = req.body;
     if (!sessionTicket || typeof userTranscript !== 'string') {
       return res.status(400).json({ success: false, error: 'sessionTicket and userTranscript are required' });
     }
@@ -93,6 +93,7 @@ router.post('/turn', requirePermission('voice:read'), async (req: Request, res: 
     const result = await ModularVoiceService.handleVoiceTurn({
       sessionTicket,
       userTranscript,
+      clientTurnId,
       conversationId,
     });
 

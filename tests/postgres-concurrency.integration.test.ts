@@ -258,11 +258,69 @@ export async function runPostgresConcurrencyIntegrationTests(): Promise<{ ran: b
     assert.equal(verifyFinal.rows[0].release_status, 'RELEASED', 'Release status must remain RELEASED');
     console.log('  ✓ 5. Real PostgreSQL: Released numbers remain strictly locked against late reactivations');
 
+    // -------------------------------------------------------------------------
+    // TEST 6: Concurrent staff_id IS NULL bookings serialized by pg_advisory_xact_lock
+    // -------------------------------------------------------------------------
+    const raceStartIso = new Date(Date.now() + 72 * 3600000).toISOString();
+    const raceEndIso = new Date(new Date(raceStartIso).getTime() + 30 * 60000).toISOString();
+    const raceOverlapStartIso = new Date(new Date(raceStartIso).getTime() + 15 * 60000).toISOString();
+    const raceOverlapEndIso = new Date(new Date(raceStartIso).getTime() + 45 * 60000).toISOString();
+
+    const tryAtomicBook = async (
+      pgClient: PoolClient,
+      custName: string,
+      sIso: string,
+      eIso: string
+    ): Promise<'BOOKED' | 'CONFLICT'> => {
+      await pgClient.query('BEGIN');
+      try {
+        await pgClient.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+          `appt_org:${testOrgId}`,
+        ]);
+        const conflictCheck = await pgClient.query(
+          `SELECT id FROM appointments
+           WHERE organization_id = $1
+             AND status IN ('CONFIRMED', 'REQUESTED')
+             AND start_time < $2 AND end_time > $3
+           FOR UPDATE`,
+          [testOrgId, eIso, sIso]
+        );
+        if ((conflictCheck.rowCount || 0) > 0) {
+          await pgClient.query('ROLLBACK');
+          return 'CONFLICT';
+        }
+        await pgClient.query(
+          `INSERT INTO appointments (
+             id, organization_id, service_name, customer_name, customer_email,
+             start_time, end_time, status, calendar_sync_status, created_at, updated_at
+           ) VALUES ($1, $2, 'Dental Checkup', $3, 'race@example.com', $4, $5, 'CONFIRMED', 'NOT_SYNCED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+          [uuidv4(), testOrgId, custName, sIso, eIso]
+        );
+        await pgClient.query('COMMIT');
+        return 'BOOKED';
+      } catch (txErr) {
+        await pgClient.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      }
+    };
+
+    const [bookOutcomeA, bookOutcomeB] = await Promise.all([
+      tryAtomicBook(clientA, 'Caller Alpha', raceStartIso, raceEndIso),
+      tryAtomicBook(clientB, 'Caller Beta', raceOverlapStartIso, raceOverlapEndIso),
+    ]);
+    const outcomePair = [bookOutcomeA, bookOutcomeB].sort().join('+');
+    assert.equal(
+      outcomePair,
+      'BOOKED+CONFLICT',
+      `Exactly one concurrent unassigned (staff_id IS NULL) overlapping booking must commit; got ${bookOutcomeA}, ${bookOutcomeB}`
+    );
+    console.log('  ✓ 6. Real PostgreSQL: pg_advisory_xact_lock serializes concurrent overlapping unassigned bookings (1 winner, 1 conflict)');
+
     console.log('\n=======================================================================');
-    console.log('  ALL POSTGRESQL MULTI-CONNECTION INTEGRATION TESTS PASSED (5/5)!');
+    console.log('  ALL POSTGRESQL MULTI-CONNECTION INTEGRATION TESTS PASSED (6/6)!');
     console.log('=======================================================================\n');
 
-    return { ran: true, passed: true, message: 'All 5 PostgreSQL multi-connection concurrency tests passed successfully.' };
+    return { ran: true, passed: true, message: 'All 6 PostgreSQL multi-connection concurrency tests passed successfully.' };
   } finally {
     if (clientA) clientA.release();
     if (clientB) clientB.release();

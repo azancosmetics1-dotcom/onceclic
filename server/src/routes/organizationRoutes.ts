@@ -4,6 +4,7 @@ import { tenantIsolationMiddleware } from '../middleware/tenantIsolationMiddlewa
 import { requirePermission } from '../middleware/rbacMiddleware';
 import { db } from '../db';
 import { UserRole } from '@onceclic/shared';
+import { validateAndNormalizeWidgetSettings } from '../utils/widgetSettings';
 import { v4 as uuidv4 } from 'uuid';
 
 const router = Router();
@@ -24,7 +25,8 @@ router.get('/current', async (req: Request, res: Response, next) => {
     const settings = await db.getOne(
       `SELECT id, business_hours as "businessHours", services, cancellation_policy as "cancellationPolicy",
               contact_instructions as "contactInstructions", website_chat_enabled as "websiteChatEnabled",
-              email_answering_enabled as "emailAnsweringEnabled", reservation_settings as "reservationSettings"
+              email_answering_enabled as "emailAnsweringEnabled", reservation_settings as "reservationSettings",
+              widget_settings as "widgetSettings"
        FROM business_settings WHERE organization_id = $1`,
       [req.organizationId]
     );
@@ -33,6 +35,11 @@ router.get('/current', async (req: Request, res: Response, next) => {
       settings.businessHours = typeof settings.businessHours === 'string' ? JSON.parse(settings.businessHours) : settings.businessHours;
       settings.services = typeof settings.services === 'string' ? JSON.parse(settings.services) : settings.services;
       settings.reservationSettings = typeof settings.reservationSettings === 'string' ? JSON.parse(settings.reservationSettings) : settings.reservationSettings;
+      settings.widgetSettings = validateAndNormalizeWidgetSettings(settings.widgetSettings ?? settings.widget_settings, {
+        orgName: org?.name,
+        websiteChatEnabled: settings.websiteChatEnabled ?? settings.website_chat_enabled ?? true,
+        strict: false,
+      });
     }
 
     res.json({
@@ -126,6 +133,84 @@ const updateOrgHandler = async (req: Request, res: Response, next: any) => {
 
 router.put('/current', requirePermission('settings:manage'), updateOrgHandler);
 router.patch('/current', requirePermission('settings:manage'), updateOrgHandler);
+
+// Get widget customization settings for authenticated organization
+router.get('/widget-settings', requirePermission('settings:read'), async (req: Request, res: Response, next) => {
+  try {
+    const org = await db.getOne<{ name?: string; slug?: string }>(
+      'SELECT name, slug FROM organizations WHERE id = $1',
+      [req.organizationId]
+    );
+    const settings = await db.getOne<{ widget_settings?: any; website_chat_enabled?: boolean }>(
+      'SELECT widget_settings, website_chat_enabled FROM business_settings WHERE organization_id = $1',
+      [req.organizationId]
+    );
+    const aiEmployee = await db.getOne<{ greeting_message?: string }>(
+      "SELECT greeting_message FROM ai_employees WHERE organization_id = $1 AND status = 'ACTIVE' ORDER BY created_at ASC LIMIT 1",
+      [req.organizationId]
+    );
+
+    const normalized = validateAndNormalizeWidgetSettings(settings?.widget_settings, {
+      orgName: org?.name,
+      defaultGreeting: aiEmployee?.greeting_message,
+      websiteChatEnabled: settings?.website_chat_enabled ?? true,
+      strict: false,
+    });
+
+    res.json({ success: true, data: normalized });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Update widget customization settings for authenticated organization
+const updateWidgetSettingsHandler = async (req: Request, res: Response, next: any) => {
+  try {
+    const org = await db.getOne<{ name?: string }>(
+      'SELECT name FROM organizations WHERE id = $1',
+      [req.organizationId]
+    );
+    const existingSettings = await db.getOne<{ widget_settings?: any; website_chat_enabled?: boolean }>(
+      'SELECT widget_settings, website_chat_enabled FROM business_settings WHERE organization_id = $1',
+      [req.organizationId]
+    );
+
+    const normalized = validateAndNormalizeWidgetSettings(req.body, {
+      existingRaw: existingSettings?.widget_settings,
+      orgName: org?.name,
+      websiteChatEnabled: existingSettings?.website_chat_enabled ?? true,
+      strict: true,
+    });
+
+    await db.execute(
+      `UPDATE business_settings
+       SET widget_settings = $1,
+           website_chat_enabled = COALESCE($2, website_chat_enabled),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE organization_id = $3`,
+      [
+        JSON.stringify(normalized),
+        typeof normalized.websiteChatEnabled === 'boolean' ? normalized.websiteChatEnabled : null,
+        req.organizationId,
+      ]
+    );
+
+    res.json({
+      success: true,
+      message: 'Widget customization saved successfully.',
+      data: normalized,
+    });
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    if (/invalid|must be|too large|only png|expected/i.test(msg)) {
+      return res.status(400).json({ success: false, error: msg });
+    }
+    next(err);
+  }
+};
+
+router.put('/widget-settings', requirePermission('settings:manage'), updateWidgetSettingsHandler);
+router.patch('/widget-settings', requirePermission('settings:manage'), updateWidgetSettingsHandler);
 
 // Get members
 router.get('/members', requirePermission('org:read'), async (req: Request, res: Response, next) => {

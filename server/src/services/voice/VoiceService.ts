@@ -43,6 +43,15 @@ import { AuditService } from '../AuditService';
 import { PhoneNumberPricingService } from './PhoneNumberPricingService';
 import { PhoneNumberBillingService } from './PhoneNumberBillingService';
 import { config } from '../../config';
+import {
+  formatUtcToLocalDate,
+  formatUtcToLocalTime,
+  getLocalDateParts,
+  getLocalDateString,
+  isValidDateStr,
+  normalizeTimezone,
+  zonedLocalTimeToUtc,
+} from '../../utils/timezone';
 import crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -2968,29 +2977,44 @@ export class VoiceService {
           return { error: 'Date is required in YYYY-MM-DD format.' };
         }
 
-        // Validate YYYY-MM-DD format
+        // Validate YYYY-MM-DD format & real calendar date (rejects Feb 30, Apr 31, etc.)
         const dateMatch = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-        if (!dateMatch) {
-          return { error: 'Date must be formatted as YYYY-MM-DD (e.g. 2026-11-27).' };
+        if (!dateMatch || !isValidDateStr(dateStr)) {
+          return {
+            error: `Date "${dateStr}" is not a valid calendar date. Please ask the visitor to confirm a valid calendar date.`,
+          };
         }
+
+        const orgRow = await db.getOne<{ timezone?: string }>(
+          'SELECT timezone FROM organizations WHERE id = $1',
+          [orgId]
+        );
+        const orgTimezone = normalizeTimezone(orgRow?.timezone);
+        const todayParts = getLocalDateParts(new Date(), orgTimezone);
+        const todayIso = getLocalDateString(new Date(), orgTimezone);
 
         const reqYear = parseInt(dateMatch[1], 10);
-        const currentYear = new Date().getFullYear();
-        if (reqYear < currentYear) {
+        if (reqYear < todayParts.year) {
           return {
-            error: `Date ${dateStr} is in the past (year ${reqYear}). The current year is ${currentYear}. Please ask the visitor to clarify their requested date for ${currentYear}.`,
+            error: `Date ${dateStr} is in the past (year ${reqYear}). The current year is ${todayParts.year}. Please ask the visitor to clarify their requested date for ${todayParts.year}.`,
           };
         }
 
-        // Check if date is before today (UTC / business date)
-        const todayIso = new Date().toISOString().split('T')[0];
+        // Check if date is before today in organization's business timezone
         if (dateStr < todayIso) {
           return {
-            error: `Date ${dateStr} is in the past. Today is ${todayIso}. Please choose today or a future date.`,
+            error: `Date ${dateStr} is in the past. Today is ${todayIso} (${orgTimezone}). Please choose today or a future date.`,
           };
         }
 
-        const duration = args.durationMinutes || args.duration || 30;
+        const serviceMeta = await AppointmentService.resolveServiceMetadata(
+          orgId,
+          args.serviceName,
+          args.serviceId,
+          args.durationMinutes || args.duration
+        );
+        const duration = serviceMeta.durationMinutes;
+
         let slots;
         try {
           slots = await AppointmentService.getAvailableSlots(orgId, dateStr, duration);
@@ -3001,20 +3025,20 @@ export class VoiceService {
           };
         }
 
-        const availableSlots = slots.filter((s) => s.available).map((s) => ({
-          startTime: s.startTime,
-          displayTime: new Date(s.startTime).toLocaleTimeString('en-US', {
-            hour: 'numeric',
-            minute: '2-digit',
-            hour12: true,
-            timeZone: 'UTC',
-          }),
-        }));
+        const availableSlots = slots
+          .filter((s) => s.available)
+          .map((s) => ({
+            startTime: s.startTime,
+            endTime: s.endTime,
+            displayTime: formatUtcToLocalTime(s.startTime, orgTimezone),
+          }));
 
         if (availableSlots.length === 0) {
           return {
             date: dateStr,
-            serviceName: args.serviceName || undefined,
+            timezone: orgTimezone,
+            serviceName: serviceMeta.serviceName || args.serviceName || undefined,
+            durationMinutes: duration,
             hasAvailableSlots: false,
             message: `No available appointment slots found on ${dateStr}. Please ask the visitor for another date.`,
           };
@@ -3022,18 +3046,63 @@ export class VoiceService {
 
         return {
           date: dateStr,
-          serviceName: args.serviceName || undefined,
+          timezone: orgTimezone,
+          serviceName: serviceMeta.serviceName || args.serviceName || undefined,
+          durationMinutes: duration,
           hasAvailableSlots: true,
           availableSlotCount: availableSlots.length,
-          slots: availableSlots.slice(0, 5),
+          slots: args.includeAllSlots ? availableSlots : availableSlots.slice(0, 5),
           message: `Found ${availableSlots.length} available slots on ${dateStr}${args.serviceName ? ` for ${args.serviceName}` : ''}. Present 2-3 displayTime values and ask which one the visitor prefers. LOCK IN: date="${dateStr}"${args.serviceName ? `, service="${args.serviceName}"` : ''}. When visitor picks a time, match it to the nearest displayTime above and use that slot's exact startTime ISO string when calling the booking tool.`,
         };
       }
 
       // 2. Tool: create_appointment / book_appointment
       if (toolName === 'create_appointment' || toolName === 'book_appointment') {
-        const { serviceName, customerName, customerPhone, customerEmail, startTime, date, time, dateTime, notes, staffId, durationMinutes } = args;
-        const effectiveStartTime = startTime || dateTime || (date && time ? `${date}T${time}:00Z` : undefined);
+        const {
+          serviceId,
+          serviceName,
+          customerName,
+          customerPhone,
+          customerEmail,
+          startTime,
+          date,
+          time,
+          dateTime,
+          notes,
+          staffId,
+          durationMinutes,
+        } = args;
+
+        const orgRow = await db.getOne<{ timezone?: string }>(
+          'SELECT timezone FROM organizations WHERE id = $1',
+          [orgId]
+        );
+        const orgTimezone = normalizeTimezone(orgRow?.timezone);
+
+        let effectiveStartTime: string | undefined = startTime || dateTime;
+        if (!effectiveStartTime && date && time) {
+          const hm = String(time).trim().match(/^(\d{1,2}):(\d{2})/);
+          if (!hm || !isValidDateStr(date)) {
+            return { error: `Date "${date}" or time "${time}" is not a valid calendar date/time.` };
+          }
+          const zoned = zonedLocalTimeToUtc(date, parseInt(hm[1], 10), parseInt(hm[2], 10), orgTimezone);
+          if (!zoned.ok) {
+            return {
+              success: false,
+              error:
+                zoned.reason === 'NONEXISTENT_DST_TIME'
+                  ? `The requested local time ${time} on ${date} does not exist due to Daylight Saving Time in ${orgTimezone}. Please ask for another time.`
+                  : `Date "${date}" is not a valid calendar date.`,
+            };
+          }
+          if (zoned.isAmbiguous) {
+            return {
+              success: false,
+              error: `The local time ${time} on ${date} occurs twice due to Daylight Saving Time in ${orgTimezone} (${zoned.options.map((o) => o.offsetLabel).join(' or ')}). Please clarify which occurrence the visitor prefers.`,
+            };
+          }
+          effectiveStartTime = zoned.utcIso;
+        }
 
         if (!serviceName || !customerName || (!customerPhone && !customerEmail) || !effectiveStartTime) {
           const missing: string[] = [];
@@ -3042,87 +3111,139 @@ export class VoiceService {
           if (!customerPhone && !customerEmail) missing.push('phone number or email address');
           if (!effectiveStartTime) missing.push('appointment start time (ISO 8601)');
           return {
+            success: false,
             error: `Cannot book: missing ${missing.join(', ')}. Please collect these from the visitor before calling this tool again.`,
           };
         }
 
-        // Validate that requested start time is in the future
+        // Validate that requested start time is valid and in the future
         const startMs = new Date(effectiveStartTime).getTime();
         if (isNaN(startMs)) {
-          return { error: 'Invalid appointment start time format.' };
+          return { success: false, error: 'Invalid appointment start time format.' };
         }
-        if (startMs < Date.now() - 5 * 60 * 1000) {
+        const normalizedEffectiveStartTime = new Date(startMs).toISOString();
+        if (startMs <= Date.now()) {
+          const todayIso = getLocalDateString(new Date(), orgTimezone);
           return {
-            error: `Appointment time ${effectiveStartTime} is in the past. Today is ${new Date().toISOString().split('T')[0]}. Please select a future date and time.`,
+            success: false,
+            error: `Appointment time ${normalizedEffectiveStartTime} is in the past. Today is ${todayIso} (${orgTimezone}). Please select a future date and time.`,
           };
         }
 
-        // Idempotent duplicate check: If the same customer already booked this slot in this session
-        const existingAppt = await db.getOne<any>(
-          `SELECT id, service_name as "serviceName", customer_name as "customerName",
-                  customer_email as "customerEmail", customer_phone as "customerPhone",
-                  start_time as "startTime", status
-           FROM appointments
-           WHERE organization_id = $1
-             AND start_time = $2
-             AND status IN ('CONFIRMED', 'REQUESTED')
-             AND (customer_name ILIKE $3 OR conversation_id = $4)
-           LIMIT 1`,
-          [orgId, effectiveStartTime, customerName.trim(), params.callId || '']
+        // Resolve configured service duration so overlap check & insertion use exact service duration
+        const serviceMeta = await AppointmentService.resolveServiceMetadata(
+          orgId,
+          serviceName,
+          serviceId,
+          durationMinutes
         );
 
-        if (existingAppt) {
-          console.log(`[VoiceService] Idempotent booking hit for appointment ${existingAppt.id} (${customerName} at ${effectiveStartTime})`);
-          return {
-            success: true,
-            appointmentId: existingAppt.id,
-            serviceName: existingAppt.serviceName,
-            customerName: existingAppt.customerName,
-            startTime: existingAppt.startTime,
-            status: existingAppt.status,
-            message: `Appointment successfully confirmed for ${existingAppt.customerName} on ${new Date(existingAppt.startTime).toLocaleString('en-US', { timeZone: 'UTC' })}.`,
-          };
+        // Idempotent duplicate check: ONLY within the SAME organization + SAME conversationId
+        // AND matching intended booking details (customerName, serviceName, startTime).
+        // Never match across callers by customer_name!
+        const normalizedCallId = typeof params.callId === 'string' ? params.callId.trim() : '';
+        if (normalizedCallId) {
+          const existingSameConv = await db.getOne<any>(
+            `SELECT id, service_name as "serviceName", customer_name as "customerName",
+                    customer_email as "customerEmail", customer_phone as "customerPhone",
+                    start_time as "startTime", status
+             FROM appointments
+             WHERE organization_id = $1
+               AND conversation_id = $2
+               AND start_time = $3
+               AND status IN ('CONFIRMED', 'REQUESTED')
+             LIMIT 1`,
+            [orgId, normalizedCallId, normalizedEffectiveStartTime]
+          );
+
+          if (existingSameConv) {
+            const sameCustomer =
+              String(existingSameConv.customerName || '').trim().toLowerCase() ===
+              customerName.trim().toLowerCase();
+            const sameService =
+              String(existingSameConv.serviceName || '').trim().toLowerCase() ===
+              String(serviceMeta.serviceName || serviceName).trim().toLowerCase();
+
+            if (!sameCustomer || !sameService) {
+              return {
+                error: 'This appointment slot has already been booked. Please choose another time.',
+              };
+            }
+
+            console.log(
+              `[VoiceService] Idempotent booking hit for appointment ${existingSameConv.id} (${customerName} at ${normalizedEffectiveStartTime})`
+            );
+            const localDateLabel = formatUtcToLocalDate(existingSameConv.startTime, orgTimezone);
+            const localTimeLabel = formatUtcToLocalTime(existingSameConv.startTime, orgTimezone);
+            return {
+              success: true,
+              idempotent: true,
+              appointmentId: existingSameConv.id,
+              serviceName: existingSameConv.serviceName,
+              customerName: existingSameConv.customerName,
+              startTime: existingSameConv.startTime,
+              status: existingSameConv.status,
+              message: `Appointment successfully confirmed for ${existingSameConv.customerName} on ${localDateLabel} at ${localTimeLabel}.`,
+            };
+          }
         }
 
-        const effectiveEmail = customerEmail || (customerPhone ? `${customerPhone.replace(/[^\d]/g, '')}@voice-visitor.onceclic.com` : `visitor_${Date.now()}@voice-visitor.onceclic.com`);
+        const effectiveEmail =
+          customerEmail ||
+          (customerPhone
+            ? `${customerPhone.replace(/[^\d]/g, '')}@voice-visitor.onceclic.com`
+            : `visitor_${Date.now()}@voice-visitor.onceclic.com`);
 
         // If staffId is provided (salon flow), use SalonService for double-booking prevention
         if (staffId) {
           const appt = await SalonService.bookSalonAppointment({
             organizationId: orgId,
             staffId,
-            serviceName,
+            serviceName: serviceMeta.serviceName || serviceName,
             customerName,
             customerPhone: customerPhone || undefined,
             customerEmail: effectiveEmail,
-            startTime: effectiveStartTime,
-            durationMinutes: durationMinutes || 30,
+            startTime: normalizedEffectiveStartTime,
+            durationMinutes: serviceMeta.durationMinutes,
+            verifyAvailabilityBeforeInsert: true,
+            source: 'AI',
             notes: notes ? `Voice Booking. Notes: ${notes}` : 'Booked via ONCEClic AI Voice Receptionist',
-            conversationId: params.callId,
+            conversationId: normalizedCallId || undefined,
           });
+
+          const bookedStart = appt.start_time || normalizedEffectiveStartTime;
+          const localDateLabel = formatUtcToLocalDate(bookedStart, orgTimezone);
+          const localTimeLabel = formatUtcToLocalTime(bookedStart, orgTimezone);
 
           return {
             success: true,
             appointmentId: appt.id,
-            serviceName,
+            serviceName: serviceMeta.serviceName || serviceName,
             customerName,
-            startTime: appt.start_time || effectiveStartTime,
+            startTime: bookedStart,
             staffId,
-            message: `Appointment successfully confirmed for ${customerName} on ${new Date(effectiveStartTime).toLocaleString('en-US', { timeZone: 'UTC' })}.`,
+            message: `Appointment successfully confirmed for ${customerName} on ${localDateLabel} at ${localTimeLabel}.`,
           };
         }
 
-        // Standard clinic/default booking path with atomic double-booking lock
+        // Standard clinic/default booking path with atomic PostgreSQL advisory lock + live availability recheck
         const appointment = await AppointmentService.bookAppointment({
           organizationId: orgId,
-          serviceName,
+          serviceId: serviceMeta.serviceId || serviceId,
+          serviceName: serviceMeta.serviceName || serviceName,
           customerName,
           customerPhone: customerPhone || undefined,
           customerEmail: effectiveEmail,
-          startTime: effectiveStartTime,
+          startTime: normalizedEffectiveStartTime,
+          durationMinutes: serviceMeta.durationMinutes,
+          verifyAvailabilityBeforeInsert: true,
+          source: 'AI',
           notes: notes ? `Voice Booking. Notes: ${notes}` : 'Booked via ONCEClic AI Voice Receptionist',
-          conversationId: params.callId,
+          conversationId: normalizedCallId || undefined,
         });
+
+        const localDateLabel = formatUtcToLocalDate(appointment.startTime, orgTimezone);
+        const localTimeLabel = formatUtcToLocalTime(appointment.startTime, orgTimezone);
 
         return {
           success: true,
@@ -3130,8 +3251,9 @@ export class VoiceService {
           serviceName: appointment.serviceName,
           customerName: appointment.customerName,
           startTime: appointment.startTime,
+          endTime: appointment.endTime,
           status: appointment.status,
-          message: `Appointment successfully confirmed for ${customerName} on ${new Date(appointment.startTime).toLocaleString('en-US', { timeZone: 'UTC' })}.`,
+          message: `Appointment successfully confirmed for ${customerName} on ${localDateLabel} at ${localTimeLabel}.`,
         };
       }
 
@@ -3151,6 +3273,14 @@ export class VoiceService {
           };
         }
 
+        const orgRow = await db.getOne<{ timezone?: string }>(
+          'SELECT timezone FROM organizations WHERE id = $1',
+          [orgId]
+        );
+        const orgTimezone = normalizeTimezone(orgRow?.timezone);
+        const localDateLabel = formatUtcToLocalDate(appointment.startTime, orgTimezone);
+        const localTimeLabel = formatUtcToLocalTime(appointment.startTime, orgTimezone);
+
         return {
           success: true,
           found: true,
@@ -3160,18 +3290,97 @@ export class VoiceService {
           startTime: appointment.startTime,
           endTime: appointment.endTime,
           status: appointment.status,
+          timezone: orgTimezone,
           appointment,
-          message: `Found appointment for ${appointment.customerName}: ${appointment.serviceName} scheduled on ${new Date(appointment.startTime).toLocaleString('en-US', { timeZone: 'UTC' })} (Status: ${appointment.status}).`,
+          message: `Found appointment for ${appointment.customerName}: ${appointment.serviceName} scheduled on ${localDateLabel} at ${localTimeLabel} (Status: ${appointment.status}).`,
         };
       }
 
       // 3. Tool: reschedule_appointment
       if (toolName === 'reschedule_appointment') {
-        let appointmentId = args.appointmentId;
-        const newStartTime = args.newStartTime || args.startTime;
+        const orgRow = await db.getOne<{ timezone?: string }>(
+          'SELECT timezone FROM organizations WHERE id = $1',
+          [orgId]
+        );
+        const orgTimezone = normalizeTimezone(orgRow?.timezone);
 
-        if (!newStartTime) {
-          return { error: 'newStartTime is required for rescheduling.' };
+        let appointmentId = args.appointmentId;
+        const rawNewStartTime: string | undefined = args.newStartTime || args.startTime || args.dateTime;
+        let resolvedNewStartIso: string | undefined;
+
+        if (args.date && args.time) {
+          if (!isValidDateStr(args.date)) {
+            return { error: `Date "${args.date}" is not a valid calendar date. Please provide a valid date.` };
+          }
+          const timeText = String(args.time).trim();
+          const hasMeridiem = /\b(am|pm|a\.m\.|p\.m\.)\b/i.test(timeText);
+          const hmMatch = timeText.match(/^(\d{1,2}):(\d{2})(?:\s*(am|pm|a\.m\.|p\.m\.))?$/i);
+          if (!hmMatch) {
+            return { error: `Time "${args.time}" is invalid or incomplete. Please ask the visitor to confirm a specific time with AM or PM.` };
+          }
+          let h = parseInt(hmMatch[1], 10);
+          const m = parseInt(hmMatch[2], 10);
+          if (hmMatch[3]) {
+            const mer = hmMatch[3].toLowerCase().replace(/\./g, '');
+            if (h < 1 || h > 12 || m > 59) return { error: `Invalid time "${args.time}".` };
+            if (mer === 'pm' && h < 12) h += 12;
+            if (mer === 'am' && h === 12) h = 0;
+          } else {
+            if (!hasMeridiem && h >= 1 && h <= 12) {
+              return { error: `Time "${args.time}" is ambiguous. Please ask the visitor whether they mean ${h}:${String(m).padStart(2, '0')} AM or ${h}:${String(m).padStart(2, '0')} PM.` };
+            }
+            if (h > 23 || m > 59) return { error: `Invalid time "${args.time}".` };
+          }
+          const zoned = zonedLocalTimeToUtc(args.date, h, m, orgTimezone);
+          if (!zoned.ok) {
+            return {
+              error:
+                zoned.reason === 'NONEXISTENT_DST_TIME'
+                  ? `The requested local time ${args.time} on ${args.date} does not exist due to Daylight Saving Time in ${orgTimezone}. Please choose another time.`
+                  : `Date "${args.date}" is not a valid calendar date.`,
+            };
+          }
+          if (zoned.isAmbiguous) {
+            return {
+              error: `The local time ${args.time} on ${args.date} occurs twice due to Daylight Saving Time in ${orgTimezone} (${zoned.options.map((o) => o.offsetLabel).join(' or ')}). Please clarify which occurrence the visitor prefers.`,
+            };
+          }
+          resolvedNewStartIso = zoned.utcIso;
+        } else if (rawNewStartTime) {
+          // If timestamp lacks explicit timezone offset (Z or +/-HH:MM), parse in orgTimezone
+          const localIsoMatch = String(rawNewStartTime)
+            .trim()
+            .match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?$/);
+          if (localIsoMatch) {
+            const datePart = localIsoMatch[1];
+            const hPart = parseInt(localIsoMatch[2], 10);
+            const mPart = parseInt(localIsoMatch[3], 10);
+            const zoned = zonedLocalTimeToUtc(datePart, hPart, mPart, orgTimezone);
+            if (!zoned.ok) {
+              return {
+                error:
+                  zoned.reason === 'NONEXISTENT_DST_TIME'
+                    ? `The requested local time on ${datePart} does not exist due to Daylight Saving Time in ${orgTimezone}. Please choose another time.`
+                    : `Date "${datePart}" is not a valid calendar date.`,
+              };
+            }
+            if (zoned.isAmbiguous) {
+              return {
+                error: `That local time on ${datePart} occurs twice due to Daylight Saving Time in ${orgTimezone} (${zoned.options.map((o) => o.offsetLabel).join(' or ')}). Please clarify which occurrence the visitor prefers.`,
+              };
+            }
+            resolvedNewStartIso = zoned.utcIso;
+          } else {
+            const dt = new Date(rawNewStartTime);
+            if (isNaN(dt.getTime())) {
+              return { error: 'Invalid newStartTime format for rescheduling.' };
+            }
+            resolvedNewStartIso = dt.toISOString();
+          }
+        }
+
+        if (!resolvedNewStartIso) {
+          return { error: 'newStartTime (or date and time) is required for rescheduling.' };
         }
 
         // If appointmentId not directly provided, lookup by caller phone
@@ -3189,18 +3398,31 @@ export class VoiceService {
           return { error: 'Could not find an active appointment to reschedule.' };
         }
 
-        const rescheduled = await AppointmentService.rescheduleAppointment({
-          organizationId: orgId,
-          appointmentId,
-          newStartTime,
-        });
+        try {
+          const rescheduled = await AppointmentService.rescheduleAppointment({
+            organizationId: orgId,
+            appointmentId,
+            newStartTime: resolvedNewStartIso,
+            durationMinutes: args.durationMinutes,
+          });
 
-        return {
-          success: true,
-          appointmentId: rescheduled.id,
-          newStartTime: rescheduled.startTime,
-          message: `Appointment successfully rescheduled to ${new Date(newStartTime).toLocaleString('en-US', { timeZone: 'UTC' })}.`,
-        };
+          const localDateLabel = formatUtcToLocalDate(rescheduled.startTime, orgTimezone);
+          const localTimeLabel = formatUtcToLocalTime(rescheduled.startTime, orgTimezone);
+
+          return {
+            success: true,
+            appointmentId: rescheduled.id,
+            newStartTime: rescheduled.startTime,
+            endTime: rescheduled.endTime,
+            timezone: orgTimezone,
+            message: `Appointment successfully rescheduled to ${localDateLabel} at ${localTimeLabel}.`,
+          };
+        } catch (reschedErr: any) {
+          return {
+            success: false,
+            error: reschedErr?.message || 'Unable to reschedule appointment.',
+          };
+        }
       }
 
       // 4. Tool: cancel_appointment
@@ -3433,7 +3655,7 @@ export class VoiceService {
           };
         }
 
-        // Book via SalonService.bookSalonAppointment which supports party_size
+        // Book via SalonService.bookSalonAppointment which enforces atomic capacity under advisory lock
         const appointment = await SalonService.bookSalonAppointment({
           organizationId: orgId,
           serviceName: `Reservation (Party of ${partySizeNum})`,
@@ -3448,14 +3670,21 @@ export class VoiceService {
           conversationId: params.callId,
         });
 
+        const resOrgRow = await db.getOne<{ timezone?: string }>(
+          'SELECT timezone FROM organizations WHERE id = $1',
+          [orgId]
+        );
+        const resTimezone = normalizeTimezone(resOrgRow?.timezone);
+        const bookedStartIso = appointment.start_time || startTime;
+
         return {
           success: true,
           appointmentId: appointment.id,
           customerName: appointment.customer_name || customerName,
           partySize: partySizeNum,
-          startTime: appointment.start_time || startTime,
+          startTime: bookedStartIso,
           seatingPreference: seatingPreference || null,
-          message: `Reservation confirmed for ${customerName}, party of ${partySizeNum} on ${new Date(startTime).toLocaleString('en-US', { timeZone: 'UTC' })}.`,
+          message: `Reservation confirmed for ${customerName}, party of ${partySizeNum} on ${formatUtcToLocalDate(bookedStartIso, resTimezone)} at ${formatUtcToLocalTime(bookedStartIso, resTimezone)}.`,
         };
       }
 

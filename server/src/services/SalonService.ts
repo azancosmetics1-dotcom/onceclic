@@ -1,4 +1,15 @@
 import { db } from '../db';
+import { AppointmentService } from './AppointmentService';
+import { AuditService } from './AuditService';
+import { IntegrationService } from './IntegrationService';
+import { AuditAction } from '@onceclic/shared';
+import {
+  getDateStrWeekday,
+  getLocalDayUtcBounds,
+  isValidDateStr,
+  normalizeTimezone,
+  zonedLocalTimeToUtc,
+} from '../utils/timezone';
 import { v4 as uuidv4 } from 'uuid';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -353,31 +364,39 @@ export class SalonService {
     const staff = await this.getStaff(orgId, staffId);
     if (!staff || !staff.isActive) return [];
 
-    // Parse date
-    const targetDate = new Date(`${dateStr}T00:00:00Z`);
-    if (isNaN(targetDate.getTime())) throw new Error('Invalid date format. Expected YYYY-MM-DD');
+    if (!isValidDateStr(dateStr)) {
+      throw new Error('Invalid date format. Expected valid YYYY-MM-DD calendar date.');
+    }
 
-    const dayOfWeek = targetDate.getUTCDay(); // 0=Sun..6=Sat
+    const org = await db.getOne<{ timezone?: string }>('SELECT timezone FROM organizations WHERE id = $1', [orgId]);
+    const tz = normalizeTimezone(org?.timezone);
+    const dayOfWeek = getDateStrWeekday(dateStr); // 0=Sun..6=Sat
 
-    // Check if staff works on this day
+    // Check if staff works on this day in the business calendar
     if (!staff.workingDays.includes(dayOfWeek)) return [];
 
-    // Parse working hours
+    // Parse staff working hours in business local wall clock
     const [startHour, startMin] = staff.workingHoursStart.split(':').map(Number);
     const [endHour, endMin] = staff.workingHoursEnd.split(':').map(Number);
     const startMinutesOfDay = startHour * 60 + startMin;
     const endMinutesOfDay = endHour * 60 + endMin;
 
-    // Fetch existing appointments for this staff on this date
-    const dayStartISO = `${dateStr}T00:00:00.000Z`;
-    const dayEndISO = `${dateStr}T23:59:59.999Z`;
+    const slotDuration =
+      typeof durationMinutes === 'number' && Number.isFinite(durationMinutes) && durationMinutes > 0
+        ? Math.round(durationMinutes)
+        : 30;
+
+    // Fetch existing appointments for this staff overlapping the local day in org timezone
+    const dayBounds = getLocalDayUtcBounds(dateStr, tz);
+    if (!dayBounds) return [];
+    const { dayStartISO, dayEndISO } = dayBounds;
 
     const existingAppts = await db.query(
       `SELECT start_time, end_time FROM appointments
        WHERE organization_id = $1
          AND staff_id = $2
          AND status IN ('CONFIRMED', 'REQUESTED')
-         AND start_time >= $3 AND start_time <= $4`,
+         AND start_time <= $4 AND end_time >= $3`,
       [orgId, staffId, dayStartISO, dayEndISO]
     );
 
@@ -386,35 +405,41 @@ export class SalonService {
       end: new Date(a.end_time).getTime(),
     }));
 
-    // Generate slots
+    // Check external calendar busy periods (fails closed if active calendar errors)
+    const gcalBusy = await IntegrationService.getGoogleCalendarBusyPeriods(orgId, dayStartISO, dayEndISO);
+    if (gcalBusy && gcalBusy.length > 0) {
+      bookedIntervals.push(...gcalBusy);
+    }
+
+    // Generate slots in org's timezone -> UTC instants
     const slots: AvailableSlot[] = [];
-    const pad = (n: number) => n.toString().padStart(2, '0');
     let currentMin = startMinutesOfDay;
 
-    while (currentMin + durationMinutes <= endMinutesOfDay) {
+    while (currentMin + slotDuration <= endMinutesOfDay) {
       const slotStartHour = Math.floor(currentMin / 60);
       const slotStartMinute = currentMin % 60;
-      const slotEndHour = Math.floor((currentMin + durationMinutes) / 60);
-      const slotEndMinute = (currentMin + durationMinutes) % 60;
+      const zonedStart = zonedLocalTimeToUtc(dateStr, slotStartHour, slotStartMinute, tz);
 
-      const slotStartISO = `${dateStr}T${pad(slotStartHour)}:${pad(slotStartMinute)}:00.000Z`;
-      const slotEndISO = `${dateStr}T${pad(slotEndHour)}:${pad(slotEndMinute)}:00.000Z`;
+      if (zonedStart.ok) {
+        for (const opt of zonedStart.options) {
+          const slotStartMs = new Date(opt.utcIso).getTime();
+          const slotEndMs = slotStartMs + slotDuration * 60000;
+          const slotEndISO = new Date(slotEndMs).toISOString();
 
-      const slotStartMs = new Date(slotStartISO).getTime();
-      const slotEndMs = new Date(slotEndISO).getTime();
+          const hasConflict = bookedIntervals.some(
+            (booked) => slotStartMs < booked.end && slotEndMs > booked.start
+          );
+          const isPast = slotStartMs <= Date.now();
 
-      const hasConflict = bookedIntervals.some(
-        (booked) => slotStartMs < booked.end && slotEndMs > booked.start
-      );
-      const isPast = slotStartMs <= Date.now();
+          slots.push({
+            startTime: opt.utcIso,
+            endTime: slotEndISO,
+            available: !hasConflict && !isPast,
+          });
+        }
+      }
 
-      slots.push({
-        startTime: slotStartISO,
-        endTime: slotEndISO,
-        available: !hasConflict && !isPast,
-      });
-
-      currentMin += durationMinutes;
+      currentMin += slotDuration;
     }
 
     return slots;
@@ -436,7 +461,12 @@ export class SalonService {
     partySize?: number;
     seatingPreference?: string;
     durationMinutes?: number;
+    verifyAvailabilityBeforeInsert?: boolean;
+    requireConfiguredService?: boolean;
+    dispatchPostBookingSideEffects?: boolean;
+    userId?: string;
     conversationId?: string;
+    source?: 'AI' | 'MANUAL';
   }): Promise<any> {
     const {
       organizationId,
@@ -450,77 +480,255 @@ export class SalonService {
       notes,
       partySize,
       seatingPreference,
-      durationMinutes = 30,
       conversationId,
+      source = 'AI',
     } = params;
 
-    // Calculate endTime if not provided
     const startMs = new Date(startTime).getTime();
-    const endTime = params.endTime ?? new Date(startMs + durationMinutes * 60000).toISOString();
+    if (isNaN(startMs)) {
+      throw new Error('Invalid appointment start time format.');
+    }
+    const normalizedStartTime = new Date(startMs).toISOString();
 
-    return db.withTransaction(async (tx) => {
-      // BOOKING MODEL:
-      //   Salon:      Each STAFF MEMBER is an independent resource. Different stylists
-      //               can serve customers simultaneously → check staff overlap only.
-      //   Restaurant: Tables are fungible (capacity enforced by maxPartySize at app layer)
-      //               → no time-overlap lock needed for unassigned reservations.
-      //   Clinic:     Uses AppointmentService (org-level resource) — not this path.
+    const org = await db.getOne<{ name?: string; business_type?: string; timezone?: string }>(
+      'SELECT name, business_type, timezone FROM organizations WHERE id = $1',
+      [organizationId]
+    );
+    const timezone = normalizeTimezone(org?.timezone);
 
-      // 1. Staff-level appointment overlap check (salon bookings with assigned staff).
-      //    FOR UPDATE locks conflicting rows so concurrent transactions block until this
-      //    transaction commits, preventing READ COMMITTED double-booking phantom reads.
-      //    The DB-level exclusion constraint (migration 024) is the final backstop.
-      if (staffId) {
-        const staffConflict = await tx.getOne(
-          `SELECT id FROM appointments
-           WHERE organization_id = $1
-             AND staff_id = $2
-             AND status IN ('CONFIRMED', 'REQUESTED')
-             AND start_time < $3
-             AND end_time > $4
-           FOR UPDATE`,
-          [organizationId, staffId, endTime, startTime]
-        );
-        if (staffConflict) {
-          throw new Error('The requested staff member is already booked at this time.');
+    const meta = await AppointmentService.resolveServiceMetadata(
+      organizationId,
+      serviceName,
+      serviceId,
+      params.requireConfiguredService ? undefined : params.durationMinutes
+    );
+    if (params.requireConfiguredService && meta.hasConfiguredServices && !meta.matchedConfigured) {
+      throw new Error(`Requested service "${serviceName}" is not configured for this organization.`);
+    }
+
+    const effectiveServiceName = meta.matchedConfigured && meta.serviceName ? meta.serviceName : serviceName;
+    const resolvedDuration =
+      params.durationMinutes !== undefined && Number.isFinite(params.durationMinutes) && params.durationMinutes > 0 && !(params.requireConfiguredService && meta.matchedConfigured)
+        ? params.durationMinutes
+        : meta.durationMinutes;
+    const endTime =
+      params.endTime && !(params.requireConfiguredService && meta.matchedConfigured)
+        ? new Date(params.endTime).toISOString()
+        : new Date(startMs + Math.round(resolvedDuration) * 60000).toISOString();
+
+    const endMs = new Date(endTime).getTime();
+    if (isNaN(endMs) || endMs <= startMs) {
+      throw new Error('Appointment end time must be after start time.');
+    }
+
+    if (params.verifyAvailabilityBeforeInsert) {
+      await AppointmentService.verifySlotWithinHoursAndExternalCalendar({
+        organizationId,
+        startMs,
+        endMs,
+        timezone,
+        staffId: staffId || null,
+      });
+    }
+
+    let bookedRow: any;
+    try {
+      bookedRow = await db.withTransaction(async (tx) => {
+        // BOOKING MODEL:
+        //   1. Staff-assigned (staffId provided): Serialize on staff lock & check staff overlap.
+        //   2. Restaurant (partySize provided, staffId null): Serialize on restaurant lock & check total party capacity.
+        //   3. Unassigned (both null): Serialize on same org-level lock & overlap check as AppointmentService.
+        if (staffId) {
+          await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+            `appt_staff:${organizationId}:${staffId}`,
+          ]);
+          const staffConflict = await tx.getOne(
+            `SELECT id FROM appointments
+             WHERE organization_id = $1
+               AND staff_id = $2
+               AND status IN ('CONFIRMED', 'REQUESTED')
+               AND start_time < $3
+               AND end_time > $4
+             FOR UPDATE`,
+            [organizationId, staffId, endTime, normalizedStartTime]
+          );
+          if (staffConflict) {
+            throw new Error('The requested staff member is already booked at this time.');
+          }
+        } else if (partySize !== undefined && partySize !== null) {
+          const requestedParty = Number(partySize);
+          if (!Number.isFinite(requestedParty) || requestedParty < 1) {
+            throw new Error('Invalid party size.');
+          }
+          await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+            `appt_rest:${organizationId}`,
+          ]);
+          const bookingSettings = await tx.getOne<{ reservation_settings: any }>(
+            'SELECT reservation_settings FROM business_settings WHERE organization_id = $1',
+            [organizationId]
+          );
+          let maxConcurrentGuests = 20;
+          if (bookingSettings?.reservation_settings) {
+            try {
+              const rs =
+                typeof bookingSettings.reservation_settings === 'string'
+                  ? JSON.parse(bookingSettings.reservation_settings)
+                  : bookingSettings.reservation_settings;
+              maxConcurrentGuests = rs?.maxPartySize || rs?.max_party_size || 20;
+            } catch {}
+          }
+          if (requestedParty > maxConcurrentGuests) {
+            throw new Error(`Maximum party size is ${maxConcurrentGuests}. Please contact us for larger groups.`);
+          }
+          const overlapping = await tx.query<{ party_size: any }>(
+            `SELECT COALESCE(party_size, 1) AS party_size
+             FROM appointments
+             WHERE organization_id = $1
+               AND staff_id IS NULL
+               AND status IN ('CONFIRMED', 'REQUESTED')
+               AND start_time < $2
+               AND end_time > $3
+             FOR UPDATE`,
+            [organizationId, endTime, normalizedStartTime]
+          );
+          const currentGuests = overlapping.rows.reduce(
+            (sum, row) => sum + (Number(row.party_size) || 1),
+            0
+          );
+          if (currentGuests + requestedParty > maxConcurrentGuests) {
+            throw new Error(
+              `Sorry, we don't have capacity for a party of ${requestedParty} at that time. We currently have ${currentGuests} of ${maxConcurrentGuests} seats reserved. Please try a different time.`
+            );
+          }
+        } else {
+          // Unassigned org-level booking shares exact lock & conflict check with AppointmentService
+          await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+            `appt_org:${organizationId}`,
+          ]);
+          const orgConflict = await tx.getOne(
+            `SELECT id FROM appointments
+             WHERE organization_id = $1
+               AND status IN ('CONFIRMED', 'REQUESTED')
+               AND start_time < $2
+               AND end_time > $3
+             FOR UPDATE`,
+            [organizationId, endTime, normalizedStartTime]
+          );
+          if (orgConflict) {
+            throw new Error('This appointment slot has already been booked. Please choose another time.');
+          }
         }
+
+        // Insert appointment
+        const id = uuidv4();
+        const row = await tx.getOne(
+          `INSERT INTO appointments
+             (id, organization_id, service_id, service_name, customer_name, customer_email, customer_phone,
+              start_time, end_time, status, notes, staff_id, party_size, seating_preference, conversation_id,
+              source, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'CONFIRMED', $10, $11, $12, $13, $14, $15,
+                   CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+           RETURNING *`,
+          [
+            id,
+            organizationId,
+            meta.serviceId || serviceId || null,
+            effectiveServiceName,
+            customerName,
+            customerEmail,
+            customerPhone ?? null,
+            normalizedStartTime,
+            endTime,
+            notes ?? null,
+            staffId ?? null,
+            partySize ?? null,
+            seatingPreference ?? null,
+            conversationId ?? null,
+            source,
+          ]
+        );
+
+        return row;
+      });
+    } catch (err: any) {
+      if (err?.code === '23P01' || String(err?.message || '').includes('appointments_staff_no_overlap_excl')) {
+        throw new Error(
+          staffId
+            ? 'The requested staff member is already booked at this time.'
+            : 'This appointment slot has already been booked. Please choose another time.'
+        );
       }
+      if (String(err?.message || '').includes('appointments_org_unassigned_no_overlap_excl')) {
+        throw new Error('This appointment slot has already been booked. Please choose another time.');
+      }
+      throw err;
+    }
 
-      // 2. No org-level overlap check here: different staff members may serve
-      //    different customers simultaneously (this is correct salon behaviour).
-      //    Restaurant reservations (staff_id = NULL) rely on maxPartySize enforcement
-      //    in VoiceService.executeVoiceTool → book_reservation.
-
-      // 3. Insert appointment
-      const id = uuidv4();
-      const row = await tx.getOne(
-        `INSERT INTO appointments
-           (id, organization_id, service_id, service_name, customer_name, customer_email, customer_phone,
-            start_time, end_time, status, notes, staff_id, party_size, seating_preference, conversation_id,
-            created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'CONFIRMED', $10, $11, $12, $13, $14,
-                 CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-         RETURNING *`,
-        [
-          id,
-          organizationId,
-          serviceId ?? null,
-          serviceName,
-          customerName,
-          customerEmail,
-          customerPhone ?? null,
-          startTime,
-          endTime,
-          notes ?? null,
-          staffId ?? null,
-          partySize ?? null,
-          seatingPreference ?? null,
-          conversationId ?? null,
-        ]
-      );
-
-      return row;
+    await AuditService.log({
+      organizationId,
+      userId: params.userId,
+      action: AuditAction.APPOINTMENT_CREATED,
+      entityType: 'APPOINTMENT',
+      entityId: bookedRow.id,
+      metadata: {
+        customerName,
+        customerEmail,
+        customerPhone: customerPhone || undefined,
+        partySize: partySize ?? undefined,
+        staffId: staffId ?? undefined,
+        source,
+        startTime: normalizedStartTime,
+        endTime,
+        durationMinutes: Math.round(resolvedDuration),
+        serviceName: effectiveServiceName,
+      },
     });
+
+    const normalizedResult = {
+      ...bookedRow,
+      organizationId: bookedRow.organization_id || organizationId,
+      serviceId: bookedRow.service_id || meta.serviceId || serviceId,
+      serviceName: bookedRow.service_name || effectiveServiceName,
+      customerName: bookedRow.customer_name || customerName,
+      customerEmail: bookedRow.customer_email || customerEmail,
+      customerPhone: bookedRow.customer_phone ?? customerPhone,
+      startTime:
+        bookedRow.start_time instanceof Date
+          ? bookedRow.start_time.toISOString()
+          : String(bookedRow.start_time || normalizedStartTime),
+      endTime:
+        bookedRow.end_time instanceof Date
+          ? bookedRow.end_time.toISOString()
+          : String(bookedRow.end_time || endTime),
+      durationMinutes: Math.round(resolvedDuration),
+      partySize: bookedRow.party_size ?? partySize ?? undefined,
+      source,
+      status: bookedRow.status || 'CONFIRMED',
+      createdAt:
+        bookedRow.created_at instanceof Date
+          ? bookedRow.created_at.toISOString()
+          : String(bookedRow.created_at || new Date().toISOString()),
+      updatedAt:
+        bookedRow.updated_at instanceof Date
+          ? bookedRow.updated_at.toISOString()
+          : String(bookedRow.updated_at || new Date().toISOString()),
+    };
+
+    if (params.dispatchPostBookingSideEffects) {
+      await AppointmentService.dispatchPostBookingSideEffects({
+        appointment: normalizedResult,
+        organizationId,
+        businessName: org?.name || 'ONCEClic Business',
+        businessType: org?.business_type || 'services',
+        timezone,
+        price: meta.price,
+        durationMinutes: Math.round(resolvedDuration),
+        depositAmount: meta.depositAmount,
+        partySize: partySize ?? undefined,
+      });
+    }
+
+    return normalizedResult;
   }
 
   /** Alias matching route handler expectation */

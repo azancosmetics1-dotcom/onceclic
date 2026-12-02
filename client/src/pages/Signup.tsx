@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
@@ -21,8 +21,10 @@ export const Signup: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isExistingAccount, setIsExistingAccount] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -34,6 +36,7 @@ export const Signup: React.FC = () => {
 
   const handleGoogleSignup = async () => {
     setError(null);
+    setIsExistingAccount(false);
     setGoogleLoading(true);
     try {
       const res = await api.getGoogleAuthUrl('/app');
@@ -50,15 +53,29 @@ export const Signup: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current || loading) return;
+    submittingRef.current = true;
     setError(null);
+    setIsExistingAccount(false);
     setLoading(true);
 
+    const cleanEmail = email.trim();
+    const cleanFullName = fullName.trim();
+    const cleanBusinessName = businessName.trim();
+
     try {
-      await register(email, password, fullName, businessName);
-      navigate(`/verify-email?email=${encodeURIComponent(email)}`);
+      await register(cleanEmail, password, cleanFullName, cleanBusinessName);
+      navigate(`/verify-email?email=${encodeURIComponent(cleanEmail)}`);
     } catch (err: any) {
-      setError(err.message || 'Registration failed. Please try again.');
+      const msg = err?.message || 'Registration failed. Please try again.';
+      const existing =
+        err?.code === 'ACCOUNT_ALREADY_EXISTS' ||
+        err?.status === 409 ||
+        /already exists/i.test(msg);
+      setIsExistingAccount(existing);
+      setError(msg);
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -102,9 +119,27 @@ export const Signup: React.FC = () => {
           </div>
 
           {error && (
-            <div className="bg-rose-500/10 border border-rose-500/20 rounded-xl p-4 flex items-start space-x-3 text-xs text-rose-300">
-              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <span>{error}</span>
+            <div className="bg-rose-500/10 border border-rose-500/20 rounded-xl p-4 space-y-2.5 text-xs text-rose-300">
+              <div className="flex items-start space-x-3">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+              {isExistingAccount && (
+                <div className="pt-2 border-t border-rose-500/20 flex flex-wrap items-center gap-3 text-xs">
+                  <Link
+                    to={`/login?email=${encodeURIComponent(email.trim())}`}
+                    className="font-semibold text-emerald-400 hover:text-emerald-300 underline"
+                  >
+                    Sign in instead &rarr;
+                  </Link>
+                  <Link
+                    to={`/forgot-password?email=${encodeURIComponent(email.trim())}`}
+                    className="font-medium text-slate-300 hover:text-white underline"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
+              )}
             </div>
           )}
 

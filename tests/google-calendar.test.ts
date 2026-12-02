@@ -55,6 +55,27 @@ export async function runGoogleCalendarTests() {
           }),
       } as any;
     }
+    if (urlStr.includes('googleapis.com/calendar/v3/freeBusy')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ calendars: { primary: { busy: [] } } }),
+      } as any;
+    }
+    if (urlStr.includes('googleapis.com/calendar/v3/calendars/primary/events')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ id: 'mock_gcal_event_123' }),
+      } as any;
+    }
+    if (urlStr.includes('oauth2.googleapis.com/token')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: 'mock_refreshed_token', expires_in: 3600 }),
+      } as any;
+    }
     return originalFetch(url, init);
   };
 

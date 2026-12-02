@@ -3,6 +3,7 @@ import { authMiddleware } from '../middleware/authMiddleware';
 import { tenantIsolationMiddleware } from '../middleware/tenantIsolationMiddleware';
 import { requirePermission } from '../middleware/rbacMiddleware';
 import { AppointmentService } from '../services/AppointmentService';
+import { SalonService } from '../services/SalonService';
 import { AppointmentStatus, AvailabilityRule } from '@onceclic/shared';
 import { db } from '../db';
 import { v4 as uuidv4 } from 'uuid';
@@ -36,33 +37,51 @@ router.get('/', requirePermission('appointments:read'), async (req: Request, res
 router.get('/slots', requirePermission('appointments:read'), async (req: Request, res: Response, next) => {
   try {
     const date = req.query.date as string;
-    const duration = req.query.duration ? parseInt(req.query.duration as string, 10) : 30;
+    const serviceId = typeof req.query.serviceId === 'string' ? req.query.serviceId.trim() : undefined;
+    const serviceName = typeof req.query.serviceName === 'string' ? req.query.serviceName.trim() : undefined;
+    let duration = req.query.duration ? parseInt(req.query.duration as string, 10) : 30;
+    let parsedPartySize: number | undefined;
+    if (req.query.partySize !== undefined && req.query.partySize !== '') {
+      const n = Number(req.query.partySize);
+      if (!Number.isInteger(n) || n < 1) {
+        return res.status(400).json({ success: false, error: 'partySize must be a positive integer.' });
+      }
+      parsedPartySize = n;
+    }
 
     if (!date) {
       return res.status(400).json({ success: false, error: 'Date parameter (YYYY-MM-DD) is required.' });
     }
 
-    const slots = await AppointmentService.getAvailableSlots(req.organizationId!, date, duration);
-    res.json({ success: true, data: slots });
-  } catch (err) {
+    if (serviceId || serviceName) {
+      const meta = await AppointmentService.resolveServiceMetadata(req.organizationId!, serviceName, serviceId);
+      if (meta.hasConfiguredServices && !meta.matchedConfigured) {
+        return res.status(400).json({
+          success: false,
+          error: 'Requested service is not configured for this organization.',
+        });
+      }
+      duration = meta.durationMinutes;
+    }
+
+    const slots = await AppointmentService.getAvailableSlots(req.organizationId!, date, duration, parsedPartySize);
+    res.json({ success: true, data: slots, durationMinutes: duration });
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    if (/invalid date|party size/i.test(msg)) {
+      return res.status(400).json({ success: false, error: msg });
+    }
+    if (/unable to verify|calendar.*failed|access token could not be refreshed/i.test(msg)) {
+      return res.status(503).json({ success: false, error: msg });
+    }
     next(err);
   }
 });
 
-// Book appointment
+// Book appointment (enforces configured service duration, operating hours, external calendar check & DB locking)
 router.post('/', requirePermission('appointments:manage'), async (req: Request, res: Response, next) => {
   try {
-    const { serviceId, serviceName, customerName, customerEmail, customerPhone, startTime, endTime, notes } = req.body;
-
-    if (!serviceName || !customerName || !customerEmail || !startTime) {
-      return res.status(400).json({
-        success: false,
-        error: 'Service name, customer name, email, and start time are required.',
-      });
-    }
-
-    const appointment = await AppointmentService.bookAppointment({
-      organizationId: req.organizationId!,
+    const {
       serviceId,
       serviceName,
       customerName,
@@ -71,11 +90,93 @@ router.post('/', requirePermission('appointments:manage'), async (req: Request, 
       startTime,
       endTime,
       notes,
-      userId: req.user?.id,
-    });
+      partySize,
+      seatingPreference,
+    } = req.body;
+
+    if ((!serviceName && !serviceId) || !customerName || (!customerEmail && !customerPhone) || !startTime) {
+      return res.status(400).json({
+        success: false,
+        error: 'Service, customer name, customer phone or email, and start time are required.',
+      });
+    }
+
+    const orgRow = await db.getOne<{ business_type?: string }>(
+      'SELECT business_type FROM organizations WHERE id = $1',
+      [req.organizationId!]
+    );
+    const settingsRow = await db.getOne<{ industry_type?: string }>(
+      'SELECT industry_type FROM business_settings WHERE organization_id = $1',
+      [req.organizationId!]
+    );
+    const effectiveType = `${orgRow?.business_type || ''} ${settingsRow?.industry_type || ''}`.toLowerCase();
+    const isRestaurant = effectiveType.includes('restaurant');
+
+    let resolvedPartySize: number | undefined;
+    if (partySize !== undefined && partySize !== null && partySize !== '') {
+      const parsed = Number(partySize);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        return res.status(400).json({ success: false, error: 'Invalid party size.' });
+      }
+      resolvedPartySize = parsed;
+    } else if (isRestaurant) {
+      const notesMatch = typeof notes === 'string' ? notes.match(/party\s*size\s*:\s*(\d+)/i) : null;
+      resolvedPartySize = notesMatch ? Math.max(1, parseInt(notesMatch[1], 10)) : 2;
+    }
+
+    const cleanEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
+    const cleanPhone = typeof customerPhone === 'string' ? customerPhone.trim() : '';
+    const effectiveEmail =
+      cleanEmail || `${cleanPhone.replace(/[^\d]/g, '') || 'guest'}@manual-booking.onceclic.com`;
+
+    const appointment =
+      isRestaurant || resolvedPartySize !== undefined
+        ? await SalonService.bookSalonAppointment({
+            organizationId: req.organizationId!,
+            serviceId,
+            serviceName: serviceName || serviceId,
+            customerName: String(customerName).trim(),
+            customerEmail: effectiveEmail,
+            customerPhone: cleanPhone || undefined,
+            startTime,
+            endTime,
+            verifyAvailabilityBeforeInsert: true,
+            requireConfiguredService: true,
+            partySize: resolvedPartySize,
+            seatingPreference: typeof seatingPreference === 'string' ? seatingPreference.trim() : undefined,
+            source: 'MANUAL',
+            notes,
+            userId: req.user?.id,
+            dispatchPostBookingSideEffects: true,
+          })
+        : await AppointmentService.bookAppointment({
+            organizationId: req.organizationId!,
+            serviceId,
+            serviceName: serviceName || serviceId,
+            customerName: String(customerName).trim(),
+            customerEmail: cleanEmail || undefined,
+            customerPhone: cleanPhone || undefined,
+            startTime,
+            endTime,
+            verifyAvailabilityBeforeInsert: true,
+            requireConfiguredService: true,
+            source: 'MANUAL',
+            notes,
+            userId: req.user?.id,
+          });
 
     res.status(201).json({ success: true, data: appointment });
-  } catch (err) {
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    if (/already been booked|conflicts with an external calendar|staff member is already booked|not available|don't have capacity|seats reserved/i.test(msg)) {
+      return res.status(409).json({ success: false, error: msg });
+    }
+    if (/unable to verify|calendar.*failed|access token could not be refreshed/i.test(msg)) {
+      return res.status(503).json({ success: false, error: msg });
+    }
+    if (/outside business|outside staff|in the past|not configured|invalid|after start time|required|maximum party size/i.test(msg)) {
+      return res.status(400).json({ success: false, error: msg });
+    }
     next(err);
   }
 });
@@ -118,7 +219,20 @@ router.patch('/:id/reschedule', requirePermission('appointments:manage'), async 
     });
 
     res.json({ success: true, message: 'Appointment rescheduled successfully.', data: updated });
-  } catch (err) {
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    if (/Appointment not found/i.test(msg)) {
+      return res.status(404).json({ success: false, error: msg });
+    }
+    if (/already been booked|not available|conflicts with an external calendar|already booked/i.test(msg)) {
+      return res.status(409).json({ success: false, error: msg });
+    }
+    if (/unable to verify|calendar.*failed|unable to synchronize|access token could not be refreshed/i.test(msg)) {
+      return res.status(503).json({ success: false, error: msg });
+    }
+    if (/outside business|outside staff|in the past|invalid/i.test(msg)) {
+      return res.status(400).json({ success: false, error: msg });
+    }
     next(err);
   }
 });

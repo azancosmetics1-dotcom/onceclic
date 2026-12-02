@@ -238,10 +238,27 @@ export interface User {
   email: string;
   fullName: string;
   isEmailVerified: boolean;
+  isPlatformAdmin?: boolean;
   googleId?: string;
   avatarUrl?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type AdminTrialStatus = 'ACTIVE' | 'EXPIRED' | 'CONSUMED' | 'CONVERTED' | 'NOT_STARTED';
+
+export interface AdminTrialRecord {
+  userId: string;
+  email: string;
+  organizationId: string;
+  organizationName: string;
+  signupDate: string;
+  trialStartDate: string | null;
+  trialExpiryDate: string | null;
+  trialStatus: AdminTrialStatus;
+  trialMinutesUsed: number;
+  trialMinutesRemaining: number;
+  trialAllowanceMinutes: number;
 }
 
 export interface Organization {
@@ -300,6 +317,7 @@ export interface ServiceItem {
   durationMinutes: number;
   price: number;
   description?: string;
+  isActive?: boolean;
   pricingType?: 'fixed' | 'free' | 'deposit' | 'minimum_spend' | 'contact';
   depositAmount?: number;
 }
@@ -322,12 +340,33 @@ export interface DayBusinessHours {
   isClosed: boolean;
 }
 
+export type WidgetPosition = 'bottom-right' | 'bottom-left';
+export type WidgetLauncherShape = 'circle' | 'rounded' | 'pill';
+
+export interface WidgetSettings {
+  primaryColor: string;
+  secondaryColor: string;
+  backgroundColor: string;
+  textColor: string;
+  buttonColor: string;
+  accentColor: string;
+  logoUrl?: string;
+  welcomeMessage?: string;
+  widgetTitle?: string;
+  position: WidgetPosition;
+  launcherShape?: WidgetLauncherShape;
+  buttonLabel?: string;
+  showPoweredBy?: boolean;
+  websiteChatEnabled?: boolean;
+}
+
 export interface BusinessSettings {
   id: string;
   organizationId: string;
   businessHours: DayBusinessHours[];
   services: ServiceItem[];
   reservationSettings?: RestaurantReservationSettings;
+  widgetSettings?: WidgetSettings;
   cancellationPolicy?: string;
   contactInstructions?: string;
   websiteChatEnabled: boolean;
@@ -429,6 +468,8 @@ export interface AvailabilityRule {
   updatedAt: string;
 }
 
+export type AppointmentSource = 'AI' | 'MANUAL' | 'UNKNOWN';
+
 export interface Appointment {
   id: string;
   organizationId: string;
@@ -439,7 +480,10 @@ export interface Appointment {
   customerPhone?: string;
   startTime: string; // ISO String
   endTime: string; // ISO String
+  durationMinutes?: number;
+  partySize?: number;
   status: AppointmentStatus;
+  source?: AppointmentSource | null;
   notes?: string;
   conversationId?: string;
   googleCalendarEventId?: string;

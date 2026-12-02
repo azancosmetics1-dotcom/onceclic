@@ -29,55 +29,118 @@ export interface ExtendedAuthResponse extends AuthResponse {
 }
 
 export class AuthService {
+  private static isPlatformAdminUser(userRecord?: { email?: string; is_platform_admin?: boolean } | null): boolean {
+    if (!userRecord) return false;
+    if (userRecord.is_platform_admin === true) return true;
+    const norm = normalizeEmail(userRecord.email || '');
+    return Boolean(norm && config.admin.emails.includes(norm));
+  }
+
   /**
-   * Register a new user, create default business workspace, 14-day trial, AI receptionist, and settings.
+   * Register a new user, create default business workspace, AI receptionist, and settings atomically.
    */
   static async register(params: RegisterRequest, ipAddress?: string): Promise<ExtendedAuthResponse> {
     const email = normalizeEmail(params.email);
     if (!email || !params.password || params.password.length < 6) {
-      throw new Error('Valid email and password (minimum 6 characters) are required.');
+      const err: any = new Error('Valid email and password (minimum 6 characters) are required.');
+      err.status = 400;
+      err.statusCode = 400;
+      err.code = 'INVALID_SIGNUP_INPUT';
+      throw err;
     }
 
-    // Check if user already exists
-    const existing = await db.getOne('SELECT id FROM users WHERE email = $1', [email]);
+    // Check if user already exists (case-insensitive)
+    const existing = await db.getOne('SELECT id FROM users WHERE LOWER(TRIM(email)) = $1', [email]);
     if (existing) {
-      throw new Error('An account with this email address already exists.');
+      const err: any = new Error('An account with this email address already exists.');
+      err.status = 409;
+      err.statusCode = 409;
+      err.code = 'ACCOUNT_ALREADY_EXISTS';
+      throw err;
     }
 
     const passwordHash = await bcrypt.hash(params.password, 10);
     const userId = uuidv4();
-
-    // 1. Create User
-    await db.execute(
-      `INSERT INTO users (id, email, password_hash, full_name, is_email_verified, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      [userId, email, passwordHash, params.fullName || 'Business Owner']
+    const fullName = params.fullName || 'Business Owner';
+    const hasOnboardingData = Boolean(
+      params.industry && params.businessKnowledge && params.businessKnowledge.trim().length >= 15
     );
-
-    // 2. Setup standard organization, Luna, settings, availability & knowledge
-    const workspace = await this.setupDefaultWorkspace(
-      userId,
-      params.fullName || 'Business Owner',
-      params.businessName,
-      email,
-      params.industry,
-      params.businessKnowledge
-    );
-    const orgId = workspace.organization.id;
-    const membershipId = workspace.membership.id;
-    const businessName = workspace.organization.name;
-    const slug = workspace.organization.slug;
-
-    // 3. Create cryptographic email verification token
     const rawVerificationToken = crypto.randomBytes(32).toString('hex');
     const verificationTokenHash = crypto.createHash('sha256').update(rawVerificationToken).digest('hex');
     const verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const isAdmin = this.isPlatformAdminUser({ email, is_platform_admin: false });
 
-    await db.execute(
-      `INSERT INTO email_verifications (id, user_id, token_hash, expires_at, created_at)
-       VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)`,
-      [uuidv4(), userId, verificationTokenHash, verificationExpiresAt.toISOString()]
-    );
+    // Execute user creation + default workspace + verification token atomically so failures never orphan a user row
+    let workspace: { organization: Organization; membership: OrganizationMembership };
+    try {
+      workspace = await db.withTransaction(async (tx) => {
+        await tx.execute(
+          `INSERT INTO users (id, email, password_hash, full_name, is_email_verified, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+          [userId, email, passwordHash, fullName]
+        );
+
+        const ws = await this.setupDefaultWorkspace(
+          userId,
+          fullName,
+          params.businessName,
+          email,
+          params.industry,
+          params.businessKnowledge,
+          tx,
+          true
+        );
+
+        await tx.execute(
+          `INSERT INTO email_verifications (id, user_id, token_hash, expires_at, created_at)
+           VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)`,
+          [uuidv4(), userId, verificationTokenHash, verificationExpiresAt.toISOString()]
+        );
+
+        return ws;
+      });
+    } catch (err: any) {
+      const errMsg = String(err?.message || '');
+      if (
+        err?.code === 'ACCOUNT_ALREADY_EXISTS' ||
+        (err?.code === '23505' && /users_email/i.test(errMsg)) ||
+        /users_email_key/i.test(errMsg)
+      ) {
+        const dupErr: any = new Error('An account with this email address already exists.');
+        dupErr.status = 409;
+        dupErr.statusCode = 409;
+        dupErr.code = 'ACCOUNT_ALREADY_EXISTS';
+        throw dupErr;
+      }
+      throw err;
+    }
+
+    const orgId = workspace.organization.id;
+    const businessName = workspace.organization.name;
+    const slug = workspace.organization.slug;
+
+    // If onboarding data was provided inline during registration, initialize knowledge & trial post-commit
+    if (hasOnboardingData && email) {
+      try {
+        await KnowledgeService.addSource({
+          organizationId: orgId,
+          sourceType: KnowledgeSourceType.BUSINESS_INFO,
+          title: `${businessName} - Core Business Knowledge`,
+          rawContent: params.businessKnowledge!.trim(),
+          userId,
+        });
+
+        const eligibility = await TrialService.checkEligibility(email);
+        if (eligibility.eligible) {
+          await TrialService.redeemTrial({ userId, organizationId: orgId, email });
+        }
+      } catch (postErr) {
+        // Compensate if optional inline onboarding fails so user isn't left in broken state
+        await db.execute('DELETE FROM organizations WHERE id = $1', [orgId]).catch(() => {});
+        await db.execute('DELETE FROM users WHERE id = $1', [userId]).catch(() => {});
+        throw postErr;
+      }
+    }
 
     // 4. Send transactional verification email via Resend
     try {
@@ -92,7 +155,7 @@ export class AuthService {
       console.error('[AuthService] Failed to dispatch verification email via Resend:', err?.message || err);
     }
 
-    // 4. Audit logs
+    // 5. Audit logs
     await AuditService.log({
       organizationId: orgId,
       userId,
@@ -129,8 +192,9 @@ export class AuthService {
     const user: User = {
       id: userId,
       email,
-      fullName: params.fullName || 'Business Owner',
+      fullName,
       isEmailVerified: false,
+      isPlatformAdmin: isAdmin,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -296,14 +360,28 @@ export class AuthService {
       throw new Error('Failed to index business knowledge. Please try submitting again.');
     }
 
-    // 6. Start 14-Day Free Trial
+    // 6. Start 14-Day Free Trial (idempotent only for this same user+organization if retrying onboarding)
     let trialResult: any = null;
     if (email) {
-      trialResult = await TrialService.redeemTrial({
-        userId: params.userId,
-        organizationId: params.organizationId,
-        email,
-      });
+      const existingOrgTrial = await db.getOne<{ user_id: string; organization_id: string; trial_ends_at: string }>(
+        `SELECT user_id, organization_id, trial_ends_at
+         FROM trial_redemptions
+         WHERE normalized_email = $1 AND user_id = $2 AND organization_id = $3`,
+        [normalizeEmail(email), params.userId, params.organizationId]
+      );
+      if (existingOrgTrial) {
+        trialResult = {
+          success: true,
+          trialEndsAt: new Date(existingOrgTrial.trial_ends_at),
+          message: '14-day free trial is already active for this workspace.',
+        };
+      } else {
+        trialResult = await TrialService.redeemTrial({
+          userId: params.userId,
+          organizationId: params.organizationId,
+          email,
+        });
+      }
     }
 
     // 7. Auto-provision AI voice receptionist (Gemini Live — no external assistant required)
@@ -340,17 +418,24 @@ export class AuthService {
     businessNameParam?: string,
     userEmail?: string,
     industryParam?: string,
-    businessKnowledgeParam?: string
+    businessKnowledgeParam?: string,
+    txDb: { query: typeof db.query; getOne: typeof db.getOne; execute: typeof db.execute } = db,
+    skipPostOnboardingSync: boolean = false
   ): Promise<{ organization: Organization; membership: OrganizationMembership }> {
     const orgId = uuidv4();
     const businessName = businessNameParam || `${fullName || 'My'} Business`;
-    const slug = `${businessName.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${Math.random().toString(36).substring(2, 6)}`;
+    const cleanBase =
+      businessName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'business';
+    const slug = `${cleanBase}-${crypto.randomBytes(4).toString('hex')}`;
 
     const hasOnboardingData = industryParam && businessKnowledgeParam && businessKnowledgeParam.trim().length >= 15;
     const initialBusinessType = hasOnboardingData ? this.normalizeIndustry(industryParam) : 'ONBOARDING_REQUIRED';
 
     // 1. Create Organization
-    await db.execute(
+    await txDb.execute(
       `INSERT INTO organizations (id, name, slug, business_type, timezone, is_active, created_at, updated_at)
        VALUES ($1, $2, $3, $4, 'UTC', TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
       [orgId, businessName, slug, initialBusinessType]
@@ -358,7 +443,7 @@ export class AuthService {
 
     // 2. Create Membership (Owner)
     const membershipId = uuidv4();
-    await db.execute(
+    await txDb.execute(
       `INSERT INTO organization_memberships (id, organization_id, user_id, role, created_at, updated_at)
        VALUES ($1, $2, $3, 'OWNER', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
       [membershipId, orgId, userId]
@@ -366,7 +451,7 @@ export class AuthService {
 
     // 3. Create Default AI Receptionist
     const aiEmployeeId = uuidv4();
-    await db.execute(
+    await txDb.execute(
       `INSERT INTO ai_employees (
          id, organization_id, name, role_title, description, personality, tone,
          instructions, business_context, greeting_message, fallback_message, status, created_at, updated_at
@@ -402,7 +487,7 @@ export class AuthService {
       { id: 'srv_2', name: 'Standard Service Session', durationMinutes: 60, price: 100, description: 'Standard client appointment session.' },
     ];
 
-    await db.execute(
+    await txDb.execute(
       `INSERT INTO business_settings (
          id, organization_id, business_hours, services, cancellation_policy,
          contact_instructions, website_chat_enabled, email_answering_enabled, created_at, updated_at
@@ -419,7 +504,7 @@ export class AuthService {
 
     // 5. Create Default Availability Rules (Mon-Fri)
     for (let day = 1; day <= 5; day++) {
-      await db.execute(
+      await txDb.execute(
         `INSERT INTO availability_rules (
            id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available, created_at, updated_at
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
@@ -427,8 +512,8 @@ export class AuthService {
       );
     }
 
-    // 6. If onboarding data was provided during registration, initialize knowledge and start trial
-    if (hasOnboardingData && userEmail) {
+    // 6. If onboarding data was provided during registration (non-tx call), initialize knowledge and start trial
+    if (!skipPostOnboardingSync && hasOnboardingData && userEmail) {
       await KnowledgeService.addSource({
         organizationId: orgId,
         sourceType: KnowledgeSourceType.BUSINESS_INFO,
@@ -476,7 +561,7 @@ export class AuthService {
     }
 
     const userRecord = await db.getOne(
-      'SELECT id, email, password_hash, full_name, is_email_verified, token_version, created_at, updated_at FROM users WHERE email = $1',
+      'SELECT id, email, password_hash, full_name, is_email_verified, is_platform_admin, token_version, created_at, updated_at FROM users WHERE LOWER(TRIM(email)) = $1',
       [email]
     );
 
@@ -520,6 +605,7 @@ export class AuthService {
       email: userRecord.email,
       fullName: userRecord.full_name,
       isEmailVerified: !!userRecord.is_email_verified,
+      isPlatformAdmin: this.isPlatformAdminUser(userRecord),
       createdAt: userRecord.created_at,
       updatedAt: userRecord.updated_at,
     };
@@ -573,7 +659,7 @@ export class AuthService {
     organizations: Array<{ organization: Organization; membership: OrganizationMembership }>;
   }> {
     const userRecord = await db.getOne(
-      'SELECT id, email, full_name, is_email_verified, created_at, updated_at FROM users WHERE id = $1',
+      'SELECT id, email, full_name, is_email_verified, is_platform_admin, created_at, updated_at FROM users WHERE id = $1',
       [userId]
     );
 
@@ -596,6 +682,7 @@ export class AuthService {
       email: userRecord.email,
       fullName: userRecord.full_name,
       isEmailVerified: !!userRecord.is_email_verified,
+      isPlatformAdmin: this.isPlatformAdminUser(userRecord),
       createdAt: userRecord.created_at,
       updatedAt: userRecord.updated_at,
     };
@@ -682,7 +769,7 @@ export class AuthService {
     );
 
     const userRecord = await db.getOne(
-      'SELECT id, email, full_name, is_email_verified, created_at, updated_at FROM users WHERE id = $1',
+      'SELECT id, email, full_name, is_email_verified, is_platform_admin, created_at, updated_at FROM users WHERE id = $1',
       [verification.user_id]
     );
 
@@ -710,6 +797,7 @@ export class AuthService {
           email: userRecord.email,
           fullName: userRecord.full_name,
           isEmailVerified: true,
+          isPlatformAdmin: this.isPlatformAdminUser(userRecord),
           createdAt: userRecord.created_at,
           updatedAt: userRecord.updated_at,
         }
@@ -1190,7 +1278,7 @@ export class AuthService {
 
     // 1. Check if user exists by google_id
     let userRecord = await db.getOne(
-      'SELECT id, email, full_name, is_email_verified, google_id, avatar_url, created_at, updated_at FROM users WHERE google_id = $1',
+      'SELECT id, email, full_name, is_email_verified, is_platform_admin, google_id, avatar_url, created_at, updated_at FROM users WHERE google_id = $1',
       [params.googleId]
     );
 
@@ -1214,7 +1302,7 @@ export class AuthService {
     } else {
       // 2. Check if user exists by email (account linking)
       userRecord = await db.getOne(
-        'SELECT id, email, full_name, is_email_verified, google_id, avatar_url, created_at, updated_at FROM users WHERE email = $1',
+        'SELECT id, email, full_name, is_email_verified, is_platform_admin, google_id, avatar_url, created_at, updated_at FROM users WHERE LOWER(TRIM(email)) = $1',
         [email]
       );
 
@@ -1245,14 +1333,15 @@ export class AuthService {
         const fullName = params.fullName || 'Business Owner';
         const isEmailVerified = params.emailVerified === true;
 
-        await db.execute(
-          `INSERT INTO users (id, email, full_name, is_email_verified, google_id, avatar_url, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-          [userId, email, fullName, isEmailVerified, params.googleId, params.avatarUrl || null]
-        );
+        const workspace = await db.withTransaction(async (tx) => {
+          await tx.execute(
+            `INSERT INTO users (id, email, full_name, is_email_verified, google_id, avatar_url, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+            [userId, email, fullName, isEmailVerified, params.googleId, params.avatarUrl || null]
+          );
 
-        // Setup standard organization, 14-day trial, Luna, settings, availability & knowledge
-        const workspace = await this.setupDefaultWorkspace(userId, fullName, undefined, email);
+          return this.setupDefaultWorkspace(userId, fullName, undefined, email, undefined, undefined, tx, true);
+        });
 
         await AuditService.log({
           organizationId: workspace.organization.id,
@@ -1264,13 +1353,14 @@ export class AuthService {
           ipAddress,
         });
 
-        const token = jwt.sign({ userId, email }, config.jwtSecret, { expiresIn: '7d' });
+        const token = jwt.sign({ userId, email, tokenVersion: 0 }, config.jwtSecret, { expiresIn: '7d' });
 
         const user: User = {
           id: userId,
           email,
           fullName,
           isEmailVerified,
+          isPlatformAdmin: this.isPlatformAdminUser({ email, is_platform_admin: false }),
           googleId: params.googleId,
           avatarUrl: params.avatarUrl,
           createdAt: new Date().toISOString(),
@@ -1347,6 +1437,7 @@ export class AuthService {
       email: userRecord.email,
       fullName: userRecord.full_name,
       isEmailVerified: !!userRecord.is_email_verified,
+      isPlatformAdmin: this.isPlatformAdminUser(userRecord),
       googleId: userRecord.google_id || params.googleId,
       avatarUrl: userRecord.avatar_url || params.avatarUrl,
       createdAt: userRecord.created_at,

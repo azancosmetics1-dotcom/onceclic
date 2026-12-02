@@ -169,6 +169,10 @@ export class VoiceSessionReconciliationWorker {
             [session.id]
           );
           VoiceService.activeCalls.delete(session.call_id);
+          try {
+            const { ModularVoiceService } = require('./ModularVoiceService');
+            ModularVoiceService.clearSession(session.call_id);
+          } catch {}
           skippedCount++;
           continue;
         }
@@ -214,8 +218,12 @@ export class VoiceSessionReconciliationWorker {
           [session.id]
         );
 
-        // Remove from in-memory tracker if present
+        // Remove from in-memory tracker & modular voice session state if present
         VoiceService.activeCalls.delete(session.call_id);
+        try {
+          const { ModularVoiceService } = require('./ModularVoiceService');
+          ModularVoiceService.clearSession(session.call_id);
+        } catch {}
         reconciledCallIds.push(session.call_id);
       } catch (procErr: any) {
         console.error(`[VoiceSessionReconciliationWorker] Error finalizing session ${session.call_id}:`, procErr);

@@ -39,6 +39,7 @@ export const HostedChat: React.FC = () => {
   // Booking Modal State
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [selectedService, setSelectedService] = useState('');
+  const [partySize, setPartySize] = useState<number>(2);
   const [bookingDate, setBookingDate] = useState(new Date().toISOString().split('T')[0]);
   const [availableSlots, setAvailableSlots] = useState<AvailableSlot[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
@@ -238,6 +239,11 @@ export const HostedChat: React.FC = () => {
         const data = await api.getPublicOrg(slug);
         setOrgData(data);
 
+        if (data?.websiteChatEnabled === false) {
+          setError('Website chat is currently disabled for this business.');
+          return;
+        }
+
         // Resume or create chat session
         const sessionRes = await api.startPublicChatSession({
           orgSlug: slug,
@@ -251,6 +257,10 @@ export const HostedChat: React.FC = () => {
         if (sessionRes.messages && sessionRes.messages.length > 0) {
           setMessages(sessionRes.messages);
         } else {
+          const welcomeText =
+            data?.widgetSettings?.welcomeMessage ||
+            data?.aiEmployee?.greetingMessage ||
+            `Hi! Welcome to ${data?.organization?.name || 'our business'}. How can I assist you today?`;
           // Add default welcome greeting
           setMessages([
             {
@@ -258,7 +268,7 @@ export const HostedChat: React.FC = () => {
               conversationId: sessionRes.conversationId,
               organizationId: sessionRes.organizationId,
               role: 'AI' as any,
-              content: data.aiEmployee.greetingMessage,
+              content: welcomeText,
               status: 'DELIVERED',
               grounded: true,
               handoffRequired: false,
@@ -347,39 +357,47 @@ export const HostedChat: React.FC = () => {
     }
   };
 
-  // Query available booking slots
-  const handleOpenBooking = async () => {
+  const isRestaurantOrg = () => {
+    const bType = (orgData?.organization?.businessType || '').toLowerCase();
+    return bType.includes('restaurant') || bType.includes('cafe') || bType.includes('dining') || bType.includes('food');
+  };
+
+  const fetchModalSlots = async (dateStr: string, svcName: string, guests: number) => {
     if (!orgSlug) return;
-    setShowBookingModal(true);
     setBookingLoading(true);
     setSelectedSlot(null);
-    setBookingSuccess(false);
-
     try {
-      const slots = await api.getPublicAppointmentSlots(orgSlug, bookingDate);
+      const slots = await api.getPublicAppointmentSlots(orgSlug, dateStr, {
+        serviceName: svcName || undefined,
+        partySize: isRestaurantOrg() ? guests : undefined,
+      });
       setAvailableSlots(slots);
-      if (orgData?.services?.length > 0 && !selectedService) {
-        setSelectedService(orgData.services[0].name);
-      }
     } catch (err) {
       console.error('[HostedChat] Slots fetch failed:', err);
+      setAvailableSlots([]);
     } finally {
       setBookingLoading(false);
     }
   };
 
+  // Query available booking slots
+  const handleOpenBooking = async () => {
+    if (!orgSlug) return;
+    setShowBookingModal(true);
+    setBookingSuccess(false);
+    const activeServices = Array.isArray(orgData?.services)
+      ? orgData.services.filter((s: any) => s && s.isActive !== false)
+      : [];
+    const effectiveService = selectedService || activeServices[0]?.name || '';
+    if (!selectedService && effectiveService) {
+      setSelectedService(effectiveService);
+    }
+    await fetchModalSlots(bookingDate, effectiveService, partySize);
+  };
+
   const handleDateChange = async (newDate: string) => {
     setBookingDate(newDate);
-    setBookingLoading(true);
-    setSelectedSlot(null);
-    try {
-      const slots = await api.getPublicAppointmentSlots(orgSlug!, newDate);
-      setAvailableSlots(slots);
-    } catch (err) {
-      console.error('[HostedChat] Slots reload failed:', err);
-    } finally {
-      setBookingLoading(false);
-    }
+    await fetchModalSlots(newDate, selectedService, partySize);
   };
 
   const handleConfirmBooking = async (e: React.FormEvent) => {
@@ -387,14 +405,17 @@ export const HostedChat: React.FC = () => {
     if (!selectedSlot || !customerName || !customerEmail || !orgSlug) return;
     setBookingLoading(true);
 
+    const isRest = isRestaurantOrg();
     try {
       const appt = await api.bookPublicAppointment({
         orgSlug,
-        serviceName: selectedService || 'Consultation',
+        serviceName: selectedService || (isRest ? 'Table Reservation' : 'Consultation'),
         customerName,
         customerEmail,
         customerPhone,
         startTime: selectedSlot,
+        partySize: isRest ? partySize : undefined,
+        notes: isRest ? `Party size: ${partySize} guests` : undefined,
         conversationId: conversationId || undefined,
       });
 
@@ -447,21 +468,57 @@ export const HostedChat: React.FC = () => {
     );
   }
 
+  const ws = orgData?.widgetSettings || {};
+  const themePrimary = ws.primaryColor || '#10b981';
+  const themeSecondary = ws.secondaryColor || '#059669';
+  const themeBackground = ws.backgroundColor || '#0f172a';
+  const themeText = ws.textColor || '#f8fafc';
+  const themeButton = ws.buttonColor || themePrimary;
+  const themeAccent = ws.accentColor || '#34d399';
+  const themeLogoUrl = ws.logoUrl || '';
+  const themeTitle = ws.widgetTitle || orgData?.organization?.name || 'Business Chat';
+  const showPoweredBy = ws.showPoweredBy !== false;
+
   return (
-    <div className={`w-full ${isEmbed ? 'h-full' : 'min-h-screen p-2 sm:p-6 lg:p-10'} bg-slate-950 text-slate-100 flex flex-col justify-center items-center`}>
-      <div className={`w-full ${isEmbed ? 'h-full max-w-none rounded-none border-0' : 'max-w-2xl rounded-2xl sm:rounded-3xl border border-slate-800 h-[94dvh] sm:h-[90vh] max-h-[800px] shadow-2xl'} bg-slate-900 flex flex-col overflow-hidden min-w-0`}>
+    <div
+      className={`w-full ${isEmbed ? 'h-full' : 'min-h-screen p-2 sm:p-6 lg:p-10'} flex flex-col justify-center items-center`}
+      style={{ backgroundColor: isEmbed ? themeBackground : '#020617', color: themeText }}
+    >
+      <div
+        className={`w-full ${isEmbed ? 'h-full max-w-none rounded-none border-0' : 'max-w-2xl rounded-2xl sm:rounded-3xl border h-[94dvh] sm:h-[90vh] max-h-[800px] shadow-2xl'} flex flex-col overflow-hidden min-w-0`}
+        style={{
+          backgroundColor: themeBackground,
+          color: themeText,
+          borderColor: `${themeAccent}33`,
+        }}
+      >
         {/* Chat Topbar */}
-        <div className="p-3.5 sm:p-5 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between gap-2 min-w-0">
+        <div
+          className="p-3.5 sm:p-5 border-b flex items-center justify-between gap-2 min-w-0"
+          style={{
+            background: `linear-gradient(135deg, ${themeSecondary}30, ${themePrimary}20)`,
+            borderColor: `${themeAccent}33`,
+          }}
+        >
           <div className="flex items-center space-x-2.5 sm:space-x-3 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-slate-950 shadow-md shadow-emerald-500/20 shrink-0">
-              <Bot className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
+            <div
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl flex items-center justify-center text-white shadow-md overflow-hidden shrink-0"
+              style={{
+                background: `linear-gradient(135deg, ${themeSecondary}, ${themePrimary})`,
+              }}
+            >
+              {themeLogoUrl ? (
+                <img src={themeLogoUrl} alt={themeTitle} className="w-full h-full object-cover" />
+              ) : (
+                <Bot className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
+              )}
             </div>
             <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm font-bold text-white flex items-center space-x-2">
-                <span className="truncate">{orgData?.organization?.name}</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+              <h2 className="text-xs sm:text-sm font-bold flex items-center space-x-2" style={{ color: themeText }}>
+                <span className="truncate">{themeTitle}</span>
+                <span className="w-2 h-2 rounded-full animate-pulse shrink-0" style={{ backgroundColor: themeAccent }} />
               </h2>
-              <p className="text-[10px] sm:text-[11px] text-slate-400 truncate">
+              <p className="text-[10px] sm:text-[11px] opacity-75 truncate" style={{ color: themeText }}>
                 {orgData?.aiEmployee?.name || 'Luna'} &bull; {orgData?.aiEmployee?.roleTitle || 'AI Receptionist'}
               </p>
             </div>
@@ -480,7 +537,8 @@ export const HostedChat: React.FC = () => {
               ) : (
                 <button
                   onClick={handleStartVoiceCall}
-                  className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] sm:text-xs transition shadow-md shadow-sky-500/20 shrink-0"
+                  className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl text-slate-950 font-bold text-[11px] sm:text-xs transition shadow-md shrink-0"
+                  style={{ backgroundColor: themeAccent }}
                   title="Speak with AI Receptionist through your browser"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
@@ -493,11 +551,12 @@ export const HostedChat: React.FC = () => {
             <button
               onClick={handleOpenBooking}
               disabled={voiceStatus !== 'idle' && voiceStatus !== 'ended' && voiceStatus !== 'error'}
-              className={`inline-flex items-center space-x-1.5 px-3 py-1.5 sm:px-3.5 sm:py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] sm:text-xs transition shadow-md shadow-emerald-500/20 shrink-0 ${
+              className={`inline-flex items-center space-x-1.5 px-3 py-1.5 sm:px-3.5 sm:py-1.5 rounded-xl text-white font-bold text-[11px] sm:text-xs transition shadow-md shrink-0 ${
                 voiceStatus !== 'idle' && voiceStatus !== 'ended' && voiceStatus !== 'error'
                   ? 'opacity-30 cursor-not-allowed'
                   : ''
               }`}
+              style={{ backgroundColor: themeButton }}
               title={
                 voiceStatus !== 'idle' && voiceStatus !== 'ended' && voiceStatus !== 'error'
                   ? 'Book via voice — just ask the receptionist'
@@ -575,11 +634,21 @@ export const HostedChat: React.FC = () => {
                 </div>
 
                 <div
-                  className={`max-w-[85%] rounded-2xl px-3.5 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-sm leading-relaxed break-words [overflow-wrap:anywhere] min-w-0 ${
+                  className="max-w-[85%] rounded-2xl px-3.5 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-sm leading-relaxed break-words [overflow-wrap:anywhere] min-w-0 border"
+                  style={
                     isCustomer
-                      ? 'bg-emerald-500 text-slate-950 font-medium'
-                      : 'bg-slate-800 text-slate-200 border border-slate-700/60'
-                  }`}
+                      ? {
+                          backgroundColor: themePrimary,
+                          color: '#ffffff',
+                          borderColor: `${themePrimary}88`,
+                          fontWeight: 500,
+                        }
+                      : {
+                          backgroundColor: 'rgba(255,255,255,0.07)',
+                          color: themeText,
+                          borderColor: `${themeAccent}33`,
+                        }
+                  }
                 >
                   <p className="whitespace-pre-wrap">{m.content}</p>
                 </div>
@@ -637,19 +706,24 @@ export const HostedChat: React.FC = () => {
             <button
               type="submit"
               disabled={sending || !inputMessage.trim() || isVoiceActive}
-              className="p-2.5 sm:p-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl transition font-bold disabled:opacity-50 shrink-0"
+              className="p-2.5 sm:p-3 text-white rounded-xl transition font-bold disabled:opacity-50 shrink-0"
+              style={{ backgroundColor: themeButton }}
               title={isVoiceActive ? 'Voice call active — speak to Luna' : undefined}
             >
               <Send className="w-4 h-4" />
             </button>
           </div>
-          <div className="mt-2 text-center text-[10px] text-slate-500 truncate">
-            {isVoiceActive ? (
-              <span className="text-emerald-400 font-medium">● Voice call active — speak to Luna directly</span>
-            ) : (
-              <>Powered by <span className="font-semibold text-slate-400">ONCEClic.com</span> &bull; 24/7 AI Receptionist</>
-            )}
-          </div>
+          {(showPoweredBy || isVoiceActive) && (
+            <div className="mt-2 text-center text-[10px] opacity-65 truncate">
+              {isVoiceActive ? (
+                <span className="font-medium" style={{ color: themeAccent }}>
+                  ● Voice call active — speak to {orgData?.aiEmployee?.name || 'Luna'} directly
+                </span>
+              ) : (
+                <>Powered by <span className="font-semibold">ONCEClic.com</span> &bull; 24/7 AI Receptionist</>
+              )}
+            </div>
+          )}
         </form>
       </div>
 
@@ -702,10 +776,16 @@ export const HostedChat: React.FC = () => {
                       </label>
                       <select
                         value={selectedService}
-                        onChange={(e) => setSelectedService(e.target.value)}
+                        onChange={(e) => {
+                          const nextSvc = e.target.value;
+                          setSelectedService(nextSvc);
+                          void fetchModalSlots(bookingDate, nextSvc, partySize);
+                        }}
                         className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                       >
-                        {orgData.services.map((srv: any) => {
+                        {orgData.services
+                          .filter((s: any) => s && s.isActive !== false)
+                          .map((srv: any) => {
                           const priceStr = srv.price !== undefined ? (srv.price === 0 ? 'Free' : `$${srv.price}`) : '';
                           const durationStr = srv.durationMinutes ? `${srv.durationMinutes} min` : '';
                           const extra = [durationStr, priceStr].filter(Boolean).join(' — ');
@@ -718,6 +798,27 @@ export const HostedChat: React.FC = () => {
                       </select>
                     </div>
                   ) : null}
+
+                  {isRestaurant && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1">Party Size</label>
+                      <select
+                        value={partySize}
+                        onChange={(e) => {
+                          const nextSize = parseInt(e.target.value, 10) || 2;
+                          setPartySize(nextSize);
+                          void fetchModalSlots(bookingDate, selectedService, nextSize);
+                        }}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      >
+                        {[1, 2, 3, 4, 5, 6, 8].map((sz) => (
+                          <option key={sz} value={sz}>
+                            {sz} {sz === 1 ? 'Guest' : 'Guests'}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
                   {/* Transparent Upfront Price Display Before Slot Picking */}
                   <div className="bg-slate-950 p-3 rounded-xl border border-slate-800/80 flex items-center justify-between text-xs">

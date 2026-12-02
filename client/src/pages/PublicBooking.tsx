@@ -57,9 +57,12 @@ export const PublicBooking: React.FC = () => {
       const data = await api.getPublicOrg(slug);
       setOrgData(data);
 
-      // Default service selection
-      if (data?.services && data.services.length > 0) {
-        setSelectedService(data.services[0].name);
+      // Default service selection (active services only)
+      const activeServices = Array.isArray(data?.services)
+        ? data.services.filter((s: any) => s && s.isActive !== false)
+        : [];
+      if (activeServices.length > 0) {
+        setSelectedService(activeServices[0].name);
       }
     } catch (err: any) {
       console.error('[PublicBooking] Failed to load org:', err);
@@ -69,10 +72,18 @@ export const PublicBooking: React.FC = () => {
     }
   };
 
-  const loadSlots = async (slug: string, date: string) => {
+  const loadSlots = async (
+    slug: string,
+    date: string,
+    serviceName?: string,
+    guests?: number
+  ) => {
     setSlotsLoading(true);
     try {
-      const slots = await api.getPublicAppointmentSlots(slug, date);
+      const slots = await api.getPublicAppointmentSlots(slug, date, {
+        serviceName: serviceName || undefined,
+        partySize: guests,
+      });
       setAvailableSlots(slots);
       setSelectedSlot(null);
     } catch (err) {
@@ -84,10 +95,12 @@ export const PublicBooking: React.FC = () => {
   };
 
   useEffect(() => {
-    if (orgSlug && selectedDate) {
-      loadSlots(orgSlug, selectedDate);
-    }
-  }, [orgSlug, selectedDate]);
+    if (!orgSlug || !selectedDate || !orgData) return;
+    const bType = (orgData?.organization?.businessType || '').toLowerCase();
+    const isRest =
+      bType.includes('restaurant') || bType.includes('cafe') || bType.includes('dining') || bType.includes('food');
+    loadSlots(orgSlug, selectedDate, selectedService || undefined, isRest ? partySize : undefined);
+  }, [orgSlug, orgData, selectedDate, selectedService, partySize]);
 
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,7 +108,9 @@ export const PublicBooking: React.FC = () => {
 
     setSubmitting(true);
     try {
-      const isRestaurant = (orgData?.organization?.businessType || '').toLowerCase().includes('restaurant');
+      const bType = (orgData?.organization?.businessType || '').toLowerCase();
+      const isRestaurant =
+        bType.includes('restaurant') || bType.includes('cafe') || bType.includes('dining') || bType.includes('food');
       const compiledNotes = isRestaurant
         ? `Party size: ${partySize} guests${notes ? ` | Notes: ${notes}` : ''}`
         : notes || undefined;
@@ -107,6 +122,7 @@ export const PublicBooking: React.FC = () => {
         customerEmail,
         customerPhone: customerPhone || undefined,
         startTime: selectedSlot,
+        partySize: isRestaurant ? partySize : undefined,
         notes: compiledNotes,
       });
 
@@ -282,9 +298,11 @@ export const PublicBooking: React.FC = () => {
                 </span>
               </div>
 
-              {orgData.services && orgData.services.length > 0 ? (
+              {orgData.services && orgData.services.filter((s: any) => s && s.isActive !== false).length > 0 ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {orgData.services.map((srv: any) => {
+                  {orgData.services
+                    .filter((s: any) => s && s.isActive !== false)
+                    .map((srv: any) => {
                     const isSelected = selectedService === srv.name;
                     const priceFormatted = srv.price !== undefined ? (srv.price === 0 ? 'Free' : `$${srv.price}`) : '';
 

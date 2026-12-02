@@ -1,4 +1,6 @@
 import assert from 'assert';
+import fs from 'fs';
+import path from 'path';
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../server/src/db';
@@ -9,7 +11,13 @@ import { VoiceService } from '../server/src/services/voice/VoiceService';
 import { VoicePromptBuilder } from '../server/src/services/voice/VoicePromptBuilder';
 import { DeepgramVoiceAgentService } from '../server/src/services/voice/DeepgramVoiceAgentService';
 import { AppointmentService } from '../server/src/services/AppointmentService';
-import { SubscriptionStatus } from '@onceclic/shared';
+import { SalonService } from '../server/src/services/SalonService';
+import { IntegrationService } from '../server/src/services/IntegrationService';
+import { ResendEmailService } from '../server/src/services/ResendEmailService';
+import appointmentRoutes from '../server/src/routes/appointmentRoutes';
+import publicChatRoutes from '../server/src/routes/publicChatRoutes';
+import { SubscriptionStatus, KnowledgeSourceType } from '@onceclic/shared';
+import { KnowledgeService } from '../server/src/services/KnowledgeService';
 import { DeepgramVoiceClient } from '../client/src/utils/deepgramVoiceClient';
 import { VoiceSessionReconciliationWorker } from '../server/src/services/voice/VoiceSessionReconciliationWorker';
 import { ModularVoiceService } from '../server/src/services/voice/ModularVoiceService';
@@ -88,6 +96,12 @@ export async function runDeepgramVoiceAgentTests() {
   const orgBId = registerB.organization!.id;
   await TrialService.redeemTrial({ userId: registerB.user.id, organizationId: orgBId, email: orgBEmail });
 
+  const futureDateObj = new Date(Date.now() + 7 * 86400000);
+  while (futureDateObj.getDay() === 0 || futureDateObj.getDay() === 6) {
+    futureDateObj.setDate(futureDateObj.getDate() + 1);
+  }
+  const futureWeekdayStr = futureDateObj.toISOString().split('T')[0];
+
   // --------------------------------------------------------------------------
   // Test 1: Deepgram temporary token generation
   // --------------------------------------------------------------------------
@@ -112,7 +126,7 @@ export async function runDeepgramVoiceAgentTests() {
   const invalidExec = await DeepgramVoiceAgentService.executeTool({
     sessionTicket: 'invalid.jwt.token',
     toolName: 'check_calendar_availability',
-    args: { date: '2026-11-28' },
+    args: { date: futureWeekdayStr },
   });
   assert.strictEqual(invalidExec.success, false, 'Invalid token must be rejected');
   assert.ok(invalidExec.error?.includes('Invalid or expired'), 'Must return descriptive error');
@@ -203,7 +217,7 @@ export async function runDeepgramVoiceAgentTests() {
   const checkRes = await DeepgramVoiceAgentService.executeTool({
     sessionTicket: session.sessionTicket!,
     toolName: 'check_calendar_availability',
-    args: { date: '2026-11-28' },
+    args: { date: futureWeekdayStr },
     toolCallId: 'call_avail_1',
   });
   assert.strictEqual(checkRes.success, true);
@@ -217,7 +231,7 @@ export async function runDeepgramVoiceAgentTests() {
       customerName: 'Alice Walker',
       customerPhone: '+15559876543',
       serviceName: 'Standard Haircut',
-      date: '2026-11-28',
+      date: futureWeekdayStr,
       time: '10:00',
     },
     toolCallId: 'call_book_1',
@@ -341,7 +355,7 @@ export async function runDeepgramVoiceAgentTests() {
       customerName: hackerCustomerName,
       customerPhone: '+15550000000',
       serviceName: 'Hacked Service',
-      date: '2026-11-28',
+      date: futureWeekdayStr,
       time: '14:00',
     },
   });
@@ -420,7 +434,7 @@ export async function runDeepgramVoiceAgentTests() {
   });
   assert.ok(pastDateRes.result?.error?.includes('past'), 'Past date must be rejected');
 
-  const validFutureDate = '2026-11-28';
+  const validFutureDate = futureWeekdayStr;
   const futureRes = await DeepgramVoiceAgentService.executeTool({
     sessionTicket: freshPublicSession.sessionTicket!,
     toolName: 'check_calendar_availability',
@@ -454,7 +468,7 @@ export async function runDeepgramVoiceAgentTests() {
       serviceName: 'Consultation',
       customerName: emailOnlyName,
       customerEmail: 'customer@example.com',
-      startTime: '2026-11-28T14:00:00.000Z',
+      startTime: `${futureWeekdayStr}T14:00:00.000Z`,
     },
   });
   assert.strictEqual(emailOnlyRes.result?.success, true, 'Booking must succeed when valid email is provided without phone');
@@ -471,7 +485,7 @@ export async function runDeepgramVoiceAgentTests() {
     args: {
       serviceName: 'Consultation',
       customerName: 'Anonymous Visitor',
-      startTime: '2026-11-28T15:00:00.000Z',
+      startTime: `${futureWeekdayStr}T15:00:00.000Z`,
     },
   });
   // Backend may book with a synthetic email fallback; that is intentional so the booking is not lost.
@@ -505,7 +519,7 @@ export async function runDeepgramVoiceAgentTests() {
   // --------------------------------------------------------------------------
   console.log('Test 26: Duplicate booking prevention via idempotency');
   const idemCustomer = `IdemUser_${Date.now()}`;
-  const idemTime = '2026-11-28T10:00:00.000Z';
+  const idemTime = `${futureWeekdayStr}T10:00:00.000Z`;
   const firstBook = await DeepgramVoiceAgentService.executeTool({
     sessionTicket: freshPublicSession.sessionTicket!,
     toolName: 'book_appointment',
@@ -675,7 +689,7 @@ export async function runDeepgramVoiceAgentTests() {
   const availRes32 = await DeepgramVoiceAgentService.executeTool({
     sessionTicket: freshPublicSession.sessionTicket!,
     toolName: 'check_calendar_availability',
-    args: { date: '2026-11-28', serviceName: 'Standard Haircut' },
+    args: { date: futureWeekdayStr, serviceName: 'Standard Haircut' },
   });
   const availResult32 = availRes32.result;
   assert.ok(
@@ -684,8 +698,8 @@ export async function runDeepgramVoiceAgentTests() {
   );
   // Date must be echoed back (this is the LLM state-lock mechanism)
   assert.ok(
-    availResult32.date === '2026-11-28' || availResult32.error,
-    `Tool result must echo date='2026-11-28' or return an error, got: ${JSON.stringify(availResult32)}`
+    availResult32.date === futureWeekdayStr || availResult32.error,
+    `Tool result must echo date='${futureWeekdayStr}' or return an error, got: ${JSON.stringify(availResult32)}`
   );
   if (availResult32.serviceName !== undefined) {
     assert.strictEqual(availResult32.serviceName, 'Standard Haircut', 'Tool result must echo serviceName when provided');
@@ -763,7 +777,7 @@ export async function runDeepgramVoiceAgentTests() {
   assert.ok(e2ePrompt.includes('Services & Pricing') || e2ePrompt.includes('service'), 'E2E: Prompt must reference services');
 
   // Step 2 — check_calendar_availability for a specific date with serviceName
-  const e2eDate = '2026-11-28';
+  const e2eDate = futureWeekdayStr;
   const e2eService = 'Standard Haircut';
   // freshOrgId's freshPublicSession ticket may have been used for end_call in Test 34.
   // Create a fresh session ticket for this org to avoid stale state.
@@ -2994,12 +3008,12 @@ export async function runDeepgramVoiceAgentTests() {
     const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
     const turnRes = await ModularVoiceService.handleVoiceTurn({
       sessionTicket: session.sessionTicket!,
-      userTranscript: 'Please book an appointment for tomorrow at 2pm',
+      userTranscript: `Please book Standard Haircut on ${futureWeekdayStr} at 9:00 AM, my name is Elena Rostova, phone +15552010001`,
     });
 
     assert.strictEqual(turnRes.success, true);
     assert.strictEqual(turnRes.toolExecuted, 'book_appointment');
-    assert.ok(turnRes.assistantText!.toLowerCase().includes('appointment') || turnRes.assistantText!.toLowerCase().includes('booked'));
+    assert.ok(turnRes.assistantText!.toLowerCase().includes('appointment') || turnRes.assistantText!.toLowerCase().includes('confirmed'));
     console.log('  -> PASS: Booking tool executed silently server-side; final response confirmed appointment');
   }
 
@@ -3385,6 +3399,2228 @@ export async function runDeepgramVoiceAgentTests() {
     console.log('  -> PASS: New modular pipeline active; old combined Voice Agent pipeline disconnected');
   }
 
+  // ------------------------------------------------------------------------
+  // PART 15: PRODUCTION VOICE CONVERSATION CONTROL & BOOKING REGRESSION TESTS
+  // Tests 96–103: Idempotency, Continuity, Unknown Service, Date Disambiguation,
+  // Real Tool Booking Verification, and Goodbye Session Termination
+  // ------------------------------------------------------------------------
+
+  console.log('\n------------------------------------------------------------------------');
+  console.log('  PART 15: PRODUCTION VOICE CONVERSATION CONTROL & BOOKING TESTS (96–103)');
+  console.log('------------------------------------------------------------------------\n');
+
+  // Test 96 (Control 1): Duplicate transcript/turn submission produces only one response
+  console.log('Test 96 (Control 1): Duplicate transcript/turn submission produces only one response');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const turn1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'What are your business hours?',
+      clientTurnId: 'turn_client_idem_1',
+    });
+
+    // Immediate duplicate submission with identical transcript and clientTurnId
+    const turn2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'What are your business hours?',
+      clientTurnId: 'turn_client_idem_1',
+    });
+
+    assert.strictEqual(turn1.success, true);
+    assert.strictEqual(turn2.success, true);
+    assert.strictEqual(turn1.responseId, turn2.responseId, 'Duplicate turn submission must return cached response ID');
+    assert.strictEqual(turn1.assistantText, turn2.assistantText, 'Duplicate turn submission must return exact same assistant text');
+    console.log('  -> PASS: Duplicate customer turn deduplicated; exactly one assistant response produced');
+  }
+
+  // Test 97 (Control 2): Separate legitimate utterances still receive separate responses
+  console.log('Test 97 (Control 2): Separate legitimate utterances still receive separate responses');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const turn1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'What are your business hours?',
+      clientTurnId: 'turn_legit_1',
+    });
+
+    const turn2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Where are you located?',
+      clientTurnId: 'turn_legit_2',
+    });
+
+    assert.strictEqual(turn1.success, true);
+    assert.strictEqual(turn2.success, true);
+    assert.notStrictEqual(turn1.responseId, turn2.responseId, 'Separate legitimate turns must receive distinct response IDs');
+    assert.notStrictEqual(turn1.assistantText, turn2.assistantText, 'Separate legitimate questions must receive distinct answers');
+    console.log('  -> PASS: Separate legitimate user utterances correctly receive distinct responses');
+  }
+
+  // Test 98 (Control 3): Follow-up question does not restart the greeting
+  console.log('Test 98 (Control 3): Follow-up question does not restart the greeting or repeat service list');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    // Turn 1: Customer asks about services
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'What services do you offer?',
+    });
+
+    // Turn 2: Follow-up question about bridal hairstyling (details not present in KB)
+    const turn2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'What about bridal hairstyling?',
+    });
+
+    assert.strictEqual(turn2.success, true);
+    const text2 = turn2.assistantText!.toLowerCase();
+    assert.strictEqual(text2.includes('welcome to kb saloon'), false, 'Follow-up turn must not restart greeting');
+    assert.strictEqual(text2.includes('my name is luna'), false, 'Follow-up turn must not re-introduce receptionist');
+    assert.ok(
+      text2.includes('not provided') || text2.includes('check with') || text2.includes('team') || text2.includes('bridal'),
+      'Must truthfully note missing details and offer to check with the team'
+    );
+    console.log('  -> PASS: Conversational continuity maintained without restarting greeting');
+  }
+
+  // Test 99 (Control 4): Unknown service gets a truthful fallback
+  console.log('Test 99 (Control 4): Unknown service gets a truthful fallback');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const turnRes = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Do you offer full body massage and spa services?',
+    });
+
+    assert.strictEqual(turnRes.success, true);
+    const text = turnRes.assistantText!.toLowerCase();
+    assert.ok(
+      text.includes('does not offer') || text.includes('not offer') || text.includes('do not offer'),
+      'Must explicitly state that the business does not offer the unknown service'
+    );
+    assert.ok(
+      text.includes('standard haircut') || text.includes('haircut') || text.includes('available services'),
+      'Must truthfully cite actual configured services'
+    );
+    assert.strictEqual(text.includes('team will confirm your massage'), false, 'Must not claim team will confirm unoffered service');
+    console.log('  -> PASS: Unknown service rejected truthfully without inventing capabilities');
+  }
+
+  // Test 100 (Control 5): Booking is never confirmed without successful tool result
+  console.log('Test 100 (Control 5): Booking is never confirmed without successful tool result');
+  {
+    // Create an organization without available slots or simulate booking tool rejection
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    // Overwrite executeVoiceTool temporarily to simulate booking failure
+    const origExec = VoiceService.executeVoiceTool;
+    (VoiceService as any).executeVoiceTool = async (params: any) => {
+      if (params.toolName === 'book_appointment') {
+        return { success: false, error: 'Calendar double-booking conflict: slot already reserved' };
+      }
+      return origExec.call(VoiceService, params);
+    };
+
+    try {
+      const turnRes = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: session.sessionTicket!,
+        userTranscript: `Please book Standard Haircut on ${futureWeekdayStr} at 11:00 AM, my name is Marcus Vance, phone +15552010002`,
+      });
+
+      assert.strictEqual(turnRes.success, true);
+      const text = turnRes.assistantText!.toLowerCase();
+      assert.ok(
+        text.includes('not been booked') || text.includes('could not be booked') || text.includes('error'),
+        'Must clearly state that appointment has NOT been booked'
+      );
+      assert.strictEqual(text.includes('you are all set'), false, 'Must not claim booking succeeded');
+      assert.strictEqual(text.includes('i have noted your appointment'), false, 'Must not claim appointment is noted when tool fails');
+    } finally {
+      (VoiceService as any).executeVoiceTool = origExec;
+    }
+    console.log('  -> PASS: Booking failure explicitly communicated; no false confirmation emitted');
+  }
+
+  // Test 101 (Control 6): Ambiguous Thursday asks for date clarification
+  console.log('Test 101 (Control 6): Ambiguous Thursday asks for date clarification');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    // Step 1: Customer asks to book on Thursday without an explicit date
+    const turn1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'I want to schedule an appointment for Thursday',
+    });
+
+    assert.strictEqual(turn1.success, true);
+    assert.ok(
+      turn1.assistantText!.toLowerCase().includes('would that be this coming thursday') ||
+      turn1.assistantText!.toLowerCase().includes('thursday'),
+      'Must ask for clarification on the ambiguous Thursday date'
+    );
+
+    // Step 2: Customer confirms Thursday
+    const turn2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Yes, that is right',
+    });
+
+    assert.strictEqual(turn2.success, true);
+    assert.strictEqual(turn2.toolExecuted, 'check_calendar_availability', 'Must check real availability once date is clarified');
+    assert.ok(
+      turn2.assistantText!.toLowerCase().includes('openings') || turn2.assistantText!.toLowerCase().includes('available'),
+      'Must offer verified openings on that date'
+    );
+    console.log('  -> PASS: Ambiguous Thursday prompts clarification before checking real availability');
+  }
+
+  // Test 102 (Control 7): Successful booking requires actual tool confirmation
+  console.log('Test 102 (Control 7): Successful booking requires actual tool confirmation');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    // Execute direct booking with valid day, time, and actual customer details
+    const turnRes = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: `Please book Standard Haircut on ${futureWeekdayStr} at 1:00 PM, my name is Claire Bennett, phone +15552010003`,
+    });
+
+    assert.strictEqual(turnRes.success, true);
+    assert.strictEqual(turnRes.toolExecuted, 'book_appointment');
+    assert.ok(turnRes.toolResult && turnRes.toolResult.success, 'Tool result must be success');
+    assert.ok(turnRes.toolResult.appointmentId, 'Tool result must contain real appointmentId');
+    assert.ok(
+      turnRes.assistantText!.includes(turnRes.toolResult.appointmentId) || turnRes.assistantText!.toLowerCase().includes('confirmed'),
+      'Assistant confirmation must reference booking verification'
+    );
+
+    // Verify appointment in real database with exact requested/customer values
+    const apptRecord = await db.getOne<{
+      id: string;
+      organization_id: string;
+      service_name: string;
+      customer_name: string;
+      customer_phone: string;
+      start_time: string;
+      status: string;
+    }>(
+      'SELECT id, organization_id, service_name, customer_name, customer_phone, start_time, status FROM appointments WHERE id = $1',
+      [turnRes.toolResult.appointmentId]
+    );
+    assert.ok(apptRecord, 'Appointment record must exist in PostgreSQL appointments table');
+    assert.strictEqual(apptRecord!.organization_id, modularOrgId);
+    assert.strictEqual(apptRecord!.service_name, 'Standard Haircut');
+    assert.strictEqual(apptRecord!.customer_name, 'Claire Bennett');
+    assert.strictEqual(apptRecord!.customer_phone, '+15552010003');
+    assert.strictEqual(apptRecord!.status, 'CONFIRMED');
+    assert.ok(new Date(apptRecord!.start_time).toISOString().startsWith(`${futureWeekdayStr}T13:00:00`));
+    console.log('  -> PASS: Booking confirmed with real appointment ID and exact customer/date/time verified in database');
+  }
+
+  // Test 103 (Control 8): Goodbye produces one farewell and terminates the session
+  console.log('Test 103 (Control 8): Goodbye produces one farewell and terminates the session');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const turn1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'That is all thank you, goodbye!',
+    });
+
+    assert.strictEqual(turn1.success, true);
+    assert.strictEqual(turn1.callEnded, true, 'First goodbye must flag callEnded = true');
+    assert.ok(turn1.assistantText!.toLowerCase().includes('goodbye'), 'Must speak warm farewell');
+
+    // Subsequent turn must be rejected because session is finalized
+    const turn2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Goodbye again',
+    });
+
+    assert.strictEqual(turn2.success, false, 'Subsequent turn after goodbye must be rejected');
+    assert.ok(turn2.error?.toLowerCase().includes('ended'), 'Error must indicate session has ended');
+    console.log('  -> PASS: First goodbye produces one farewell; subsequent turns strictly rejected');
+  }
+
+  // Test 104 (Idempotency 1): Two consecutive "Yes" answers with different clientTurnIds both process successfully
+  console.log('Test 104 (Idempotency 1): Two consecutive "Yes" answers with different clientTurnIds both process successfully');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const turn1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Yes',
+      clientTurnId: 'turn_user_yes_1',
+    });
+
+    assert.strictEqual(turn1.success, true);
+    assert.ok(turn1.responseId, 'Turn 1 must produce a valid responseId');
+
+    const turn2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Yes',
+      clientTurnId: 'turn_user_yes_2',
+    });
+
+    assert.strictEqual(turn2.success, true);
+    assert.ok(turn2.responseId, 'Turn 2 must produce a valid responseId');
+    assert.notStrictEqual(turn1.responseId, turn2.responseId, 'Two consecutive Yes answers with different clientTurnIds must produce distinct responses');
+    console.log('  -> PASS: Consecutive Yes answers with distinct clientTurnIds both processed successfully');
+  }
+
+  // Test 105 (Idempotency 2): Same clientTurnId submitted twice produces only one response
+  console.log('Test 105 (Idempotency 2): Same clientTurnId submitted twice produces only one response');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const turn1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Do you offer haircuts?',
+      clientTurnId: 'turn_user_dup_1',
+    });
+
+    assert.strictEqual(turn1.success, true);
+    assert.ok(turn1.responseId);
+
+    const turn2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Do you offer haircuts?',
+      clientTurnId: 'turn_user_dup_1',
+    });
+
+    assert.strictEqual(turn2.success, true);
+    assert.strictEqual(turn1.responseId, turn2.responseId, 'Same clientTurnId submitted twice must return the cached response (single responseId)');
+    console.log('  -> PASS: Repeated submission with identical clientTurnId deduplicated to single response');
+  }
+
+  // Test 106 (Idempotency 3): Different clientTurnIds with identical transcripts produce two responses
+  console.log('Test 106 (Idempotency 3): Different clientTurnIds with identical transcripts produce two responses');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const turn1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Okay',
+      clientTurnId: 'turn_user_ok_1',
+    });
+
+    assert.strictEqual(turn1.success, true);
+    assert.ok(turn1.responseId);
+
+    const turn2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Okay',
+      clientTurnId: 'turn_user_ok_2',
+    });
+
+    assert.strictEqual(turn2.success, true);
+    assert.ok(turn2.responseId);
+    assert.notStrictEqual(turn1.responseId, turn2.responseId, 'Identical transcripts with different clientTurnIds must produce two distinct responses');
+    console.log('  -> PASS: Identical transcripts with distinct clientTurnIds produce two independent responses');
+  }
+
+  // Test 107 (Idempotency 4): Missing clientTurnId still uses transcript-based duplicate protection
+  console.log('Test 107 (Idempotency 4): Missing clientTurnId still uses transcript-based duplicate protection');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const turn1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'What are your hours?',
+    });
+
+    assert.strictEqual(turn1.success, true);
+    assert.ok(turn1.responseId);
+
+    const turn2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'What are your hours?',
+    });
+
+    assert.strictEqual(turn2.success, true);
+    assert.strictEqual(turn1.responseId, turn2.responseId, 'Missing clientTurnId must fall back to transcript/time duplicate suppression');
+    console.log('  -> PASS: Missing clientTurnId correctly suppressed duplicates via transcript/time cache');
+  }
+
+  // Test 108 (Concurrent Idempotency & Tool Safety): Simultaneous requests with same clientTurnId execute tools at most once
+  console.log('Test 108 (Concurrent Idempotency): Concurrent duplicate requests execute tools once and return identical response');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    let availExecCount = 0;
+    let bookExecCount = 0;
+    const origExec = VoiceService.executeVoiceTool;
+    (VoiceService as any).executeVoiceTool = async (params: any) => {
+      if (params.toolName === 'check_calendar_availability') availExecCount++;
+      if (params.toolName === 'book_appointment') bookExecCount++;
+      // Simulate asynchronous tool execution time
+      await new Promise((r) => setTimeout(r, 50));
+      return origExec.call(VoiceService, params);
+    };
+
+    try {
+      const turnParams = {
+        sessionTicket: session.sessionTicket!,
+        userTranscript: `Please book Beard Grooming on ${futureWeekdayStr} at 3:00 PM, my name is David Kim, phone +15552010004`,
+        clientTurnId: 'turn_concurrent_race_1',
+      };
+
+      // Dispatch two simultaneous requests with the exact same clientTurnId
+      const [res1, res2] = await Promise.all([
+        ModularVoiceService.handleVoiceTurn(turnParams),
+        ModularVoiceService.handleVoiceTurn(turnParams),
+      ]);
+
+      assert.strictEqual(res1.success, true, 'First caller must succeed');
+      assert.strictEqual(res2.success, true, 'Second caller must succeed');
+      assert.strictEqual(res1.responseId, res2.responseId, 'Both callers must receive identical responseId');
+      assert.strictEqual(res1.assistantText, res2.assistantText, 'Both callers must receive identical response text');
+      assert.strictEqual(res1.toolResult?.appointmentId, res2.toolResult?.appointmentId, 'Both callers must receive same appointmentId');
+      assert.strictEqual(availExecCount, 1, 'Availability check must execute AT MOST ONCE despite concurrent requests');
+      assert.strictEqual(bookExecCount, 1, 'Booking tool must execute AT MOST ONCE despite concurrent requests');
+      console.log('  -> PASS: Concurrent duplicate requests coalesced; availability & booking tools executed once');
+    } finally {
+      (VoiceService as any).executeVoiceTool = origExec;
+    }
+  }
+
+  // Test 109 (Client Delayed STT Final Event Protection): Delayed duplicate STT event does not create second submission
+  console.log('Test 109 (Client STT Final): Delayed duplicate STT event for same utterance does not submit again');
+  {
+    let submissionCount = 0;
+    const client = new DeepgramVoiceClient({
+      deepgramToken: 'test_token_jwt',
+      sessionTicket: 'ticket_test_109',
+      settings: { type: 'Settings' },
+    });
+
+    // Mock submitFinalTranscript
+    (client as any).submitFinalTranscript = async (text: string) => {
+      submissionCount++;
+      return { success: true, responseId: 'resp_109' };
+    };
+
+    // First final STT event for utterance
+    await (client as any).handleServerEvent({
+      type: 'Results',
+      speech_final: true,
+      channel: { alternatives: [{ transcript: 'Yes' }] },
+    });
+    assert.strictEqual(submissionCount, 1, 'First event must trigger submission');
+
+    // Delayed duplicate final STT event arriving shortly after (no new speech detected)
+    await (client as any).handleServerEvent({
+      type: 'Results',
+      speech_final: true,
+      channel: { alternatives: [{ transcript: 'Yes' }] },
+    });
+    assert.strictEqual(submissionCount, 1, 'Delayed duplicate final event must be suppressed without submitting');
+    console.log('  -> PASS: Delayed duplicate STT final event suppressed cleanly');
+  }
+
+  // Test 110 (Client Genuinely New Utterance with Identical Text): Allowed after speech detection
+  console.log('Test 110 (Client New Utterance): Genuinely new utterance with identical text is processed');
+  {
+    let submittedTurns: string[] = [];
+    const client = new DeepgramVoiceClient({
+      deepgramToken: 'test_token_jwt',
+      sessionTicket: 'ticket_test_110',
+      settings: { type: 'Settings' },
+    });
+
+    (client as any).submitFinalTranscript = async (text: string) => {
+      submittedTurns.push(text);
+      return { success: true, responseId: `resp_110_${submittedTurns.length}` };
+    };
+
+    // Utterance 1: "Yes"
+    await (client as any).handleServerEvent({
+      type: 'Results',
+      speech_final: true,
+      channel: { alternatives: [{ transcript: 'Yes' }] },
+    });
+    assert.strictEqual(submittedTurns.length, 1);
+
+    // Assistant response completed, customer now begins new speech segment
+    await (client as any).handleServerEvent({
+      type: 'SpeechStarted',
+    });
+
+    // Utterance 2: "Yes" (genuinely new utterance in response to next question)
+    await (client as any).handleServerEvent({
+      type: 'Results',
+      speech_final: true,
+      channel: { alternatives: [{ transcript: 'Yes' }] },
+    });
+    assert.strictEqual(submittedTurns.length, 2, 'New speech segment must allow identical text to be submitted');
+    console.log('  -> PASS: Genuinely new utterance with identical text successfully submitted');
+  }
+
+  // Test 111 (Tenant and Session Isolation): Idempotency records are strictly isolated per call and tenant
+  console.log('Test 111 (Tenant & Session Isolation): ClientTurnId cannot leak across sessions or tenants');
+  {
+    VoiceService.activeCalls.clear();
+    const sessionOrgA = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    VoiceService.activeCalls.clear();
+    const sessionOrgB = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: orgBId });
+
+    const sharedTurnId = 'turn_shared_id_across_sessions';
+
+    // Turn for Org A
+    const turnA = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessionOrgA.sessionTicket!,
+      userTranscript: 'What are your hours?',
+      clientTurnId: sharedTurnId,
+    });
+    assert.strictEqual(turnA.success, true);
+    assert.ok(turnA.assistantText!.includes('KB Saloon') || turnA.assistantText!.includes('open'));
+
+    // Turn for Org B with same clientTurnId
+    const turnB = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessionOrgB.sessionTicket!,
+      userTranscript: 'What are your hours?',
+      clientTurnId: sharedTurnId,
+    });
+    assert.strictEqual(turnB.success, true);
+    assert.notStrictEqual(turnA.responseId, turnB.responseId, 'Org B must not receive Org A cached response');
+
+    // Clean session isolation test
+    const payloadA = jwt.decode(sessionOrgA.sessionTicket!) as any;
+    ModularVoiceService.clearSession(payloadA.callId);
+    console.log('  -> PASS: Cross-session and cross-tenant idempotency isolation verified');
+  }
+
+  // Test 112 (Client Delayed Duplicate After Response + New Audio Offset): Full submitFinalTranscript flow
+  console.log('Test 112 (Client Delayed Duplicate After Response & Audio Offset): Suppresses delayed duplicates after response, allows new audio offset');
+  {
+    const capturedTurnIds: string[] = [];
+    const savedWindowFetch = (globalThis as any).window?.fetch;
+    const savedGlobalFetch = global.fetch;
+
+    const mockFetch = async (_url: any, init: any) => {
+      const body = JSON.parse(init.body);
+      capturedTurnIds.push(body.clientTurnId);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          responseId: `resp_112_${capturedTurnIds.length}`,
+          assistantText: 'Got it.',
+          sampleRate: 24000,
+          callEnded: false,
+        }),
+      } as any;
+    };
+    if ((globalThis as any).window) (globalThis as any).window.fetch = mockFetch;
+    global.fetch = mockFetch as any;
+
+    try {
+      const client = new DeepgramVoiceClient({
+        deepgramToken: 'test_token_jwt',
+        sessionTicket: 'ticket_test_112',
+        settings: { type: 'Settings' },
+      });
+
+      // 1. Utterance 1 at audio offset 1.2s
+      await (client as any).handleServerEvent({
+        type: 'Results',
+        start: 1.2,
+        duration: 0.4,
+        speech_final: true,
+        channel: { alternatives: [{ transcript: 'Yes' }] },
+      });
+      assert.strictEqual(capturedTurnIds.length, 1, 'First utterance must submit once');
+
+      // 2. Delayed duplicate STT event arriving AFTER response completed (without start offset OR with same start offset)
+      await (client as any).handleServerEvent({
+        type: 'Results',
+        speech_final: true,
+        channel: { alternatives: [{ transcript: 'Yes' }] },
+      });
+      await (client as any).handleServerEvent({
+        type: 'Results',
+        start: 1.2,
+        duration: 0.4,
+        speech_final: true,
+        channel: { alternatives: [{ transcript: 'Yes' }] },
+      });
+      assert.strictEqual(capturedTurnIds.length, 1, 'Delayed duplicate after response must NOT create second submission');
+
+      // 3. Genuinely new utterance "Yes" at a later audio segment (start: 6.5s) even without SpeechStarted
+      await (client as any).handleServerEvent({
+        type: 'Results',
+        start: 6.5,
+        duration: 0.4,
+        speech_final: true,
+        channel: { alternatives: [{ transcript: 'Yes' }] },
+      });
+      assert.strictEqual(capturedTurnIds.length, 2, 'New audio segment with identical text must submit');
+      assert.notStrictEqual(capturedTurnIds[0], capturedTurnIds[1], 'New utterance must receive a distinct clientTurnId');
+      console.log('  -> PASS: Delayed duplicate after response suppressed; genuinely new identical utterance assigned new clientTurnId');
+    } finally {
+      if ((globalThis as any).window) (globalThis as any).window.fetch = savedWindowFetch;
+      global.fetch = savedGlobalFetch;
+    }
+  }
+
+  // Test 113 (Client Lock Release on Failure, Timeout, and Cancellation): isSubmittingTurn never leaks
+  console.log('Test 113 (Client Lock Release): In-flight submission lock releases on failure, timeout/abort, and cancellation');
+  {
+    const savedWindowFetch = (globalThis as any).window?.fetch;
+    const savedGlobalFetch = global.fetch;
+
+    try {
+      // 1. HTTP failure releases lock
+      const failFetch = async () => ({
+        ok: false,
+        status: 500,
+        text: async () => 'Server error',
+      });
+      if ((globalThis as any).window) (globalThis as any).window.fetch = failFetch;
+      global.fetch = failFetch as any;
+
+      const clientFail = new DeepgramVoiceClient({
+        deepgramToken: 'test_token_jwt',
+        sessionTicket: 'ticket_test_113_fail',
+        settings: { type: 'Settings' },
+      });
+      const failRes = await clientFail.submitFinalTranscript('Book tomorrow');
+      assert.strictEqual(failRes, null);
+      assert.strictEqual((clientFail as any).isSubmittingTurn, false, 'Lock must release on HTTP error');
+
+      // 2. Abort/timeout rejection releases lock
+      const abortFetch = async () => {
+        const err = new Error('The operation was aborted');
+        err.name = 'AbortError';
+        throw err;
+      };
+      if ((globalThis as any).window) (globalThis as any).window.fetch = abortFetch;
+      global.fetch = abortFetch as any;
+
+      const abortRes = await clientFail.submitFinalTranscript('Try again');
+      assert.strictEqual(abortRes, null);
+      assert.strictEqual((clientFail as any).isSubmittingTurn, false, 'Lock must release on timeout/abort');
+
+      // 3. Cancellation via handleBargeIn & stop() releases lock and prevents stale fetch from clobbering
+      let abortedBySignal = false;
+      let capturedCalls = 0;
+      const hangThenSucceedFetch = async (_url: any, init: any) => {
+        capturedCalls++;
+        if (capturedCalls === 1) {
+          return new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              abortedBySignal = true;
+              const err = new Error('Aborted');
+              err.name = 'AbortError';
+              reject(err);
+            });
+          });
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, responseId: 'resp_113_2', assistantText: 'Cancelled old turn cleanly.' }),
+        };
+      };
+      if ((globalThis as any).window) (globalThis as any).window.fetch = hangThenSucceedFetch;
+      global.fetch = hangThenSucceedFetch as any;
+
+      const clientCancel = new DeepgramVoiceClient({
+        deepgramToken: 'test_token_jwt',
+        sessionTicket: 'ticket_test_113_cancel',
+        settings: { type: 'Settings' },
+      });
+
+      const pendingTurn1 = clientCancel.submitFinalTranscript('First slow utterance');
+      assert.strictEqual((clientCancel as any).isSubmittingTurn, true, 'Lock held while in-flight');
+      clientCancel.handleBargeIn('USER_BARGE_IN');
+      assert.strictEqual(abortedBySignal, true, 'Barge-in cancellation must abort in-flight request');
+      assert.strictEqual((clientCancel as any).isSubmittingTurn, false, 'Lock must release immediately on cancellation');
+
+      const turn2Res = await clientCancel.submitFinalTranscript('Second utterance');
+      await pendingTurn1;
+      assert.ok(turn2Res && turn2Res.responseId === 'resp_113_2', 'Second utterance succeeds cleanly after cancellation');
+      assert.strictEqual((clientCancel as any).isSubmittingTurn, false, 'Lock releases after second utterance');
+
+      await clientCancel.stop('TEST_END');
+      assert.strictEqual((clientCancel as any).isSubmittingTurn, false, 'Lock cleared on stop/cleanup');
+      assert.strictEqual((clientCancel as any).lastSubmittedTranscript, '', 'Cleanup clears transcript idempotency state');
+      console.log('  -> PASS: Lock released accurately across failure, abort/timeout, barge-in cancellation, and stop');
+    } finally {
+      if ((globalThis as any).window) (globalThis as any).window.fetch = savedWindowFetch;
+      global.fetch = savedGlobalFetch;
+    }
+  }
+
+  // Test 114 (Server Multi-Turn TurnID Cache): Earlier turn retry after newer turn still deduplicates
+  console.log('Test 114 (Server Multi-Turn Cache): Retried Turn 1 after Turn 2 still returns cached Turn 1 response');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const t1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'What are your hours?',
+      clientTurnId: 'turn_multi_1',
+    });
+    const t2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Where are you located?',
+      clientTurnId: 'turn_multi_2',
+    });
+    assert.notStrictEqual(t1.responseId, t2.responseId);
+
+    // Late retry of turn_multi_1 arriving AFTER turn_multi_2
+    const t1Retry = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'What are your hours?',
+      clientTurnId: 'turn_multi_1',
+    });
+    assert.strictEqual(t1Retry.responseId, t1.responseId, 'Earlier turn ID retry must still return exact cached response');
+    console.log('  -> PASS: Earlier turn ID remains idempotently cached across subsequent turns in session');
+  }
+
+  // Test 115 (Tenant Scoping & Finalization Cleanup): Same callId across tenants isolated & endSession cleans cache
+  console.log('Test 115 (Tenant & Lifecycle Cleanup): Same callId across different tenants cannot share cache; endSession clears state');
+  {
+    VoiceService.activeCalls.clear();
+    const sharedCallId = `call_shared_edge_${Date.now()}`;
+    const ticketOrgA = jwt.sign(
+      { type: 'deepgram_voice_session', organizationId: modularOrgId, callId: sharedCallId, maxDurationSeconds: 180, createdAt: Date.now() },
+      config.jwtSecret
+    );
+    const ticketOrgB = jwt.sign(
+      { type: 'deepgram_voice_session', organizationId: orgBId, callId: sharedCallId, maxDurationSeconds: 180, createdAt: Date.now() },
+      config.jwtSecret
+    );
+
+    const resA = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: ticketOrgA,
+      userTranscript: 'What are your hours?',
+      clientTurnId: 'same_turn_id',
+    });
+    const resB = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: ticketOrgB,
+      userTranscript: 'What are your hours?',
+      clientTurnId: 'same_turn_id',
+    });
+
+    assert.strictEqual(resA.success, true);
+    assert.strictEqual(resB.success, true);
+    assert.notStrictEqual(resA.responseId, resB.responseId, 'Cache must be scoped by organizationId + callId');
+
+    // Finalization cleanup check using a real DB-backed session
+    VoiceService.activeCalls.clear();
+    const realSess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const realPayload = jwt.decode(realSess.sessionTicket!) as any;
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: realSess.sessionTicket!,
+      userTranscript: 'Yes',
+      clientTurnId: 'cleanup_check_turn',
+    });
+    assert.strictEqual((ModularVoiceService as any).completedTurnIdsCache.has(`${modularOrgId}:${realPayload.callId}`), true);
+
+    await DeepgramVoiceAgentService.endSession({
+      sessionTicket: realSess.sessionTicket!,
+      durationSeconds: 10,
+      reason: 'USER_ENDED',
+    });
+    assert.strictEqual((ModularVoiceService as any).completedTurnIdsCache.has(`${modularOrgId}:${realPayload.callId}`), false, 'endSession must clear completedTurnIdsCache');
+    assert.strictEqual((ModularVoiceService as any).recentTurnsCache.has(`${modularOrgId}:${realPayload.callId}`), false, 'endSession must clear recentTurnsCache');
+    console.log('  -> PASS: Strict tenant+call scoping and complete finalization cleanup verified');
+  }
+
+  // Test 116 (Booking Truthfulness & Missing Customer Details): Never fabricates name/phone; requires real customer details before booking
+  console.log('Test 116 (Booking Truthfulness): Missing customer details block booking; multi-turn collection saves exact DB fields');
+  {
+    VoiceService.activeCalls.clear();
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+
+    // Turn 1: Date + time + service ONLY (no name or contact) -> must check availability & ask name, NEVER execute book_appointment
+    const t1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: `Please book Standard Haircut on ${futureWeekdayStr} at 9:40 AM`,
+      clientTurnId: 'turn_116_1',
+    });
+    assert.strictEqual(t1.success, true);
+    assert.strictEqual(t1.toolExecuted, 'check_calendar_availability', 'Must verify availability first and NOT book without customer name/contact');
+    assert.ok(t1.assistantText!.toLowerCase().includes('name'), 'Must ask customer for their full name');
+
+    // Non-informative response when name is expected must not fabricate "Valued Customer"
+    const tBadName = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'yes',
+      clientTurnId: 'turn_116_badname',
+    });
+    assert.strictEqual(tBadName.success, true);
+    assert.notStrictEqual(tBadName.toolExecuted, 'book_appointment');
+    assert.ok(tBadName.assistantText!.toLowerCase().includes('name'), 'Must continue asking for real customer name');
+
+    // Turn 2: Real customer name -> asks for real contact (never fabricates +15559876543)
+    const t2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Maya Lin',
+      clientTurnId: 'turn_116_2',
+    });
+    assert.strictEqual(t2.success, true);
+    assert.notStrictEqual(t2.toolExecuted, 'book_appointment', 'Must not book before customer contact is provided');
+    assert.ok(
+      t2.assistantText!.toLowerCase().includes('phone') || t2.assistantText!.toLowerCase().includes('email'),
+      'Must ask for customer phone or email'
+    );
+
+    // Non-contact answer when contact is expected must not fabricate phone
+    const tBadContact = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'sure please book it',
+      clientTurnId: 'turn_116_badcontact',
+    });
+    assert.strictEqual(tBadContact.success, true);
+    assert.notStrictEqual(tBadContact.toolExecuted, 'book_appointment', 'Must block booking without real phone or email');
+
+    // Turn 3: Real customer email -> executes real booking tool
+    const t3 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'maya.lin@example.com',
+      clientTurnId: 'turn_116_3',
+    });
+    assert.strictEqual(t3.success, true);
+    assert.strictEqual(t3.toolExecuted, 'book_appointment', 'Must execute real booking once all details are collected');
+    assert.ok(t3.toolResult?.appointmentId, 'Must return genuine appointment ID');
+
+    const appt = await db.getOne<{
+      id: string;
+      organization_id: string;
+      service_name: string;
+      customer_name: string;
+      customer_email: string;
+      start_time: string;
+      status: string;
+    }>(
+      'SELECT id, organization_id, service_name, customer_name, customer_email, start_time, status FROM appointments WHERE id = $1',
+      [t3.toolResult.appointmentId]
+    );
+    assert.ok(appt, 'Appointment must exist in DB');
+    assert.strictEqual(appt!.organization_id, modularOrgId, 'Correct organization ID must be saved');
+    assert.strictEqual(appt!.service_name, 'Standard Haircut', 'Exact requested service must be saved');
+    assert.strictEqual(appt!.customer_name, 'Maya Lin', 'Actual customer name must be saved');
+    assert.strictEqual(appt!.customer_email, 'maya.lin@example.com', 'Actual customer contact must be saved');
+    assert.strictEqual(appt!.status, 'CONFIRMED', 'Appointment status must be CONFIRMED');
+    assert.ok(new Date(appt!.start_time).toISOString().startsWith(`${futureWeekdayStr}T09:40:00`), 'Exact requested date and time must be saved');
+    console.log('  -> PASS: Missing details strictly block booking; multi-turn real collection saves exact DB fields');
+  }
+
+  // Test 117 (No Silent Slot Substitution): Unavailable requested time is rejected and never silently substituted
+  console.log('Test 117 (No Silent Slot Substitution): Unavailable time is rejected cleanly; exact chosen available slot is booked');
+  {
+    VoiceService.activeCalls.clear();
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+
+    // Request 2:00 PM (not on 09:00+40m grid, where slots are 1:40 PM and 2:20 PM)
+    const unavailableTurn = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: `Please book Standard Haircut on ${futureWeekdayStr} at 2:00 PM, my name is Noah Patel, phone +15553334444`,
+      clientTurnId: 'turn_117_unavail',
+    });
+    assert.strictEqual(unavailableTurn.success, true);
+    assert.notStrictEqual(unavailableTurn.toolExecuted, 'book_appointment', 'Unavailable slot must NOT book a substitute slot');
+    assert.ok(
+      unavailableTurn.assistantText!.toLowerCase().includes('not available'),
+      'Must explicitly inform customer that requested 2:00 PM slot is unavailable'
+    );
+
+    // Select an actual available slot (10:20 AM)
+    const availableTurn = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: '10:20 AM works',
+      clientTurnId: 'turn_117_avail',
+    });
+    assert.strictEqual(availableTurn.success, true);
+    assert.strictEqual(availableTurn.toolExecuted, 'book_appointment');
+    assert.ok(availableTurn.toolResult?.appointmentId);
+
+    const appt = await db.getOne<{ start_time: string; customer_name: string }>(
+      'SELECT start_time, customer_name FROM appointments WHERE id = $1',
+      [availableTurn.toolResult.appointmentId]
+    );
+    assert.ok(appt);
+    assert.strictEqual(appt!.customer_name, 'Noah Patel');
+    assert.ok(new Date(appt!.start_time).toISOString().startsWith(`${futureWeekdayStr}T10:20:00`), 'Exact selected slot 10:20 AM must be saved');
+    console.log('  -> PASS: Unavailable slot rejected without substitution; exact selected slot saved');
+  }
+
+  // Test 118 (Duplicate Booking Submission Protection): Duplicate clientTurnId creates only one appointment row
+  console.log('Test 118 (Duplicate Booking Protection): Duplicate submission creates zero duplicate DB appointments');
+  {
+    VoiceService.activeCalls.clear();
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const req = {
+      sessionTicket: session.sessionTicket!,
+      userTranscript: `Please book Beard Grooming on ${futureWeekdayStr} at 12:00 PM, my name is Liam Brooks, phone +15556667777`,
+      clientTurnId: 'turn_118_dup_book',
+    };
+
+    const first = await ModularVoiceService.handleVoiceTurn(req);
+    const second = await ModularVoiceService.handleVoiceTurn(req);
+
+    assert.strictEqual(first.success, true);
+    assert.strictEqual(second.success, true);
+    assert.strictEqual(first.responseId, second.responseId);
+    assert.ok(first.toolResult?.appointmentId);
+    assert.strictEqual(first.toolResult.appointmentId, second.toolResult?.appointmentId);
+
+    const countRow = await db.getOne<{ cnt: string | number }>(
+      'SELECT COUNT(*) as cnt FROM appointments WHERE organization_id = $1 AND customer_name = $2',
+      [modularOrgId, 'Liam Brooks']
+    );
+    assert.strictEqual(Number(countRow?.cnt || 0), 1, 'Exactly one appointment record may exist in DB');
+    console.log('  -> PASS: Duplicate booking submission prevented at both turn and database levels');
+  }
+
+  // Test 119 (Calendar Failure Fails Closed): Calendar error never fabricates availability or confirms booking
+  console.log('Test 119 (Calendar Fail Closed): Calendar lookup errors never invent slots or confirm booking');
+  {
+    VoiceService.activeCalls.clear();
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const origExec = VoiceService.executeVoiceTool;
+    let bookAttempted = false;
+    (VoiceService as any).executeVoiceTool = async (params: any) => {
+      if (params.toolName === 'check_calendar_availability') {
+        throw new Error('Google Calendar API unreachable');
+      }
+      if (params.toolName === 'book_appointment') {
+        bookAttempted = true;
+      }
+      return origExec.call(VoiceService, params);
+    };
+
+    try {
+      const availErrTurn = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: session.sessionTicket!,
+        userTranscript: `Can I check available slots for ${futureWeekdayStr}?`,
+      });
+      assert.strictEqual(availErrTurn.success, true);
+      const availLower = availErrTurn.assistantText!.toLowerCase();
+      assert.ok(availLower.includes('unable to check'), 'Must explain calendar could not be checked');
+      assert.strictEqual(availLower.includes('morning and afternoon'), false, 'Must never fabricate availability windows');
+      assert.strictEqual(availLower.includes('10:00 am'), false, 'Must never invent slot times');
+
+      const bookErrTurn = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: session.sessionTicket!,
+        userTranscript: `Please book Standard Haircut on ${futureWeekdayStr} at 12:20 PM, my name is Ava Stone, phone +15558889999`,
+      });
+      assert.strictEqual(bookErrTurn.success, true);
+      assert.strictEqual(bookAttempted, false, 'Must NOT proceed to book_appointment when calendar lookup fails');
+      const bookLower = bookErrTurn.assistantText!.toLowerCase();
+      assert.ok(bookLower.includes('not been booked') || bookLower.includes('unable to check'));
+      assert.strictEqual(bookLower.includes('confirmed'), false, 'Must never confirm booking on calendar error');
+      console.log('  -> PASS: Calendar errors fail closed with zero fabricated slots or bookings');
+    } finally {
+      (VoiceService as any).executeVoiceTool = origExec;
+    }
+  }
+
+  // Test 120 (Two-Tenant Knowledge Base, Settings, Hours, Location & Policies Isolation)
+  console.log('Test 120 (Two-Tenant KB Isolation): Distinct businesses answer identically asked questions strictly from own data');
+  {
+    VoiceService.activeCalls.clear();
+    const t1Email = `apex_dental_${Date.now()}@test.com`;
+    const t1Reg = await AuthService.register({
+      email: t1Email,
+      password: 'Password123!',
+      fullName: 'Dr. Apex',
+      businessName: 'Apex Dental Studio',
+    });
+    const t1Id = t1Reg.organization!.id;
+    await TrialService.redeemTrial({ userId: t1Reg.user.id, organizationId: t1Id, email: t1Email });
+    await db.execute(
+      `UPDATE organizations SET business_type = 'clinic', address = $1 WHERE id = $2`,
+      ['400 Harbor View Drive, Seattle', t1Id]
+    );
+    await db.execute(
+      `UPDATE business_settings
+       SET services = $1, business_hours = $2, cancellation_policy = $3, industry_type = 'clinic'
+       WHERE organization_id = $4`,
+      [
+        JSON.stringify([
+          { id: 'srv_rc', name: 'Root Canal Therapy', price: 650, durationMinutes: 60 },
+          { id: 'srv_tp', name: 'Teeth Polishing', price: 95, durationMinutes: 30 },
+        ]),
+        JSON.stringify([
+          { day: 'monday', isOpen: true, openTime: '08:00', closeTime: '16:00' },
+          { day: 'tuesday', isOpen: true, openTime: '08:00', closeTime: '16:00' },
+        ]),
+        '48-hour notice required or a $50 late-cancellation fee applies.',
+        t1Id,
+      ]
+    );
+    await KnowledgeService.addSource({
+      organizationId: t1Id,
+      sourceType: KnowledgeSourceType.BUSINESS_INFO,
+      title: 'Apex Parking Policy',
+      rawContent: 'Apex Dental Studio parking policy: Free underground garage validation is provided for 2 hours.',
+      userId: t1Reg.user.id,
+    });
+
+    const t2Email = `velvet_spa_${Date.now()}@test.com`;
+    const t2Reg = await AuthService.register({
+      email: t2Email,
+      password: 'Password123!',
+      fullName: 'Velvet Owner',
+      businessName: 'Velvet Bloom Spa',
+    });
+    const t2Id = t2Reg.organization!.id;
+    await TrialService.redeemTrial({ userId: t2Reg.user.id, organizationId: t2Id, email: t2Email });
+    await db.execute(
+      `UPDATE organizations SET business_type = 'salon', address = $1 WHERE id = $2`,
+      ['88 Rosewood Avenue, Austin', t2Id]
+    );
+    await db.execute(
+      `UPDATE business_settings
+       SET services = $1, business_hours = $2, cancellation_policy = $3, industry_type = 'salon'
+       WHERE organization_id = $4`,
+      [
+        JSON.stringify([
+          { id: 'srv_hs', name: 'Hot Stone Massage', price: 140, durationMinutes: 60 },
+          { id: 'srv_hf', name: 'Hydrating Facial', price: 110, durationMinutes: 45 },
+        ]),
+        JSON.stringify([
+          { day: 'thursday', isOpen: true, openTime: '10:00', closeTime: '20:00' },
+          { day: 'friday', isOpen: true, openTime: '10:00', closeTime: '20:00' },
+        ]),
+        'Please notify Velvet Bloom Spa at least 12 hours ahead for complimentary rescheduling.',
+        t2Id,
+      ]
+    );
+    await KnowledgeService.addSource({
+      organizationId: t2Id,
+      sourceType: KnowledgeSourceType.BUSINESS_INFO,
+      title: 'Velvet Spa Policy',
+      rawContent: 'Velvet Bloom Spa parking and arrival policy: Valet parking is $5 and guests should arrive 15 minutes early for herbal tea.',
+      userId: t2Reg.user.id,
+    });
+
+    VoiceService.activeCalls.clear();
+    const sess1 = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: t1Id });
+    VoiceService.activeCalls.clear();
+    const sess2 = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: t2Id });
+
+    const askBoth = async (q: string) => {
+      const r1 = await ModularVoiceService.handleVoiceTurn({ sessionTicket: sess1.sessionTicket!, userTranscript: q });
+      const r2 = await ModularVoiceService.handleVoiceTurn({ sessionTicket: sess2.sessionTicket!, userTranscript: q });
+      assert.strictEqual(r1.success, true);
+      assert.strictEqual(r2.success, true);
+      return { a1: r1.assistantText!, a2: r2.assistantText! };
+    };
+
+    // 1. Services & prices
+    const svc = await askBoth('What services and prices do you offer?');
+    assert.ok(svc.a1.includes('Root Canal Therapy') && svc.a1.includes('$650'));
+    assert.strictEqual(svc.a1.includes('Hot Stone Massage'), false);
+    assert.ok(svc.a2.includes('Hot Stone Massage') && svc.a2.includes('$140'));
+    assert.strictEqual(svc.a2.includes('Root Canal'), false);
+
+    // 2. Opening hours
+    const hrs = await askBoth('What are your opening hours?');
+    assert.ok(hrs.a1.includes('8:00 AM') && hrs.a1.includes('4:00 PM'));
+    assert.strictEqual(hrs.a1.includes('8:00 PM'), false);
+    assert.ok(hrs.a2.includes('10:00 AM') && hrs.a2.includes('8:00 PM'));
+    assert.strictEqual(hrs.a2.includes('9 AM to 7 PM'), false);
+
+    // 3. Location / address
+    const loc = await askBoth('Where are you located?');
+    assert.ok(loc.a1.includes('400 Harbor View Drive, Seattle'));
+    assert.strictEqual(loc.a1.includes('123 Main Street'), false);
+    assert.strictEqual(loc.a1.includes('Rosewood'), false);
+    assert.ok(loc.a2.includes('88 Rosewood Avenue, Austin'));
+    assert.strictEqual(loc.a2.includes('123 Main Street'), false);
+    assert.strictEqual(loc.a2.includes('Harbor View'), false);
+
+    // 4. Cancellation policies
+    const cancel = await askBoth('What is your cancellation policy?');
+    assert.ok(cancel.a1.includes('48-hour') && cancel.a1.includes('$50'));
+    assert.strictEqual(cancel.a1.includes('12 hours'), false);
+    assert.ok(cancel.a2.includes('12 hours') && cancel.a2.includes('complimentary'));
+    assert.strictEqual(cancel.a2.includes('48-hour'), false);
+
+    // 5. KB policies (parking policy)
+    const park = await askBoth('What is your parking policy?');
+    assert.ok(park.a1.includes('underground garage validation'));
+    assert.strictEqual(park.a1.includes('Valet parking'), false);
+    assert.ok(park.a2.includes('Valet parking is $5'));
+    assert.strictEqual(park.a2.includes('underground garage'), false);
+    console.log('  -> PASS: Two-tenant isolation verified across services, prices, hours, addresses, and policies');
+  }
+
+  // Test 121 (No Fabricated Business Information When Unconfigured): Missing fields never invent 123 Main Street or 9 AM-7 PM
+  console.log('Test 121 (No Fabricated Business Info): Unconfigured org returns honest missing-info responses');
+  {
+    VoiceService.activeCalls.clear();
+    const minEmail = `minimal_org_${Date.now()}@test.com`;
+    const minReg = await AuthService.register({
+      email: minEmail,
+      password: 'Password123!',
+      fullName: 'Minimal Owner',
+      businessName: 'Quiet Zen Studio',
+    });
+    const minId = minReg.organization!.id;
+    await TrialService.redeemTrial({ userId: minReg.user.id, organizationId: minId, email: minEmail });
+    await db.execute('UPDATE organizations SET address = NULL WHERE id = $1', [minId]);
+    await db.execute(
+      `UPDATE business_settings SET services = '[]', business_hours = '[]', cancellation_policy = NULL WHERE organization_id = $1`,
+      [minId]
+    );
+
+    const minSess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: minId });
+    for (const q of ['What are your opening hours?', 'Where are you located?', 'What services do you offer?', 'What is your cancellation policy?']) {
+      const res = await ModularVoiceService.handleVoiceTurn({ sessionTicket: minSess.sessionTicket!, userTranscript: q });
+      assert.strictEqual(res.success, true);
+      const txt = res.assistantText!.toLowerCase();
+      assert.ok(txt.includes('not provided'), `Expected honest "not provided" response for "${q}", got: ${res.assistantText}`);
+      assert.strictEqual(txt.includes('123 main street'), false);
+      assert.strictEqual(txt.includes('9 am to 7 pm'), false);
+      assert.strictEqual(txt.includes('valued customer'), false);
+    }
+    console.log('  -> PASS: Unconfigured business settings never emit fabricated address, hours, services, or policies');
+  }
+
+  // --------------------------------------------------------------------------
+  // BOOKING CORRECTNESS & TIMEZONE / DST / IDENTITY / TENANT AUDIT TESTS (122-132)
+  // --------------------------------------------------------------------------
+
+  // Test 122 (Audit B): Cross-caller false confirmation with same customerName must be blocked
+  console.log('Test 122 (Audit B): Different caller with identical name gets slot conflict, never cross-caller confirmation');
+  {
+    const slotStartIso = `${futureWeekdayStr}T11:00:00.000Z`;
+    const firstCallId = `call_cross_1_${Date.now()}`;
+    const secondCallId = `call_cross_2_${Date.now()}`;
+
+    const bookA = await VoiceService.executeVoiceTool({
+      callId: firstCallId,
+      toolName: 'book_appointment',
+      organizationId: orgId,
+      args: {
+        serviceName: 'Standard Haircut',
+        customerName: 'Alex Rivera',
+        customerPhone: '+15550101111',
+        startTime: slotStartIso,
+      },
+    });
+    assert.strictEqual(bookA.success, true, 'First caller booking should succeed');
+    assert.ok(bookA.appointmentId);
+
+    // Ensure availability rule exists for that weekday if verifying availability
+    const bookB = await VoiceService.executeVoiceTool({
+      callId: secondCallId,
+      toolName: 'book_appointment',
+      organizationId: orgId,
+      args: {
+        serviceName: 'Standard Haircut',
+        customerName: 'Alex Rivera',
+        customerPhone: '+15550102222',
+        startTime: slotStartIso,
+      },
+    });
+    assert.notStrictEqual(bookB.success, true, 'Different caller with same name must NOT receive idempotent confirmation');
+    assert.notStrictEqual(bookB.appointmentId, bookA.appointmentId, 'Must NEVER return Customer A appointmentId');
+    console.log('  -> PASS: Cross-caller same-name booking cleanly rejected as slot conflict');
+  }
+
+  // Test 123 (Audit C & D): Same-conversation idempotent retry vs different intended booking details
+  console.log('Test 123 (Audit C & D): Same-conversation idempotency requires matching details; different details reject');
+  {
+    const slotIso = `${futureWeekdayStr}T13:00:00.000Z`;
+    const convId = `call_idem_details_${Date.now()}`;
+
+    const firstRes = await VoiceService.executeVoiceTool({
+      callId: convId,
+      toolName: 'book_appointment',
+      organizationId: orgId,
+      args: {
+        serviceName: 'Standard Haircut',
+        customerName: 'Morgan Lee',
+        customerPhone: '+15550103333',
+        startTime: slotIso,
+      },
+    });
+    assert.strictEqual(firstRes.success, true);
+
+    const retrySameDetails = await VoiceService.executeVoiceTool({
+      callId: convId,
+      toolName: 'book_appointment',
+      organizationId: orgId,
+      args: {
+        serviceName: 'Standard Haircut',
+        customerName: 'Morgan Lee',
+        customerPhone: '+15550103333',
+        startTime: slotIso,
+      },
+    });
+    assert.strictEqual(retrySameDetails.success, true);
+    assert.strictEqual(retrySameDetails.idempotent, true);
+    assert.strictEqual(retrySameDetails.appointmentId, firstRes.appointmentId);
+
+    const retryDifferentService = await VoiceService.executeVoiceTool({
+      callId: convId,
+      toolName: 'book_appointment',
+      organizationId: orgId,
+      args: {
+        serviceName: 'Beard Grooming',
+        customerName: 'Morgan Lee',
+        customerPhone: '+15550103333',
+        startTime: slotIso,
+      },
+    });
+    assert.notStrictEqual(retryDifferentService.success, true, 'Same conversation with different service at occupied slot must conflict');
+    console.log('  -> PASS: Same-conversation retry idempotent iff intended booking details match');
+  }
+
+  // Test 124 (Audit E): Non-30-minute configured service duration prevents overlapping booking
+  console.log('Test 124 (Audit E): 60-minute service booking blocks 30-minute offset overlap');
+  {
+    const durEmail = `dur60_${Date.now()}@test.com`;
+    const durReg = await AuthService.register({
+      email: durEmail,
+      password: 'Password123!',
+      fullName: 'Dur Owner',
+      businessName: 'Wellness Massage Hub',
+    });
+    const durOrgId = durReg.organization!.id;
+    await TrialService.redeemTrial({ userId: durReg.user.id, organizationId: durOrgId, email: durEmail });
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [JSON.stringify([{ id: 'srv_msg60', name: 'Deep Tissue Massage', price: 110, durationMinutes: 60 }]), durOrgId]
+    );
+    const localDay = new Date(`${futureWeekdayStr}T12:00:00Z`).getUTCDay();
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [durOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, $3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), durOrgId, localDay]
+    );
+
+    const first60 = await VoiceService.executeVoiceTool({
+      callId: `call_dur_1_${Date.now()}`,
+      toolName: 'book_appointment',
+      organizationId: durOrgId,
+      args: {
+        serviceName: 'Deep Tissue Massage',
+        customerName: 'Elena Vance',
+        customerPhone: '+15550104444',
+        startTime: `${futureWeekdayStr}T14:00:00.000Z`,
+      },
+    });
+    assert.strictEqual(first60.success, true);
+    assert.strictEqual(new Date(first60.endTime).toISOString(), `${futureWeekdayStr}T15:00:00.000Z`);
+
+    // A second booking starting at 14:30 overlaps 14:00-15:00 and must fail
+    const overlap30 = await VoiceService.executeVoiceTool({
+      callId: `call_dur_2_${Date.now()}`,
+      toolName: 'book_appointment',
+      organizationId: durOrgId,
+      args: {
+        serviceName: 'Deep Tissue Massage',
+        customerName: 'Noah Brooks',
+        customerPhone: '+15550105555',
+        startTime: `${futureWeekdayStr}T14:30:00.000Z`,
+      },
+    });
+    assert.notStrictEqual(overlap30.success, true, '14:30 booking must conflict with 14:00-15:00 Deep Tissue Massage');
+    console.log('  -> PASS: Configured 60-minute duration persisted and blocks overlapping offsets');
+  }
+
+  // Test 125 (Audit F): Stale multi-turn cached availability revalidated before final insert
+  console.log('Test 125 (Audit F): Stale cached availability rechecked before final booking insert');
+  {
+    const staleEmail = `stale_${Date.now()}@test.com`;
+    const staleReg = await AuthService.register({
+      email: staleEmail,
+      password: 'Password123!',
+      fullName: 'Stale Owner',
+      businessName: 'Precision Barber',
+    });
+    const staleOrgId = staleReg.organization!.id;
+    await TrialService.redeemTrial({ userId: staleReg.user.id, organizationId: staleOrgId, email: staleEmail });
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [JSON.stringify([{ id: 'srv_cut', name: 'Classic Cut', price: 40, durationMinutes: 30 }]), staleOrgId]
+    );
+    const localDay = new Date(`${futureWeekdayStr}T12:00:00Z`).getUTCDay();
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [staleOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, $3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), staleOrgId, localDay]
+    );
+
+    const sessStale = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: staleOrgId });
+    const t1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessStale.sessionTicket!,
+      userTranscript: `I want to book a Classic Cut on ${futureWeekdayStr} at 10:00 AM`,
+      clientTurnId: 'stale_t1',
+    });
+    assert.strictEqual(t1.success, true);
+    assert.ok(t1.assistantText!.toLowerCase().includes('full name'));
+
+    const t2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessStale.sessionTicket!,
+      userTranscript: 'My name is Jordan Blake',
+      clientTurnId: 'stale_t2',
+    });
+    assert.ok(t2.assistantText!.toLowerCase().includes('phone') || t2.assistantText!.toLowerCase().includes('email'));
+
+    // Before customer provides contact info on Turn 3, another caller books 10:00 AM!
+    await AppointmentService.bookAppointment({
+      organizationId: staleOrgId,
+      serviceName: 'Classic Cut',
+      customerName: 'Early Competitor',
+      customerEmail: 'early@test.com',
+      startTime: `${futureWeekdayStr}T10:00:00.000Z`,
+      durationMinutes: 30,
+    });
+
+    const t3 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessStale.sessionTicket!,
+      userTranscript: 'My phone number is +1-555-019-9999',
+      clientTurnId: 'stale_t3',
+    });
+    assert.strictEqual(t3.success, true);
+    assert.notStrictEqual(t3.toolExecuted, 'book_appointment', 'Must NOT call book_appointment when live recheck finds slot taken');
+    assert.ok(t3.assistantText!.toLowerCase().includes('no longer available'), `Expected unavailable notice, got: ${t3.assistantText}`);
+    console.log('  -> PASS: Stale multi-turn cached slot rechecked live and conflict handled truthfully');
+  }
+
+  // Test 126 (Audit G): Connected external calendar API failure fails closed (never empty [])
+  console.log('Test 126 (Audit G): Connected Google Calendar API failure fails closed cleanly');
+  {
+    const calEmail = `cal_fail_${Date.now()}@test.com`;
+    const calReg = await AuthService.register({
+      email: calEmail,
+      password: 'Password123!',
+      fullName: 'Calendar Owner',
+      businessName: 'Harbor Dental Care',
+    });
+    const calOrgId = calReg.organization!.id;
+    await TrialService.redeemTrial({ userId: calReg.user.id, organizationId: calOrgId, email: calEmail });
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [JSON.stringify([{ id: 'srv_check', name: 'Dental Exam', price: 95, durationMinutes: 30 }]), calOrgId]
+    );
+    const localDay = new Date(`${futureWeekdayStr}T12:00:00Z`).getUTCDay();
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [calOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, $3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), calOrgId, localDay]
+    );
+    // Insert active direct Google Calendar connection with expired/broken token
+    await db.execute(
+      `INSERT INTO calendar_connections (id, organization_id, provider, is_active, access_token, refresh_token, token_expiry, updated_at)
+       VALUES ($1, $2, 'google', TRUE, NULL, NULL, NULL, CURRENT_TIMESTAMP)`,
+      [uuidv4(), calOrgId]
+    );
+
+    const calSess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: calOrgId });
+    const failRes = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: calSess.sessionTicket!,
+      userTranscript: `Are there any openings on ${futureWeekdayStr}?`,
+      clientTurnId: 'cal_fail_t1',
+    });
+    assert.strictEqual(failRes.success, true);
+    assert.ok(
+      failRes.assistantText!.toLowerCase().includes('unable to check our calendar availability'),
+      `Expected fail-closed calendar message, got: ${failRes.assistantText}`
+    );
+    console.log('  -> PASS: Active external calendar error failed closed cleanly');
+  }
+
+  // Test 127 (Audit H): Non-UTC business timezone (America/New_York) end-to-end
+  console.log('Test 127 (Audit H): Non-UTC America/New_York timezone used end-to-end across slots & booking');
+  {
+    const nyEmail = `ny_${Date.now()}@test.com`;
+    const nyReg = await AuthService.register({
+      email: nyEmail,
+      password: 'Password123!',
+      fullName: 'NY Owner',
+      businessName: 'Midtown Aesthetics',
+    });
+    const nyOrgId = nyReg.organization!.id;
+    await TrialService.redeemTrial({ userId: nyReg.user.id, organizationId: nyOrgId, email: nyEmail });
+    await db.execute('UPDATE organizations SET timezone = $1 WHERE id = $2', ['America/New_York', nyOrgId]);
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [JSON.stringify([{ id: 'srv_ny', name: 'Consultation', price: 75, durationMinutes: 30 }]), nyOrgId]
+    );
+    // Fixed future EST weekday: 2027-01-19 (Tuesday, UTC-5) -> 2:00 PM EST = 19:00 UTC
+    const nyDate = '2027-01-19';
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [nyOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 2, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), nyOrgId]
+    );
+
+    const nySess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: nyOrgId });
+    const t1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: nySess.sessionTicket!,
+      userTranscript: `I want to book Consultation on ${nyDate} at 2:00 PM`,
+      clientTurnId: 'ny_t1',
+    });
+    assert.ok(t1.assistantText!.toLowerCase().includes('full name'), `Expected name prompt after timezone slot match, got: ${t1.assistantText}`);
+    const t2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: nySess.sessionTicket!,
+      userTranscript: 'My name is Clara Oswald',
+      clientTurnId: 'ny_t2',
+    });
+    assert.ok(t2.assistantText!.toLowerCase().includes('phone') || t2.assistantText!.toLowerCase().includes('email'));
+    const t3 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: nySess.sessionTicket!,
+      userTranscript: '+1-555-017-2027',
+      clientTurnId: 'ny_t3',
+    });
+    assert.strictEqual(t3.toolExecuted, 'book_appointment');
+    assert.strictEqual(t3.toolResult.success, true);
+    assert.strictEqual(
+      new Date(t3.toolResult.startTime).toISOString(),
+      '2027-01-19T19:00:00.000Z',
+      `2:00 PM EST in Jan 2027 must map to 19:00 UTC, got: ${t3.toolResult.startTime}`
+    );
+    assert.ok(t3.assistantText!.includes('2:00 PM'), `Confirmation should show 2:00 PM local time: ${t3.assistantText}`);
+    console.log('  -> PASS: America/New_York timezone maps local 2:00 PM EST accurately to 19:00Z');
+  }
+
+  // Test 128 (Audit I & J): DST spring-forward nonexistent time rejected & fall-back ambiguous time clarified
+  console.log('Test 128 (Audit I & J): DST spring-forward gap rejected and fall-back fold asks clarification');
+  {
+    const dstEmail = `dst_${Date.now()}@test.com`;
+    const dstReg = await AuthService.register({
+      email: dstEmail,
+      password: 'Password123!',
+      fullName: 'DST Owner',
+      businessName: '24/7 Care Clinic',
+    });
+    const dstOrgId = dstReg.organization!.id;
+    await TrialService.redeemTrial({ userId: dstReg.user.id, organizationId: dstOrgId, email: dstEmail });
+    await db.execute('UPDATE organizations SET timezone = $1 WHERE id = $2', ['America/New_York', dstOrgId]);
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [JSON.stringify([{ id: 'srv_dst', name: 'Urgent Telehealth', price: 80, durationMinutes: 30 }]), dstOrgId]
+    );
+    // Sunday open 00:00 - 06:00 for both DST transition Sundays in 2027: 2027-03-14 & 2027-11-07
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [dstOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 0, '00:00', '06:00', 30, 0, TRUE)`,
+      [uuidv4(), dstOrgId]
+    );
+
+    const springSess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: dstOrgId });
+    const springRes = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: springSess.sessionTicket!,
+      userTranscript: 'Book Urgent Telehealth on 2027-03-14 at 2:30 AM',
+      clientTurnId: 'dst_spring_1',
+    });
+    assert.ok(
+      springRes.assistantText!.toLowerCase().includes('daylight saving time') &&
+        springRes.assistantText!.toLowerCase().includes('does not exist'),
+      `Spring-forward nonexistent time 2:30 AM must be rejected cleanly, got: ${springRes.assistantText}`
+    );
+
+    const fallSess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: dstOrgId });
+    const fallRes = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: fallSess.sessionTicket!,
+      userTranscript: 'Book Urgent Telehealth on 2027-11-07 at 1:30 AM',
+      clientTurnId: 'dst_fall_1',
+    });
+    assert.ok(
+      fallRes.assistantText!.toLowerCase().includes('occurs twice') ||
+        fallRes.assistantText!.toLowerCase().includes('daylight saving time'),
+      `Fall-back ambiguous 1:30 AM must ask clarification, got: ${fallRes.assistantText}`
+    );
+    const fallFollow = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: fallSess.sessionTicket!,
+      userTranscript: 'The second occurrence please',
+      clientTurnId: 'dst_fall_2',
+    });
+    assert.ok(
+      fallFollow.assistantText!.toLowerCase().includes('full name'),
+      `After clarifying second occurrence, should proceed to name prompt, got: ${fallFollow.assistantText}`
+    );
+    console.log('  -> PASS: DST nonexistent gap rejected and ambiguous fold disambiguated cleanly');
+  }
+
+  // Test 129 (Audit K & L): Customer identity false positives rejected ("Standard Haircut", "This is urgent", "I'm looking")
+  console.log('Test 129 (Audit K & L): Customer identity extractor rejects service names and common phrases');
+  const valEmail = `audit_val_${Date.now()}@test.com`;
+  const valReg = await AuthService.register({
+    email: valEmail,
+    password: 'Password123!',
+    fullName: 'Audit Val Owner',
+    businessName: 'Identity Validation Salon',
+  });
+  const valOrgId = valReg.organization!.id;
+  await TrialService.redeemTrial({ userId: valReg.user.id, organizationId: valOrgId, email: valEmail });
+  await db.execute(
+    `UPDATE business_settings SET services = $1, industry_type = 'salon' WHERE organization_id = $2`,
+    [JSON.stringify([{ id: 'srv_std_cut', name: 'Standard Haircut', price: 35, durationMinutes: 30 }]), valOrgId]
+  );
+  {
+    const localDay = new Date(`${futureWeekdayStr}T12:00:00Z`).getUTCDay();
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [valOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, $3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), valOrgId, localDay]
+    );
+  }
+  {
+    const idSess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: valOrgId });
+    assert.strictEqual(idSess.allowed, true, `Expected session ticket allowed: ${idSess.reason}`);
+    const r1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: idSess.sessionTicket!,
+      userTranscript: `I'm looking to book for Standard Haircut on ${futureWeekdayStr} at 10:00 AM, this is urgent`,
+      clientTurnId: 'id_fp_1',
+    });
+    assert.strictEqual(r1.success, true, `Expected turn success: ${r1.error}`);
+    assert.ok(
+      r1.assistantText!.toLowerCase().includes('full name'),
+      `Must ask for customer name instead of mistaking "Standard Haircut" / "urgent" / "looking" as name; got: ${r1.assistantText}`
+    );
+
+    const r2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: idSess.sessionTicket!,
+      userTranscript: 'Standard Haircut',
+      clientTurnId: 'id_fp_2',
+    });
+    assert.ok(
+      r2.assistantText!.toLowerCase().includes('full name'),
+      `Must reject configured service name "Standard Haircut" when expecting customer name; got: ${r2.assistantText}`
+    );
+
+    const r3 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: idSess.sessionTicket!,
+      userTranscript: 'Sarah Jenkins',
+      clientTurnId: 'id_fp_3',
+    });
+    assert.ok(r3.assistantText!.includes('Sarah Jenkins'));
+    console.log('  -> PASS: Customer identity extractor resists service-name & conversational false positives');
+  }
+
+  // Test 130 (Audit M): Invalid calendar date ("February 30"), past dates, and bare "2 o'clock" rejection
+  console.log('Test 130 (Audit M): Rejects February 30, past dates, and asks AM/PM clarification on bare 2 o\'clock');
+  {
+    const valSess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: valOrgId });
+    const feb30 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: valSess.sessionTicket!,
+      userTranscript: 'I want to book Standard Haircut on February 30 at 2:00 PM',
+      clientTurnId: 'val_feb30',
+    });
+    assert.ok(
+      feb30.assistantText!.toLowerCase().includes('not a valid calendar date'),
+      `Expected invalid calendar date rejection for Feb 30, got: ${feb30.assistantText}`
+    );
+
+    const pastRes = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: valSess.sessionTicket!,
+      userTranscript: 'What about 2020-01-15?',
+      clientTurnId: 'val_past',
+    });
+    assert.ok(
+      pastRes.assistantText!.toLowerCase().includes('in the past'),
+      `Expected past date rejection for 2020-01-15, got: ${pastRes.assistantText}`
+    );
+
+    const bareSess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: valOrgId });
+    const bareOclock = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: bareSess.sessionTicket!,
+      userTranscript: `Book Standard Haircut on ${futureWeekdayStr} at 2 o'clock`,
+      clientTurnId: 'val_oclock',
+    });
+    assert.ok(
+      bareOclock.assistantText!.includes('AM or 2:00 PM'),
+      `Bare "2 o'clock" must ask AM/PM clarification instead of guessing 2 PM, got: ${bareOclock.assistantText}`
+    );
+    console.log('  -> PASS: Invalid calendar dates, past dates, and ambiguous bare hours handled strictly');
+  }
+
+  // Test 131 (Audit N): Public voice route orgSlug mismatch rejected
+  console.log('Test 131 (Audit N): Tenant slug mismatch in handleVoiceTurn rejected cleanly');
+  {
+    const sessA = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: valOrgId });
+    const mismatchRes = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessA.sessionTicket!,
+      userTranscript: 'What are your hours?',
+      orgSlug: 'wrong-competitor-slug',
+      clientTurnId: 'slug_mismatch_1',
+    });
+    assert.strictEqual(mismatchRes.success, false, 'Mismatched orgSlug must fail');
+    assert.ok(mismatchRes.error!.toLowerCase().includes('slug'));
+    console.log('  -> PASS: Cross-tenant orgSlug tampering strictly blocked');
+  }
+
+  // Test 132 (Audit O): Configured massage/facial services recognized without literal "spa" substring
+  console.log('Test 132 (Audit O): Configured massage and facial services recognized without literal "spa"');
+  {
+    const wellnessEmail = `wellness_${Date.now()}@test.com`;
+    const wellnessReg = await AuthService.register({
+      email: wellnessEmail,
+      password: 'Password123!',
+      fullName: 'Wellness Owner',
+      businessName: 'Serenity Studio',
+    });
+    const wOrgId = wellnessReg.organization!.id;
+    await TrialService.redeemTrial({ userId: wellnessReg.user.id, organizationId: wOrgId, email: wellnessEmail });
+    await db.execute(
+      `UPDATE business_settings SET services = $1, industry_type = 'wellness' WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: 'srv_dt', name: 'Deep Tissue Massage', price: 120, durationMinutes: 60 },
+          { id: 'srv_hf', name: 'Hydrating Facial', price: 95, durationMinutes: 45 },
+        ]),
+        wOrgId,
+      ]
+    );
+    const localDay = new Date(`${futureWeekdayStr}T12:00:00Z`).getUTCDay();
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [wOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, $3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), wOrgId, localDay]
+    );
+
+    const wSess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: wOrgId });
+    const msgInquiry = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: wSess.sessionTicket!,
+      userTranscript: 'Do you offer a Deep Tissue Massage?',
+      clientTurnId: 'w_msg_1',
+    });
+    assert.strictEqual(msgInquiry.success, true);
+    assert.strictEqual(
+      msgInquiry.assistantText!.toLowerCase().includes('does not offer'),
+      false,
+      `Configured "Deep Tissue Massage" must NOT be flagged as unoffered, got: ${msgInquiry.assistantText}`
+    );
+
+    const facialBook = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: wSess.sessionTicket!,
+      userTranscript: `I want to book a Hydrating Facial on ${futureWeekdayStr} at 9:45 AM`,
+      clientTurnId: 'w_facial_1',
+    });
+    assert.strictEqual(
+      facialBook.assistantText!.toLowerCase().includes('does not offer'),
+      false,
+      `Configured "Hydrating Facial" must enter booking flow cleanly, got: ${facialBook.assistantText}`
+    );
+    assert.ok(facialBook.assistantText!.toLowerCase().includes('full name'));
+    console.log('  -> PASS: Configured massage and facial services recognized without literal "spa" word');
+  }
+
+  // --------------------------------------------------------------------------
+  // FINAL BOOKING INTEGRITY CORRECTION PASS TESTS (Tests 133-148: Sections A–P)
+  // --------------------------------------------------------------------------
+
+  // Test 133 (Final A & C): Voice rescheduling in non-UTC timezone & configured service duration
+  console.log('Test 133 (Final A & C): Voice rescheduling & get_appointment use org timezone and configured service duration');
+  {
+    const resEmail = `resched_ny_${Date.now()}@test.com`;
+    const resReg = await AuthService.register({
+      email: resEmail,
+      password: 'Password123!',
+      fullName: 'NY Clinic Owner',
+      businessName: 'NY Wellness Group',
+    });
+    const resOrgId = resReg.organization!.id;
+    await TrialService.redeemTrial({ userId: resReg.user.id, organizationId: resOrgId, email: resEmail });
+    await db.execute('UPDATE organizations SET timezone = $1 WHERE id = $2', ['America/New_York', resOrgId]);
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [JSON.stringify([{ id: 'srv_res_60', name: 'Comprehensive Intake', price: 150, durationMinutes: 60 }]), resOrgId]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [resOrgId]);
+    for (const d of [1, 2, 3, 4, 5]) {
+      await db.execute(
+        `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+         VALUES ($1, $2, $3, '09:00', '17:00', 30, 0, TRUE)`,
+        [uuidv4(), resOrgId, d]
+      );
+    }
+
+    // Book initial appointment (2027-01-19 Tuesday 10:00 AM EST = 15:00Z, even if initially 30m or 60m)
+    const initialAppt = await AppointmentService.bookAppointment({
+      organizationId: resOrgId,
+      serviceName: 'Comprehensive Intake',
+      customerName: 'Rachel Kim',
+      customerEmail: 'rachel.kim@example.com',
+      customerPhone: '+15550193001',
+      startTime: '2027-01-19T15:00:00.000Z',
+      endTime: '2027-01-19T15:30:00.000Z', // simulate legacy 30m booking
+    });
+
+    // Reschedule via VoiceService in America/New_York to 2027-01-20 (Wed) 3:00 PM EST -> 20:00Z, 60m -> 21:00Z
+    const resToolRes = await VoiceService.executeVoiceTool({
+      callId: `call_res_ny_${Date.now()}`,
+      toolName: 'reschedule_appointment',
+      organizationId: resOrgId,
+      args: {
+        appointmentId: initialAppt.id,
+        date: '2027-01-20',
+        time: '3:00 PM',
+      },
+    });
+    assert.strictEqual(resToolRes.success, true, `Expected reschedule success, got: ${resToolRes.error}`);
+    assert.strictEqual(new Date(resToolRes.newStartTime).toISOString(), '2027-01-20T20:00:00.000Z');
+    assert.strictEqual(
+      new Date(resToolRes.endTime).toISOString(),
+      '2027-01-20T21:00:00.000Z',
+      'Rescheduling must apply configured 60-minute service duration'
+    );
+    assert.ok(resToolRes.message.includes('3:00 PM'), `Message should format in org timezone: ${resToolRes.message}`);
+
+    const getRes = await VoiceService.executeVoiceTool({
+      callId: `call_get_ny_${Date.now()}`,
+      toolName: 'get_appointment',
+      organizationId: resOrgId,
+      args: { appointmentId: initialAppt.id },
+    });
+    assert.strictEqual(getRes.success, true);
+    assert.ok(getRes.message.includes('3:00 PM'), `get_appointment must format in org timezone: ${getRes.message}`);
+    console.log('  -> PASS: Voice reschedule & lookup format in America/New_York and preserve configured 60-min duration');
+  }
+
+  // Test 134 (Final B): DST nonexistent and ambiguous rescheduling times rejected/clarified cleanly
+  console.log('Test 134 (Final B): DST nonexistent & ambiguous rescheduling times handled safely');
+  {
+    const dstREmail = `dst_r_${Date.now()}@test.com`;
+    const dstRReg = await AuthService.register({
+      email: dstREmail,
+      password: 'Password123!',
+      fullName: 'DST Resched Owner',
+      businessName: 'AllHours Clinic',
+    });
+    const dstROrgId = dstRReg.organization!.id;
+    await TrialService.redeemTrial({ userId: dstRReg.user.id, organizationId: dstROrgId, email: dstREmail });
+    await db.execute('UPDATE organizations SET timezone = $1 WHERE id = $2', ['America/New_York', dstROrgId]);
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [dstROrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 0, '00:00', '06:00', 30, 0, TRUE)`,
+      [uuidv4(), dstROrgId]
+    );
+    const origAppt = await AppointmentService.bookAppointment({
+      organizationId: dstROrgId,
+      serviceName: 'Night Consult',
+      customerName: 'Sam Patel',
+      customerEmail: 'sam.patel@example.com',
+      startTime: '2027-03-07T06:00:00.000Z',
+    });
+
+    const gapResched = await VoiceService.executeVoiceTool({
+      callId: `call_dst_r1_${Date.now()}`,
+      toolName: 'reschedule_appointment',
+      organizationId: dstROrgId,
+      args: { appointmentId: origAppt.id, date: '2027-03-14', time: '2:30 AM' },
+    });
+    assert.notStrictEqual(gapResched.success, true, 'Nonexistent DST gap must fail reschedule');
+    assert.ok(String(gapResched.error).toLowerCase().includes('daylight saving time'));
+
+    const foldResched = await VoiceService.executeVoiceTool({
+      callId: `call_dst_r2_${Date.now()}`,
+      toolName: 'reschedule_appointment',
+      organizationId: dstROrgId,
+      args: { appointmentId: origAppt.id, date: '2027-11-07', time: '1:30 AM' },
+    });
+    assert.notStrictEqual(foldResched.success, true, 'Ambiguous DST fall-back time must require clarification');
+    assert.ok(String(foldResched.error).toLowerCase().includes('occurs twice'));
+
+    const persisted = await AppointmentService.getAppointmentById(dstROrgId, origAppt.id);
+    assert.strictEqual(new Date(persisted!.startTime).toISOString(), '2027-03-07T06:00:00.000Z', 'Original appointment must stay intact');
+    console.log('  -> PASS: DST spring-forward gap & fall-back fold rejected cleanly without mutating DB');
+  }
+
+  // Test 135 (Final D & E): Rescheduling into unavailable slot or with external calendar error fails closed
+  console.log('Test 135 (Final D & E): Unavailable slot and external calendar failure preserve original appointment');
+  {
+    const unavailEmail = `res_fail_${Date.now()}@test.com`;
+    const unavailReg = await AuthService.register({
+      email: unavailEmail,
+      password: 'Password123!',
+      fullName: 'Fail Owner',
+      businessName: 'Care First Clinic',
+    });
+    const unavailOrgId = unavailReg.organization!.id;
+    await TrialService.redeemTrial({ userId: unavailReg.user.id, organizationId: unavailOrgId, email: unavailEmail });
+    const a1 = await AppointmentService.bookAppointment({
+      organizationId: unavailOrgId,
+      serviceName: 'Consult',
+      customerName: 'User One',
+      customerEmail: 'u1@example.com',
+      startTime: '2027-02-02T10:00:00.000Z',
+    });
+    await AppointmentService.bookAppointment({
+      organizationId: unavailOrgId,
+      serviceName: 'Consult',
+      customerName: 'User Two',
+      customerEmail: 'u2@example.com',
+      startTime: '2027-02-02T11:00:00.000Z',
+    });
+
+    const conflictMove = await VoiceService.executeVoiceTool({
+      callId: `call_res_conf_${Date.now()}`,
+      toolName: 'reschedule_appointment',
+      organizationId: unavailOrgId,
+      args: { appointmentId: a1.id, newStartTime: '2027-02-02T11:00:00.000Z' },
+    });
+    assert.strictEqual(conflictMove.success, false);
+
+    // Connect broken active Google Calendar -> reschedule must fail closed and keep 10:00Z
+    await db.execute(
+      `INSERT INTO calendar_connections (id, organization_id, provider, is_active, access_token, refresh_token, token_expiry, updated_at)
+       VALUES ($1, $2, 'google', TRUE, NULL, NULL, NULL, CURRENT_TIMESTAMP)`,
+      [uuidv4(), unavailOrgId]
+    );
+    const calErrMove = await VoiceService.executeVoiceTool({
+      callId: `call_res_calerr_${Date.now()}`,
+      toolName: 'reschedule_appointment',
+      organizationId: unavailOrgId,
+      args: { appointmentId: a1.id, newStartTime: '2027-02-02T14:00:00.000Z' },
+    });
+    assert.strictEqual(calErrMove.success, false);
+
+    const preserved = await AppointmentService.getAppointmentById(unavailOrgId, a1.id);
+    assert.strictEqual(new Date(preserved!.startTime).toISOString(), '2027-02-02T10:00:00.000Z');
+    console.log('  -> PASS: Conflict and external calendar errors fail closed while preserving original appointment');
+  }
+
+  // Test 136 (Final F): Failed Google Calendar synchronization reverts DB and prevents misleading confirmation
+  console.log('Test 136 (Final F): Failed Google Calendar sync reverts reschedule & avoids confirmation email');
+  {
+    const syncEmail = `sync_fail_${Date.now()}@test.com`;
+    const syncReg = await AuthService.register({
+      email: syncEmail,
+      password: 'Password123!',
+      fullName: 'Sync Owner',
+      businessName: 'Sync Dental',
+    });
+    const syncOrgId = syncReg.organization!.id;
+    await TrialService.redeemTrial({ userId: syncReg.user.id, organizationId: syncOrgId, email: syncEmail });
+
+    const syncedAppt = await AppointmentService.bookAppointment({
+      organizationId: syncOrgId,
+      serviceName: 'Dental Checkup',
+      customerName: 'Grace Hopper',
+      customerEmail: 'grace@example.com',
+      startTime: '2027-02-03T10:00:00.000Z',
+    });
+    await db.execute(
+      `UPDATE appointments SET google_calendar_event_id = 'gcal_evt_999', calendar_sync_status = 'SYNCED' WHERE id = $1`,
+      [syncedAppt.id]
+    );
+
+    const origUpdateGcal = IntegrationService.updateGoogleCalendarEvent;
+    const origSendReschedule = ResendEmailService.sendBookingRescheduled;
+    let emailSentCount = 0;
+
+    (IntegrationService as any).updateGoogleCalendarEvent = async () => ({
+      success: false,
+      error: 'Simulated Google Calendar API 503',
+    });
+    (ResendEmailService as any).sendBookingRescheduled = async () => {
+      emailSentCount++;
+      return { success: true };
+    };
+
+    try {
+      const failSyncRes = await VoiceService.executeVoiceTool({
+        callId: `call_sync_fail_${Date.now()}`,
+        toolName: 'reschedule_appointment',
+        organizationId: syncOrgId,
+        args: { appointmentId: syncedAppt.id, newStartTime: '2027-02-03T14:00:00.000Z' },
+      });
+      assert.strictEqual(failSyncRes.success, false, 'Sync failure must not return success confirmation');
+      assert.strictEqual(emailSentCount, 0, 'Must NOT send misleading confirmation email on failed calendar sync');
+
+      const reverted = await AppointmentService.getAppointmentById(syncOrgId, syncedAppt.id);
+      assert.strictEqual(new Date(reverted!.startTime).toISOString(), '2027-02-03T10:00:00.000Z', 'Must revert DB start_time');
+      assert.strictEqual(reverted!.calendarSyncStatus, 'FAILED');
+    } finally {
+      (IntegrationService as any).updateGoogleCalendarEvent = origUpdateGcal;
+      (ResendEmailService as any).sendBookingRescheduled = origSendReschedule;
+    }
+    console.log('  -> PASS: Failed Google Calendar sync reverts DB, records FAILED status, and suppresses confirmation');
+  }
+
+  // Test 137 (Final G, H, I, J): Salon concurrency (unassigned & staff), restaurant capacity, and non-UTC salon timezone
+  console.log('Test 137 (Final G–J): Salon unassigned concurrency, staff parallelism, restaurant capacity & America/New_York slots');
+  {
+    const salEmail = `sal_ny_${Date.now()}@test.com`;
+    const salReg = await AuthService.register({
+      email: salEmail,
+      password: 'Password123!',
+      fullName: 'Salon Owner',
+      businessName: 'Fifth Ave Salon',
+    });
+    const salOrgId = salReg.organization!.id;
+    await TrialService.redeemTrial({ userId: salReg.user.id, organizationId: salOrgId, email: salEmail });
+    await db.execute('UPDATE organizations SET timezone = $1 WHERE id = $2', ['America/New_York', salOrgId]);
+
+    const staff1 = await SalonService.createStaff(salOrgId, {
+      name: 'Stylist One',
+      workingDays: [1, 2, 3, 4, 5],
+      workingHoursStart: '09:00',
+      workingHoursEnd: '17:00',
+    });
+    const staff2 = await SalonService.createStaff(salOrgId, {
+      name: 'Stylist Two',
+      workingDays: [1, 2, 3, 4, 5],
+      workingHoursStart: '09:00',
+      workingHoursEnd: '17:00',
+    });
+
+    // Non-UTC salon availability on 2027-01-19 (EST = UTC-5 -> 09:00 local = 14:00Z)
+    const nyStaffSlots = await SalonService.getStaffAvailability(salOrgId, staff1.id, '2027-01-19', 60);
+    assert.ok(nyStaffSlots.length > 0);
+    assert.strictEqual(nyStaffSlots[0].startTime, '2027-01-19T14:00:00.000Z', 'Salon 9:00 AM EST must equal 14:00Z');
+
+    // H: Two different staff can book the same slot concurrently; same staff overlaps are blocked
+    const [stA, stB] = await Promise.all([
+      SalonService.bookSalonAppointment({
+        organizationId: salOrgId,
+        staffId: staff1.id,
+        serviceName: 'Coloring',
+        customerName: 'Client A',
+        customerEmail: 'ca@example.com',
+        startTime: '2027-01-19T14:00:00.000Z',
+        durationMinutes: 60,
+      }),
+      SalonService.bookSalonAppointment({
+        organizationId: salOrgId,
+        staffId: staff2.id,
+        serviceName: 'Coloring',
+        customerName: 'Client B',
+        customerEmail: 'cb@example.com',
+        startTime: '2027-01-19T14:00:00.000Z',
+        durationMinutes: 60,
+      }),
+    ]);
+    assert.ok(stA.id && stB.id && stA.id !== stB.id);
+
+    // G: Unassigned salon bookings (staffId=null, partySize=null) conflict cleanly when racing
+    const unAssignedEmail = `sal_unassigned_${Date.now()}@test.com`;
+    const unReg = await AuthService.register({
+      email: unAssignedEmail,
+      password: 'Password123!',
+      fullName: 'Spa Owner',
+      businessName: 'Quiet Spa',
+    });
+    const unOrgId = unReg.organization!.id;
+    await TrialService.redeemTrial({ userId: unReg.user.id, organizationId: unOrgId, email: unAssignedEmail });
+    const raceResults = await Promise.allSettled([
+      SalonService.bookSalonAppointment({
+        organizationId: unOrgId,
+        serviceName: 'Facial',
+        customerName: 'Race 1',
+        customerEmail: 'r1@example.com',
+        startTime: '2027-01-21T15:00:00.000Z',
+        durationMinutes: 60,
+      }),
+      SalonService.bookSalonAppointment({
+        organizationId: unOrgId,
+        serviceName: 'Facial',
+        customerName: 'Race 2',
+        customerEmail: 'r2@example.com',
+        startTime: '2027-01-21T15:30:00.000Z',
+        durationMinutes: 60,
+      }),
+    ]);
+    const okCount = raceResults.filter((r) => r.status === 'fulfilled').length;
+    const errCount = raceResults.filter((r) => r.status === 'rejected').length;
+    assert.strictEqual(okCount, 1, 'Only 1 overlapping unassigned salon booking may succeed');
+    assert.strictEqual(errCount, 1, 'Second overlapping unassigned salon booking must reject');
+
+    // I: Concurrent restaurant capacity enforcement
+    const restEmail = `rest_${Date.now()}@test.com`;
+    const restReg = await AuthService.register({
+      email: restEmail,
+      password: 'Password123!',
+      fullName: 'Rest Owner',
+      businessName: 'Bistro 6',
+    });
+    const restOrgId = restReg.organization!.id;
+    await TrialService.redeemTrial({ userId: restReg.user.id, organizationId: restOrgId, email: restEmail });
+    await db.execute(
+      `UPDATE business_settings SET reservation_settings = $1 WHERE organization_id = $2`,
+      [JSON.stringify({ maxPartySize: 6 }), restOrgId]
+    );
+    const restRace = await Promise.allSettled([
+      SalonService.bookSalonAppointment({
+        organizationId: restOrgId,
+        serviceName: 'Dinner Table',
+        customerName: 'Party Four',
+        customerEmail: 'p4@example.com',
+        startTime: '2027-01-22T19:00:00.000Z',
+        partySize: 4,
+        durationMinutes: 90,
+      }),
+      SalonService.bookSalonAppointment({
+        organizationId: restOrgId,
+        serviceName: 'Dinner Table',
+        customerName: 'Party Three',
+        customerEmail: 'p3@example.com',
+        startTime: '2027-01-22T19:30:00.000Z',
+        partySize: 3,
+        durationMinutes: 90,
+      }),
+    ]);
+    assert.strictEqual(restRace.filter((r) => r.status === 'fulfilled').length, 1, '4+3 exceeds maxPartySize 6 so only 1 may commit');
+    assert.strictEqual(restRace.filter((r) => r.status === 'rejected').length, 1);
+    console.log('  -> PASS: Salon timezone, staff parallelism, unassigned locking & restaurant atomic capacity verified');
+  }
+
+  // Test 138 (Final K, L, M): Manual dashboard booking POST /api/appointments checks hours, calendar & tenant isolation
+  console.log('Test 138 (Final K–M): Manual dashboard POST /api/appointments enforces hours, calendar fail-closed, and tenant isolation');
+  {
+    const invokeAppointmentRoute = async (
+      method: 'post' | 'patch',
+      routePath: string,
+      opts: { organizationId: string; userId?: string; body?: any; params?: any }
+    ): Promise<{ status: number; body: any }> => {
+      return new Promise((resolve) => {
+        const req: any = {
+          organizationId: opts.organizationId,
+          user: { id: opts.userId || 'usr_test' },
+          body: opts.body || {},
+          params: opts.params || {},
+        };
+        let statusCode = method === 'post' ? 200 : 200;
+        const res: any = {
+          status(code: number) {
+            statusCode = code;
+            return this;
+          },
+          json(payload: any) {
+            resolve({ status: statusCode, body: payload });
+          },
+        };
+        const layer = (appointmentRoutes.stack || []).find(
+          (l: any) => l.route?.path === routePath && l.route?.methods?.[method]
+        );
+        assert.ok(layer && layer.route, `Route ${method.toUpperCase()} ${routePath} must exist`);
+        const handler = layer.route!.stack[layer.route!.stack.length - 1].handle;
+        handler(req, res, (err: any) => {
+          resolve({ status: 500, body: { success: false, error: err?.message } });
+        });
+      });
+    };
+
+    const manEmail = `manual_org_${Date.now()}@test.com`;
+    const manReg = await AuthService.register({
+      email: manEmail,
+      password: 'Password123!',
+      fullName: 'Manual Owner',
+      businessName: 'City Dermatology',
+    });
+    const manOrgId = manReg.organization!.id;
+    await TrialService.redeemTrial({ userId: manReg.user.id, organizationId: manOrgId, email: manEmail });
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [JSON.stringify([{ id: 'srv_derm_45', name: 'Skin Screening', price: 130, durationMinutes: 45 }]), manOrgId]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [manOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 2, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), manOrgId]
+    );
+
+    // K: Out-of-hours manual booking rejected (400); valid Tuesday 10:00Z succeeds (201) with configured 45m end_time
+    const badHoursRes = await invokeAppointmentRoute('post', '/', {
+      organizationId: manOrgId,
+      body: {
+        serviceName: 'Skin Screening',
+        customerName: 'Outside Hours',
+        customerEmail: 'out@example.com',
+        startTime: '2027-01-19T22:00:00.000Z',
+      },
+    });
+    assert.strictEqual(badHoursRes.status, 400, `Out-of-hours manual booking must fail 400, got ${badHoursRes.status}`);
+
+    const okManual = await invokeAppointmentRoute('post', '/', {
+      organizationId: manOrgId,
+      body: {
+        serviceName: 'Skin Screening',
+        customerName: 'Inside Hours',
+        customerEmail: 'in@example.com',
+        startTime: '2027-01-19T10:00:00.000Z',
+        endTime: '2027-01-19T10:15:00.000Z', // configured 45m must override arbitrary client endTime
+      },
+    });
+    assert.strictEqual(okManual.status, 201, `Valid manual booking should return 201, got ${okManual.status}: ${okManual.body?.error}`);
+    assert.strictEqual(new Date(okManual.body.data.endTime).toISOString(), '2027-01-19T10:45:00.000Z');
+
+    // M: Tenant isolation — Org B cannot reschedule Org A's appointment or book Org A's service
+    const wrongTenantResched = await invokeAppointmentRoute('patch', '/:id/reschedule', {
+      organizationId: orgBId,
+      params: { id: okManual.body.data.id },
+      body: { startTime: '2027-01-19T12:00:00.000Z' },
+    });
+    assert.strictEqual(wrongTenantResched.status, 404, 'Wrong tenant reschedule must return 404');
+
+    // L: Manual booking fails closed (503) when active Google Calendar errors
+    await db.execute(
+      `INSERT INTO calendar_connections (id, organization_id, provider, is_active, access_token, refresh_token, token_expiry, updated_at)
+       VALUES ($1, $2, 'google', TRUE, NULL, NULL, NULL, CURRENT_TIMESTAMP)`,
+      [uuidv4(), manOrgId]
+    );
+    const failCalManual = await invokeAppointmentRoute('post', '/', {
+      organizationId: manOrgId,
+      body: {
+        serviceName: 'Skin Screening',
+        customerName: 'Cal Fail',
+        customerEmail: 'cf@example.com',
+        startTime: '2027-01-19T13:00:00.000Z',
+      },
+    });
+    assert.strictEqual(failCalManual.status, 503, `Active calendar verification failure must fail closed 503, got ${failCalManual.status}`);
+    console.log('  -> PASS: Manual dashboard booking enforces operating hours, configured duration, fail-closed calendar, and tenant isolation');
+  }
+
+  // Test 139 (Final N): All six ambiguous vs unambiguous time parsing expressions
+  console.log('Test 139 (Final N): Time parsing prompts AM/PM on 2:30, 02:30, 2 o\'clock, at 2 and accepts 2:30 PM, 2:30 AM, 14:30');
+  {
+    const tpEmail = `tp_${Date.now()}@test.com`;
+    const tpReg = await AuthService.register({
+      email: tpEmail,
+      password: 'Password123!',
+      fullName: 'Time Parse Owner',
+      businessName: 'Clock Clinic',
+    });
+    const tpOrgId = tpReg.organization!.id;
+    await TrialService.redeemTrial({ userId: tpReg.user.id, organizationId: tpOrgId, email: tpEmail });
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [JSON.stringify([{ id: 'srv_tp', name: 'Consult', price: 50, durationMinutes: 30 }]), tpOrgId]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [tpOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 2, '00:00', '23:30', 30, 0, TRUE)`,
+      [uuidv4(), tpOrgId]
+    );
+
+    const expectAmbiguous = async (phrase: string, expectedPair: string) => {
+      const s = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: tpOrgId });
+      const r = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: s.sessionTicket!,
+        userTranscript: `Book Consult on 2027-01-19 ${phrase}`,
+        clientTurnId: `tp_amb_${Date.now()}_${Math.random()}`,
+      });
+      assert.ok(
+        r.assistantText!.includes(expectedPair),
+        `Phrase "${phrase}" must ask AM/PM (${expectedPair}), got: ${r.assistantText}`
+      );
+      ModularVoiceService.clearSession(s.callId!);
+    };
+    await expectAmbiguous('at 2:30', '2:30 AM or 2:30 PM');
+    await expectAmbiguous('at 02:30', '2:30 AM or 2:30 PM');
+    await expectAmbiguous("at 2 o'clock", '2:00 AM or 2:00 PM');
+    await expectAmbiguous('at 2', '2:00 AM or 2:00 PM');
+
+    const expectResolved = async (phrase: string, expectedLabel: string) => {
+      const s = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: tpOrgId });
+      const r = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: s.sessionTicket!,
+        userTranscript: `Book Consult on 2027-01-19 ${phrase}`,
+        clientTurnId: `tp_res_${Date.now()}_${Math.random()}`,
+      });
+      assert.ok(
+        r.assistantText!.toLowerCase().includes('full name') && r.assistantText!.includes(expectedLabel),
+        `Phrase "${phrase}" must resolve directly to "${expectedLabel}" and ask name, got: ${r.assistantText}`
+      );
+      ModularVoiceService.clearSession(s.callId!);
+    };
+    await expectResolved('at 2:30 PM', '2:30 PM');
+    await expectResolved('at 2:30 AM', '2:30 AM');
+    await expectResolved('at 14:30', '2:30 PM');
+    console.log('  -> PASS: All ambiguous & unambiguous time expressions handled accurately without guessing');
+  }
+
+  // Test 140 (Final O): Public GET /slots uses configured service duration despite conflicting client duration
+  console.log('Test 140 (Final O): Public GET /slots resolves configured service duration & rejects unknown services');
+  {
+    const invokePublicSlots = async (query: Record<string, string>): Promise<{ status: number; body: any }> => {
+      return new Promise((resolve) => {
+        const req: any = { query };
+        let statusCode = 200;
+        const res: any = {
+          status(code: number) {
+            statusCode = code;
+            return this;
+          },
+          json(payload: any) {
+            resolve({ status: statusCode, body: payload });
+          },
+        };
+        const layer = (publicChatRoutes.stack || []).find(
+          (l: any) => l.route?.path === '/slots' && l.route?.methods?.get
+        );
+        assert.ok(layer && layer.route, 'GET /slots route must exist');
+        layer.route!.stack[0].handle(req, res, (err: any) => {
+          resolve({ status: 500, body: { success: false, error: err?.message } });
+        });
+      });
+    };
+
+    const pubEmail = `pub_slots_${Date.now()}@test.com`;
+    const pubReg = await AuthService.register({
+      email: pubEmail,
+      password: 'Password123!',
+      fullName: 'Public Slots Owner',
+      businessName: 'Spa Horizon',
+    });
+    const pubOrgId = pubReg.organization!.id;
+    const pubSlug = `spa-horizon-${Date.now()}`;
+    await db.execute('UPDATE organizations SET slug = $1 WHERE id = $2', [pubSlug, pubOrgId]);
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [JSON.stringify([{ id: 'srv_hor_60', name: 'Hot Stone Therapy', price: 120, durationMinutes: 60 }]), pubOrgId]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [pubOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 2, '09:00', '12:00', 30, 0, TRUE)`,
+      [uuidv4(), pubOrgId]
+    );
+
+    const slotsRes = await invokePublicSlots({
+      orgSlug: pubSlug,
+      date: '2027-01-19',
+      serviceName: 'Hot Stone Therapy',
+      duration: '15', // conflicting client duration must be ignored
+    });
+    assert.strictEqual(slotsRes.status, 200);
+    assert.strictEqual(slotsRes.body.durationMinutes, 60);
+    assert.strictEqual(slotsRes.body.data.length, 3, '09:00-12:00 at 60-min service duration produces 3 slots, not 12');
+
+    const badSrvRes = await invokePublicSlots({
+      orgSlug: pubSlug,
+      date: '2027-01-19',
+      serviceName: 'Nonexistent Service',
+    });
+    assert.strictEqual(badSrvRes.status, 400, 'Unconfigured service name must return 400');
+    console.log('  -> PASS: Public /slots uses configured durationMinutes and rejects unknown services');
+  }
+
+  // Test 141 (Final P): Migration 034 contains idempotent DO $$ guard without destructive DROP/REWRITE
+  console.log('Test 141 (Final P): Migration 034 preserves exclusion constraint & uses safe DO $$ guard');
+  {
+    const mig034Path = path.join(
+      process.cwd(),
+      'server',
+      'src',
+      'db',
+      'migrations',
+      '034_appointments_org_no_staff_exclusion.sql'
+    );
+    const migSql = fs.readFileSync(mig034Path, 'utf-8');
+    assert.ok(migSql.includes('CREATE EXTENSION IF NOT EXISTS btree_gist;'));
+    assert.ok(migSql.includes('DO $$') && migSql.includes('IF NOT EXISTS'), 'Migration 034 must use safe IF NOT EXISTS DO $$ block');
+    assert.strictEqual(/DROP\s+CONSTRAINT/i.test(migSql), false, 'Migration 034 must not drop existing constraints');
+    assert.ok(migSql.includes('appointments_org_unassigned_no_overlap_excl'));
+    assert.ok(migSql.includes("tstzrange(start_time, end_time, '[)') WITH &&"));
+    assert.ok(migSql.includes("WHERE (staff_id IS NULL AND party_size IS NULL AND status IN ('CONFIRMED', 'REQUESTED'))"));
+    console.log('  -> PASS: Migration 034 guard & exclusion predicate validated');
+  }
+
   // Restore global mocks
   (globalThis as any).window = origWindow;
   (globalThis as any).AudioContext = origAudioContext;
@@ -3395,7 +5631,7 @@ export async function runDeepgramVoiceAgentTests() {
   global.fetch = origFetch;
 
   console.log('\n========================================================================');
-  console.log('  ALL 95 DEEPGRAM VOICE TESTS PASSED SUCCESSFULLY! (75 EXISTING + 20 MODULAR A–T)');
+  console.log('  ALL 141 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
   console.log('========================================================================\n');
 }
 

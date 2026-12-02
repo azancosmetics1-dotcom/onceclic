@@ -23,7 +23,15 @@ router.post('/register', async (req: Request, res: Response, next) => {
     const ip = req.ip || req.socket.remoteAddress;
     const result = await AuthService.register(req.body, ip);
     res.status(201).json({ success: true, data: result });
-  } catch (err) {
+  } catch (err: any) {
+    const status = err?.status || err?.statusCode;
+    if (status === 409 || status === 400 || err?.code === 'ACCOUNT_ALREADY_EXISTS') {
+      return res.status(status || 409).json({
+        success: false,
+        code: err?.code || 'REGISTRATION_FAILED',
+        error: err?.message || 'Registration failed.',
+      });
+    }
     next(err);
   }
 });

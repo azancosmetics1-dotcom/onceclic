@@ -163,6 +163,8 @@ class PostgresDatabase implements IDatabase {
 // Embedded In-Memory SQL / Storage Implementation for Local Zero-Config & Tests
 class EmbeddedDatabase implements IDatabase {
   private tables: Map<string, Map<string, any>> = new Map();
+  private advisoryLocks: Map<string, Promise<void>> = new Map();
+  private activeTxUndo: Array<() => void> | null = null;
   private initialized = false;
 
   constructor() {
@@ -284,8 +286,67 @@ class EmbeddedDatabase implements IDatabase {
   }
 
   async withTransaction<T>(callback: (client: IDatabase) => Promise<T>): Promise<T> {
-    // In-memory atomic callback
-    return await callback(this);
+    const releasers: Array<() => void> = [];
+    const txUndo: Array<() => void> = [];
+    const acquireLock = async (lockKey: string): Promise<void> => {
+      const prev = this.advisoryLocks.get(lockKey) || Promise.resolve();
+      let release!: () => void;
+      const next = new Promise<void>((res) => {
+        release = res;
+      });
+      const tail = prev.then(() => next);
+      this.advisoryLocks.set(lockKey, tail);
+      releasers.push(() => {
+        release();
+        if (this.advisoryLocks.get(lockKey) === tail) {
+          this.advisoryLocks.delete(lockKey);
+        }
+      });
+      await prev;
+    };
+
+    const txClient: IDatabase = {
+      query: async <R = any>(sql: string, params: any[] = []): Promise<DBResult<R>> => {
+        if (/pg_advisory_xact_lock/i.test(sql)) {
+          const lockKey = String(params[0] ?? 'default');
+          await acquireLock(lockKey);
+          return { rows: [{ pg_advisory_xact_lock: null }] as any, rowCount: 1 };
+        }
+        const prevUndo = this.activeTxUndo;
+        this.activeTxUndo = txUndo;
+        try {
+          return this.query<R>(sql, params);
+        } finally {
+          this.activeTxUndo = prevUndo;
+        }
+      },
+      getOne: async <R = any>(sql: string, params: any[] = []): Promise<R | null> => {
+        const res = await txClient.query<R>(sql, params);
+        return res.rows[0] || null;
+      },
+      execute: async (sql: string, params: any[] = []): Promise<number> => {
+        const res = await txClient.query(sql, params);
+        return res.rowCount;
+      },
+      withTransaction: async <R>(cb: (client: IDatabase) => Promise<R>): Promise<R> => cb(txClient),
+      runMigrations: async () => this.runMigrations(),
+      close: async () => this.close(),
+    };
+
+    try {
+      return await callback(txClient);
+    } catch (err) {
+      for (const undo of txUndo.reverse()) {
+        try {
+          undo();
+        } catch {}
+      }
+      throw err;
+    } finally {
+      for (const rel of releasers.reverse()) {
+        rel();
+      }
+    }
   }
 
   async runMigrations(): Promise<void> {
@@ -527,12 +588,16 @@ class EmbeddedDatabase implements IDatabase {
     if (table === 'email_connections' && row.error_message === undefined) row.error_message = null;
     if (table === 'calendar_connections' && row.error_message === undefined) row.error_message = null;
 
-    // Migration 023: Set defaults for new columns on existing tables
+    // Migration 023 & 035: Set defaults for new columns on existing tables
+    if (table === 'users') {
+      if (row.is_platform_admin === undefined) row.is_platform_admin = false;
+    }
     if (table === 'business_settings') {
       if (row.industry_type === undefined) row.industry_type = 'clinic';
       if (row.transfer_phone_number === undefined) row.transfer_phone_number = null;
       if (row.salon_settings === undefined) row.salon_settings = null;
       if (row.reservation_settings === undefined) row.reservation_settings = null;
+      if (row.widget_settings === undefined) row.widget_settings = null;
       if (row.business_hours === undefined) row.business_hours = null;
       if (row.services === undefined) row.services = null;
       if (row.cancellation_policy === undefined) row.cancellation_policy = null;
@@ -541,6 +606,7 @@ class EmbeddedDatabase implements IDatabase {
       if (row.staff_id === undefined) row.staff_id = null;
       if (row.party_size === undefined) row.party_size = null;
       if (row.seating_preference === undefined) row.seating_preference = null;
+      if (row.source === undefined) row.source = null;
     }
     if (table === 'voice_call_records') {
       if (row.recording_storage_path === undefined) row.recording_storage_path = null;
@@ -577,7 +643,15 @@ class EmbeddedDatabase implements IDatabase {
           throw new Error(`duplicate key value violates unique constraint "salon_staff_services_pkey"`);
         }
       }
+      const hadKey = tableData.has(compositeKey);
+      const prevRow = hadKey ? { ...tableData.get(compositeKey) } : undefined;
       tableData.set(compositeKey, row);
+      if (this.activeTxUndo) {
+        this.activeTxUndo.push(() => {
+          if (hadKey && prevRow) tableData.set(compositeKey, prevRow);
+          else tableData.delete(compositeKey);
+        });
+      }
       return { rows: [row] as T[], rowCount: 1 };
     }
 
@@ -663,7 +737,15 @@ class EmbeddedDatabase implements IDatabase {
       }
     }
 
+    const hadKey = tableData.has(row.id);
+    const prevRow = hadKey ? { ...tableData.get(row.id) } : undefined;
     tableData.set(row.id, row);
+    if (this.activeTxUndo) {
+      this.activeTxUndo.push(() => {
+        if (hadKey && prevRow) tableData.set(row.id, prevRow);
+        else tableData.delete(row.id);
+      });
+    }
     return { rows: [row] as T[], rowCount: 1 };
   }
 
@@ -705,6 +787,10 @@ class EmbeddedDatabase implements IDatabase {
 
     for (const [id, row] of tableData.entries()) {
       if (this.evaluateWhere(sql, row, params)) {
+        const snapshot = { ...row };
+        if (this.activeTxUndo) {
+          this.activeTxUndo.push(() => tableData.set(id, snapshot));
+        }
         setClauses.forEach(clause => {
           const eqIdx = clause.indexOf('=');
           if (eqIdx === -1) return;
@@ -783,6 +869,10 @@ class EmbeddedDatabase implements IDatabase {
     let deletedCount = 0;
     for (const [id, row] of Array.from(tableData.entries())) {
       if (this.evaluateWhere(sql, row, params)) {
+        const snapshot = { ...row };
+        if (this.activeTxUndo) {
+          this.activeTxUndo.push(() => tableData.set(id, snapshot));
+        }
         tableData.delete(id);
         deletedCount++;
       }
@@ -926,6 +1016,9 @@ class EmbeddedDatabase implements IDatabase {
     if (col.startsWith('lower(') && col.endsWith(')')) {
       isLowerCol = true;
       col = col.substring(6, col.length - 1).trim();
+      if (col.startsWith('trim(') && col.endsWith(')')) {
+        col = col.substring(5, col.length - 1).trim();
+      }
     }
     if (col.includes('.')) col = col.split('.')[1];
     const op = eqMatch[2].trim().toUpperCase();

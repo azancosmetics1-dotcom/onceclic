@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { Organization, BusinessSettings, ServiceItem, RestaurantReservationSettings, UserRole } from '@onceclic/shared';
 import { EmbedSnippet } from '../components/EmbedSnippet';
+import { WidgetCustomizer } from '../components/WidgetCustomizer';
 import { Badge } from '../components/Badge';
 import {
   Settings as SettingsIcon,
@@ -120,6 +121,7 @@ export const SettingsPage: React.FC = () => {
         durationMinutes: 30,
         price: 50,
         description: '',
+        isActive: true,
       },
     ]);
   };
@@ -242,13 +244,48 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Timezone</label>
-              <input
-                type="text"
-                value={orgData.timezone}
-                onChange={(e) => setOrgData({ ...orgData, timezone: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
-              />
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Timezone (IANA)</label>
+              <div className="space-y-2">
+                <select
+                  value={
+                    [
+                      'America/Phoenix',
+                      'America/Denver',
+                      'America/Los_Angeles',
+                      'America/Chicago',
+                      'America/New_York',
+                      'America/Anchorage',
+                      'Pacific/Honolulu',
+                      'UTC',
+                    ].includes(orgData.timezone)
+                      ? orgData.timezone
+                      : '__CUSTOM__'
+                  }
+                  onChange={(e) => {
+                    if (e.target.value !== '__CUSTOM__') {
+                      setOrgData({ ...orgData, timezone: e.target.value });
+                    }
+                  }}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="America/Phoenix">Arizona (No DST) — America/Phoenix</option>
+                  <option value="America/Denver">Mountain Time (With DST) — America/Denver</option>
+                  <option value="America/Los_Angeles">Pacific Time — America/Los_Angeles</option>
+                  <option value="America/Chicago">Central Time — America/Chicago</option>
+                  <option value="America/New_York">Eastern Time — America/New_York</option>
+                  <option value="America/Anchorage">Alaska Time — America/Anchorage</option>
+                  <option value="Pacific/Honolulu">Hawaii Time — Pacific/Honolulu</option>
+                  <option value="UTC">UTC</option>
+                  <option value="__CUSTOM__">Custom IANA Timezone…</option>
+                </select>
+                <input
+                  type="text"
+                  placeholder="America/Phoenix"
+                  value={orgData.timezone}
+                  onChange={(e) => setOrgData({ ...orgData, timezone: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-500"
+                />
+              </div>
             </div>
           </div>
 
@@ -286,57 +323,85 @@ export const SettingsPage: React.FC = () => {
               {services.map((srv, index) => (
                 <div
                   key={srv.id || index}
-                  className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 p-3 bg-slate-950 border border-slate-800 rounded-xl min-w-0"
+                  className={`flex flex-col gap-2.5 p-3 bg-slate-950 border rounded-xl min-w-0 ${
+                    srv.isActive === false ? 'border-slate-800/60 opacity-65' : 'border-slate-800'
+                  }`}
                 >
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3 min-w-0">
+                    <input
+                      type="text"
+                      placeholder="Service Name"
+                      value={srv.name}
+                      onChange={(e) => {
+                        const updated = [...services];
+                        updated[index].name = e.target.value;
+                        setServices(updated);
+                      }}
+                      className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white"
+                    />
+                    <div className="flex items-center gap-2 justify-between sm:justify-start flex-wrap">
+                      <div className="flex items-center space-x-1.5">
+                        <input
+                          type="number"
+                          placeholder="Mins"
+                          title="Duration in minutes"
+                          value={srv.durationMinutes}
+                          onChange={(e) => {
+                            const updated = [...services];
+                            updated[index].durationMinutes = parseInt(e.target.value, 10) || 30;
+                            setServices(updated);
+                          }}
+                          className="w-16 sm:w-20 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                        />
+                        <span className="text-xs text-slate-400">mins</span>
+                      </div>
+                      <div className="flex items-center space-x-1.5">
+                        <span className="text-xs text-slate-400">$</span>
+                        <input
+                          type="number"
+                          placeholder="Price"
+                          value={srv.price}
+                          onChange={(e) => {
+                            const updated = [...services];
+                            updated[index].price = parseFloat(e.target.value) || 0;
+                            setServices(updated);
+                          }}
+                          className="w-16 sm:w-24 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </div>
+                      <label className="inline-flex items-center space-x-1.5 text-[11px] text-slate-300 cursor-pointer px-1.5">
+                        <input
+                          type="checkbox"
+                          checked={srv.isActive !== false}
+                          onChange={(e) => {
+                            const updated = [...services];
+                            updated[index].isActive = e.target.checked;
+                            setServices(updated);
+                          }}
+                          className="rounded border-slate-700 bg-slate-900 text-emerald-500 focus:ring-emerald-500"
+                        />
+                        <span>Active</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveService(index)}
+                        className="p-1.5 text-slate-400 hover:text-rose-400 transition ml-auto sm:ml-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
                   <input
                     type="text"
-                    placeholder="Service Name"
-                    value={srv.name}
+                    placeholder="Short description shown to clients & used by AI receptionist (optional)"
+                    value={srv.description || ''}
                     onChange={(e) => {
                       const updated = [...services];
-                      updated[index].name = e.target.value;
+                      updated[index].description = e.target.value;
                       setServices(updated);
                     }}
-                    className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white"
+                    className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-[11px] text-slate-300"
                   />
-                  <div className="flex items-center gap-2 justify-between sm:justify-start">
-                    <div className="flex items-center space-x-1.5">
-                      <input
-                        type="number"
-                        placeholder="Mins"
-                        title="Duration in minutes"
-                        value={srv.durationMinutes}
-                        onChange={(e) => {
-                          const updated = [...services];
-                          updated[index].durationMinutes = parseInt(e.target.value, 10) || 30;
-                          setServices(updated);
-                        }}
-                        className="w-16 sm:w-20 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                      />
-                      <span className="text-xs text-slate-400">mins</span>
-                    </div>
-                    <div className="flex items-center space-x-1.5">
-                      <span className="text-xs text-slate-400">$</span>
-                      <input
-                        type="number"
-                        placeholder="Price"
-                        value={srv.price}
-                        onChange={(e) => {
-                          const updated = [...services];
-                          updated[index].price = parseFloat(e.target.value) || 0;
-                          setServices(updated);
-                        }}
-                        className="w-16 sm:w-24 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveService(index)}
-                      className="p-1.5 text-slate-400 hover:text-rose-400 transition ml-auto sm:ml-0"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
                 </div>
               ))}
             </div>
@@ -500,7 +565,8 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Website Chat Embed Widget */}
+      {/* Website Chat Branding & Embed Widget */}
+      <WidgetCustomizer orgName={orgData?.name || organization?.name} />
       {organization?.slug && <EmbedSnippet slug={organization.slug} />}
 
       {/* Invite Member Modal */}

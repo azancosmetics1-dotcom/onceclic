@@ -108,6 +108,7 @@ export class BrowserVoiceSession {
   private timerInterval: any = null;
   private callStartTimestamp: number | null = null;
   private reminderTriggered: boolean = false;
+  private configError: string | null = null;
 
   constructor(params: BrowserVoiceSessionParams) {
     this.assistantId = params.assistantId || '';
@@ -116,8 +117,39 @@ export class BrowserVoiceSession {
     this.appointmentReminderSeconds = params.appointmentReminderSeconds || 120;
     this.callbacks = params.callbacks || {};
 
-    // Primary: Modular Voice Pipeline (Deepgram Nova-2 STT + ONCEClic Server Orchestrator + Deepgram Aura TTS)
-    if (params.provider === 'modular_voice' || params.provider === 'deepgram_voice_agent' || params.deepgramToken || params.settings) {
+    // Strict Modular Deepgram Mode: never silently downgrade to Gemini Live or Vapi
+    const isModularOrDeepgram =
+      params.provider === 'modular_voice' || params.provider === 'deepgram_voice_agent';
+    if (isModularOrDeepgram) {
+      if (!params.deepgramToken || !params.settings) {
+        this.configError = 'Deepgram voice configuration is missing.';
+        return;
+      }
+      this.deepgramClient = new DeepgramVoiceClient({
+        deepgramToken: params.deepgramToken,
+        deepgramWsUrl: params.deepgramWsUrl,
+        sttWsUrl: params.sttWsUrl,
+        voiceTurnUrl: params.voiceTurnUrl,
+        pipeline: params.pipeline,
+        sessionTicket: params.sessionTicket || '',
+        settings: params.settings,
+        toolEndpointUrl: params.toolEndpointUrl,
+        sessionEndUrl: params.sessionEndUrl,
+        maxDurationSeconds: this.maxDurationSeconds,
+        appointmentReminderSeconds: this.appointmentReminderSeconds,
+        callbacks: {
+          ...this.callbacks,
+          onStatusChange: (status, err) => {
+            this.status = status;
+            this.callbacks.onStatusChange?.(status, err);
+          },
+        },
+      });
+      return;
+    }
+
+    // Legacy implicit Deepgram token path
+    if (params.deepgramToken || params.settings) {
       this.deepgramClient = new DeepgramVoiceClient({
         deepgramToken: params.deepgramToken || '',
         deepgramWsUrl: params.deepgramWsUrl,
@@ -213,6 +245,10 @@ export class BrowserVoiceSession {
   }
 
   async start(): Promise<void> {
+    if (this.configError) {
+      this.setStatus('error', this.configError);
+      return;
+    }
     if (this.deepgramClient) {
       return this.deepgramClient.start();
     }

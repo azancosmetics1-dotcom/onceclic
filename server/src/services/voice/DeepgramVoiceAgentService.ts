@@ -583,6 +583,13 @@ export class DeepgramVoiceAgentService {
     };
   }
 
+  private static clearModularSessionState(callId: string): void {
+    try {
+      const { ModularVoiceService } = require('./ModularVoiceService');
+      ModularVoiceService.clearSession(callId);
+    } catch {}
+  }
+
   /**
    * Finalize a voice session: record call duration and consume allowance strictly for actual seconds.
    * Atomically coordinates with persistent voice_sessions table and enforces tenant isolation.
@@ -617,6 +624,7 @@ export class DeepgramVoiceAgentService {
         }
         if (persistedSession.status === 'FINALIZED' || persistedSession.status === 'RECONCILED') {
           VoiceService.activeCalls.delete(callId);
+          this.clearModularSessionState(callId);
           return { success: true, recordedDurationSeconds: Math.min(180, Math.max(0, Math.round(durationSeconds || 0))) };
         }
       }
@@ -652,6 +660,7 @@ export class DeepgramVoiceAgentService {
           [reason || 'ALREADY_RECORDED', callId]
         ).catch(() => {});
         VoiceService.activeCalls.delete(callId);
+        this.clearModularSessionState(callId);
         return { success: true, recordedDurationSeconds: actualDurationSec };
       }
     } catch (dbErr: any) {
@@ -702,8 +711,9 @@ export class DeepgramVoiceAgentService {
       );
     } catch {}
 
-    // Clean up in-flight tracker
+    // Clean up in-flight tracker & modular voice session state
     VoiceService.activeCalls.delete(callId);
+    this.clearModularSessionState(callId);
 
     return { success: true, recordedDurationSeconds: actualDurationSec };
   }

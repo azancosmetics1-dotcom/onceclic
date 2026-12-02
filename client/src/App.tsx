@@ -40,6 +40,7 @@ import { EmailPage } from './pages/Email';
 import { BillingPage } from './pages/Billing';
 import { SettingsPage } from './pages/Settings';
 import { SalonManagement } from './pages/SalonManagement';
+import { AdminTrialsPage } from './pages/AdminTrials';
 // Public Hosted Chat & Dedicated Booking
 import { HostedChat } from './pages/HostedChat';
 import { PublicBooking } from './pages/PublicBooking';
@@ -131,6 +132,7 @@ export const App: React.FC = () => {
             <Route path="billing" element={<BillingPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="salon" element={<SalonManagement />} />
+            <Route path="admin/trials" element={<AdminTrialsPage />} />
           </Route>
 
           {/* Public Hosted Chat for Visitors */}

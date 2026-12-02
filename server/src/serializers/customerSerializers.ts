@@ -223,10 +223,15 @@ export function toCustomerAIStatus(budgetStatus: BudgetStatus): CustomerAIStatus
  */
 export function toCustomerWebsiteConfig(data: any) {
   return {
+    orgSlug: data?.orgSlug ? String(data.orgSlug) : undefined,
+    orgName: data?.orgName ? String(data.orgName) : undefined,
     status: String(data?.status || 'NOT_CONNECTED'),
     domain: data?.domain ? String(data.domain) : undefined,
     isVerified: Boolean(data?.isVerified ?? data?.is_verified),
     scriptTag: data?.scriptTag ? String(data.scriptTag) : undefined,
+    embedScriptSnippet: data?.embedScriptSnippet ? String(data.embedScriptSnippet) : undefined,
+    publicChatUrl: data?.publicChatUrl ? String(data.publicChatUrl) : undefined,
+    lastActivityAt: data?.lastActivityAt || data?.last_activity_at || undefined,
     lastSyncedAt: data?.lastSyncedAt || data?.last_synced_at || undefined,
     errorMessage: data?.errorMessage || data?.error_message || undefined,
   };

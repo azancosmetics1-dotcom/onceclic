@@ -17,6 +17,7 @@ import {
   LogOut,
   Building2,
   ExternalLink,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Badge } from './Badge';
@@ -43,6 +44,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
     { label: 'Email Answering', path: '/app/email', icon: Mail, badge: 'SOON' },
     { label: 'Billing & Plan', path: '/app/billing', icon: CreditCard },
     { label: 'Settings', path: '/app/settings', icon: Settings },
+    ...(user?.isPlatformAdmin
+      ? [{ label: 'Admin: Trial Users', path: '/app/admin/trials', icon: ShieldCheck, badge: 'ADMIN' }]
+      : []),
   ];
 
   const isActive = (path: string) => {

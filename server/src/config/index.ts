@@ -183,6 +183,12 @@ export const config = {
     corsOrigin: process.env.CORS_ORIGIN || '*',
     isProduction,
   },
+  admin: {
+    emails: (process.env.PLATFORM_ADMIN_EMAILS || process.env.ADMIN_EMAILS || '')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+  },
   frontendUrl: (process.env.FRONTEND_URL || process.env.APP_URL || (isProduction ? 'https://onceclic.com' : 'http://localhost:3000')).replace(/\/+$/, ''),
   isProduction,
 

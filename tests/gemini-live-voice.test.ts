@@ -321,17 +321,21 @@ export async function runGeminiLiveVoiceTests() {
     maxDurationSeconds: 180,
   });
 
-  // Call check_calendar_availability
+  // Call check_calendar_availability using a guaranteed future weekday (Monday)
+  const nextMon = new Date();
+  nextMon.setUTCDate(nextMon.getUTCDate() + (((1 + 7 - nextMon.getUTCDay()) % 7) || 7));
+  const futureMonday = nextMon.toISOString().split('T')[0];
+
   const availResult = await VoiceService.executeVoiceTool({
     callId: toolCallId,
     toolName: 'check_calendar_availability',
-    args: { date: '2026-11-23' },
+    args: { date: futureMonday },
     organizationId: orgAId,
   });
   assert.strictEqual(availResult.hasAvailableSlots, true, 'Availability check succeeded');
   assert.ok(Array.isArray(availResult.slots), 'Candidate slots returned');
 
-  const chosenSlot = availResult.slots[0]?.startTime || '2026-11-23T10:00:00.000Z';
+  const chosenSlot = availResult.slots[0]?.startTime || `${futureMonday}T10:00:00.000Z`;
 
   // Call create_appointment
   const bookResult = await VoiceService.executeVoiceTool({
