@@ -5,6 +5,9 @@ import { AuditService } from './AuditService';
 import { v4 as uuidv4 } from 'uuid';
 
 export class KnowledgeService {
+  // Short-lived in-memory query embedding cache to eliminate repeated external embedding round-trips during voice calls
+  private static queryEmbeddingCache = new Map<string, { embedding: number[]; expiresAt: number }>();
+
   /**
    * Add a new knowledge source, automatically chunk it, and compute embeddings.
    */
@@ -134,14 +137,43 @@ export class KnowledgeService {
     const chunks = allChunksRes.rows;
     if (chunks.length === 0) return [];
 
+    const trimmedQuery = (query || '').trim();
+    const isShortGreeting =
+      trimmedQuery.length < 40 &&
+      /^(hi|hello|hey|good\s+(morning|afternoon|evening)|how\s+are\s+you|thanks|thank\s+you|yes|no|okay|ok|sure)(\b|[\s,!?.])*$/i.test(
+        trimmedQuery
+      );
+    const hasStoredEmbeddings = chunks.some((c: any) => Boolean(c.embedding));
+
     let queryEmbedding: number[] | null = null;
-    try {
-      const health = await aiProvider.healthCheck();
-      if (health.available) {
-        queryEmbedding = await aiProvider.generateEmbedding(query);
+    if (aiProvider.providerName === 'MockAI') {
+      try {
+        queryEmbedding = await aiProvider.generateEmbedding(trimmedQuery);
+      } catch {
+        queryEmbedding = null;
       }
-    } catch {
-      queryEmbedding = null;
+    } else if (!isShortGreeting && hasStoredEmbeddings && chunks.length > topK) {
+      const normalizedKey = `${aiProvider.providerName}:${trimmedQuery.toLowerCase()}`;
+      const cached = this.queryEmbeddingCache.get(normalizedKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        queryEmbedding = cached.embedding;
+      } else {
+        try {
+          queryEmbedding = await aiProvider.generateEmbedding(trimmedQuery);
+          if (queryEmbedding && queryEmbedding.length > 0) {
+            if (this.queryEmbeddingCache.size >= 100) {
+              const oldest = this.queryEmbeddingCache.keys().next().value;
+              if (oldest !== undefined) this.queryEmbeddingCache.delete(oldest);
+            }
+            this.queryEmbeddingCache.set(normalizedKey, {
+              embedding: queryEmbedding,
+              expiresAt: Date.now() + 5 * 60 * 1000,
+            });
+          }
+        } catch {
+          queryEmbedding = null;
+        }
+      }
     }
 
     const scoredChunks: Array<{ chunkContent: string; sourceTitle: string; sourceId: string; score: number }> = [];

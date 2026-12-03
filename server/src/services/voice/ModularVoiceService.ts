@@ -24,6 +24,7 @@ export interface VoiceTurnRequest {
   clientTurnId?: string;
   conversationId?: string;
   orgSlug?: string;
+  expectedOrganizationId?: string;
 }
 
 export interface VoiceTurnResponse {
@@ -35,6 +36,12 @@ export interface VoiceTurnResponse {
   callEnded?: boolean;
   toolExecuted?: string;
   toolResult?: any;
+  timings?: {
+    contextAndKbMs: number;
+    llmMs: number;
+    ttsMs: number;
+    totalBackendMs: number;
+  };
   error?: string;
 }
 
@@ -108,6 +115,19 @@ export class ModularVoiceService {
       if (key === callId || key.endsWith(`:${callId}`) || key.includes(`:${callId}:`)) {
         map.delete(key);
       }
+    }
+  }
+
+  /**
+   * Seed the initial spoken greeting into conversation history once so Turn 1 LLM responses
+   * maintain continuity and never repeat the opening welcome greeting.
+   */
+  static seedSessionGreeting(organizationId: string, callId: string, greetingText?: string): void {
+    if (!organizationId || !callId || !greetingText?.trim()) return;
+    const sessionScopeKey = `${organizationId}:${callId}`;
+    const existing = this.callHistory.get(sessionScopeKey);
+    if (!existing || existing.length === 0) {
+      this.callHistory.set(sessionScopeKey, [{ role: 'assistant', content: greetingText.trim() }]);
     }
   }
 
@@ -771,6 +791,18 @@ export class ModularVoiceService {
       return { success: false, error: 'Invalid session ticket payload' };
     }
 
+    if (params.expectedOrganizationId && organizationId !== params.expectedOrganizationId) {
+      this.logDiagnostic('VOICE_TURN_TENANT_PARITY_MISMATCH', {
+        callId,
+        ticketOrganizationId: organizationId,
+        expectedOrganizationId: params.expectedOrganizationId,
+      });
+      return {
+        success: false,
+        error: 'Tenant isolation violation: session ticket organization does not match authenticated organization.',
+      };
+    }
+
     // 2. Enforce tenant ownership and session lifecycle against database
     const persistedSession = await db.getOne<{
       id: string;
@@ -842,6 +874,7 @@ export class ModularVoiceService {
     }
 
     const executionPromise = (async (): Promise<VoiceTurnResponse> => {
+      const turnStartMs = Date.now();
       this.logDiagnostic('VOICE_TURN_RECEIVED', {
         callId,
         organizationId,
@@ -849,94 +882,96 @@ export class ModularVoiceService {
         clientTurnId,
       });
 
-      // 4. Retrieve Tenant Profile, Business Settings & AI Employee (Luna)
-    const org = await db.getOne<{
-      id: string;
-      name: string;
-      slug: string;
-      business_type: string;
-      timezone: string;
-      phone: string;
-      email: string;
-      website: string;
-      address: string;
-    }>('SELECT id, name, slug, business_type, timezone, phone, email, website, address FROM organizations WHERE id = $1', [organizationId]);
+      // 4. Retrieve Tenant Profile, Business Settings, Services, AI Employee (Luna) & KB in parallel
+      const [org, settings, aiEmployee, salonRowsRes, knowledgeChunks] = await Promise.all([
+        db.getOne<{
+          id: string;
+          name: string;
+          slug: string;
+          business_type: string;
+          timezone: string;
+          phone: string;
+          email: string;
+          website: string;
+          address: string;
+        }>('SELECT id, name, slug, business_type, timezone, phone, email, website, address FROM organizations WHERE id = $1', [organizationId]),
+        db.getOne<{
+          services: any;
+          business_hours: any;
+          cancellation_policy?: string;
+          contact_instructions?: string;
+          industry_type?: string;
+        }>('SELECT services, business_hours, cancellation_policy, contact_instructions, industry_type FROM business_settings WHERE organization_id = $1', [organizationId]),
+        db.getOne<{
+          name: string;
+          role_title: string;
+          greeting_message: string;
+          instructions: string;
+        }>("SELECT name, role_title, greeting_message, instructions FROM ai_employees WHERE organization_id = $1 AND status = 'ACTIVE' LIMIT 1", [organizationId]),
+        db.query<{
+          id: string;
+          name: string;
+          description?: string;
+          price?: any;
+          duration_minutes?: number;
+        }>(
+          'SELECT id, name, description, price, duration_minutes FROM salon_services WHERE organization_id = $1 AND is_active = TRUE ORDER BY created_at ASC',
+          [organizationId]
+        ).catch(() => ({ rows: [] as any[] })),
+        KnowledgeService.retrieveRelevantChunks(organizationId, cleanTranscript, 6),
+      ]);
 
-    if (!org) {
-      return { success: false, error: 'Organization not found' };
-    }
+      const contextAndKbMs = Date.now() - turnStartMs;
 
-    // Enforce tenant route slug integrity when caller passes orgSlug (e.g. /api/public/chat/:slug/voice/turn)
-    if (params.orgSlug) {
-      const requestedSlug = params.orgSlug.trim().toLowerCase();
-      const actualSlug = (org.slug || '').trim().toLowerCase();
-      const actualId = (org.id || '').trim().toLowerCase();
-      if (requestedSlug !== actualSlug && requestedSlug !== actualId) {
-        this.logDiagnostic('VOICE_TURN_TENANT_SLUG_MISMATCH', {
-          callId,
-          organizationId,
-          requestedSlug: params.orgSlug,
-          actualSlug: org.slug,
-        });
-        return { success: false, error: 'Invalid organization slug for this voice session.' };
+      if (!org) {
+        return { success: false, error: 'Organization not found' };
       }
-    }
 
-    const orgTimezone = normalizeTimezone(org.timezone);
+      // Enforce tenant route slug integrity when caller passes orgSlug (e.g. /api/public/chat/:slug/voice/turn)
+      if (params.orgSlug) {
+        const requestedSlug = params.orgSlug.trim().toLowerCase();
+        const actualSlug = (org.slug || '').trim().toLowerCase();
+        const actualId = (org.id || '').trim().toLowerCase();
+        if (requestedSlug !== actualSlug && requestedSlug !== actualId) {
+          this.logDiagnostic('VOICE_TURN_TENANT_SLUG_MISMATCH', {
+            callId,
+            organizationId,
+            requestedSlug: params.orgSlug,
+            actualSlug: org.slug,
+          });
+          return { success: false, error: 'Invalid organization slug for this voice session.' };
+        }
+      }
 
-    const settings = await db.getOne<{
-      services: any;
-      business_hours: any;
-      cancellation_policy?: string;
-      contact_instructions?: string;
-      industry_type?: string;
-    }>('SELECT services, business_hours, cancellation_policy, contact_instructions, industry_type FROM business_settings WHERE organization_id = $1', [organizationId]);
+      const orgTimezone = normalizeTimezone(org.timezone);
 
-    const aiEmployee = await db.getOne<{
-      name: string;
-      role_title: string;
-      greeting_message: string;
-      instructions: string;
-    }>("SELECT name, role_title, greeting_message, instructions FROM ai_employees WHERE organization_id = $1 AND status = 'ACTIVE' LIMIT 1", [organizationId]);
+      const agentName = aiEmployee?.name || 'Luna';
+      const businessName = org.name || 'this business';
+      const businessType = (org.business_type || settings?.industry_type || '').toLowerCase();
+      const businessAddress = org.address?.trim() || null;
+      const cancellationPolicy = settings?.cancellation_policy?.trim() || null;
+      const contactInstructions = settings?.contact_instructions?.trim() || null;
+      const hoursSummary = this.formatBusinessHours(settings?.business_hours);
 
-    const agentName = aiEmployee?.name || 'Luna';
-    const businessName = org.name || 'this business';
-    const businessType = (org.business_type || settings?.industry_type || '').toLowerCase();
-    const businessAddress = org.address?.trim() || null;
-    const cancellationPolicy = settings?.cancellation_policy?.trim() || null;
-    const contactInstructions = settings?.contact_instructions?.trim() || null;
-    const hoursSummary = this.formatBusinessHours(settings?.business_hours);
+      // Parse configured services into structured text (never fabricate services or prices)
+      let rawServices: any[] = [];
+      if (Array.isArray(settings?.services)) {
+        rawServices = settings.services;
+      } else if (typeof settings?.services === 'string') {
+        try {
+          const parsed = JSON.parse(settings.services);
+          if (Array.isArray(parsed)) rawServices = parsed;
+        } catch {}
+      }
 
-    // Parse configured services into structured text (never fabricate services or prices)
-    let rawServices: any[] = [];
-    if (Array.isArray(settings?.services)) {
-      rawServices = settings.services;
-    } else if (typeof settings?.services === 'string') {
-      try {
-        const parsed = JSON.parse(settings.services);
-        if (Array.isArray(parsed)) rawServices = parsed;
-      } catch {}
-    }
+      // Filter out inactive configured services so disabled services cannot be offered or matched
+      rawServices = (Array.isArray(rawServices) ? rawServices : []).filter((s: any) => s && s.isActive !== false);
 
-    // Filter out inactive configured services so disabled services cannot be offered or matched
-    rawServices = (Array.isArray(rawServices) ? rawServices : []).filter((s: any) => s && s.isActive !== false);
-
-    // Merge active catalog services from salon_services when missing from settings.services
-    try {
-      const salonRows = await db.query<{
-        id: string;
-        name: string;
-        description?: string;
-        price?: any;
-        duration_minutes?: number;
-      }>(
-        'SELECT id, name, description, price, duration_minutes FROM salon_services WHERE organization_id = $1 AND is_active = TRUE ORDER BY created_at ASC',
-        [organizationId]
-      );
+      // Merge active catalog services from salon_services when missing from settings.services
       const existingNames = new Set(
         rawServices.map((s: any) => String(s?.name || s?.title || '').trim().toLowerCase()).filter(Boolean)
       );
-      for (const sr of salonRows.rows) {
+      for (const sr of salonRowsRes.rows) {
         const n = (sr.name || '').trim();
         if (n && !existingNames.has(n.toLowerCase())) {
           rawServices.push({
@@ -952,51 +987,42 @@ export class ModularVoiceService {
           existingNames.add(n.toLowerCase());
         }
       }
-    } catch {
-      // Table may not exist in older schemas
-    }
 
-    const serviceDurationByName = new Map<string, number>();
-    for (const srv of rawServices) {
-      const sName = (srv?.name || srv?.title || '').trim();
-      const dur = Number(srv?.durationMinutes);
-      if (sName && Number.isFinite(dur) && dur > 0) {
-        serviceDurationByName.set(sName.toLowerCase(), Math.round(dur));
+      const serviceDurationByName = new Map<string, number>();
+      for (const srv of rawServices) {
+        const sName = (srv?.name || srv?.title || '').trim();
+        const dur = Number(srv?.durationMinutes);
+        if (sName && Number.isFinite(dur) && dur > 0) {
+          serviceDurationByName.set(sName.toLowerCase(), Math.round(dur));
+        }
       }
-    }
 
-    const availableServiceNames: string[] = rawServices
-      .map((s: any) => (s?.name || s?.title || '').trim())
-      .filter(Boolean);
-    const servicesSummaryList: string[] = rawServices
-      .map((s: any) => {
-        const name = (s?.name || s?.title || '').trim();
-        if (!name) return '';
-        const metaParts: string[] = [];
-        if (s.price !== undefined && s.price !== null && s.price !== '') {
-          metaParts.push(`$${s.price}`);
-        }
-        const durNum = Number(s?.durationMinutes);
-        if (Number.isFinite(durNum) && durNum > 0) {
-          metaParts.push(`${Math.round(durNum)} min`);
-        }
-        const metaSuffix = metaParts.length > 0 ? ` (${metaParts.join(', ')})` : '';
-        const descPart = s.description ? `: ${s.description}` : '';
-        return `${name}${descPart}${metaSuffix}`.trim();
-      })
-      .filter(Boolean);
-    const servicesListText =
-      servicesSummaryList.length > 0
-        ? servicesSummaryList.map((s) => `- ${s}`).join('\n')
-        : 'No services have been configured by this business.';
+      const availableServiceNames: string[] = rawServices
+        .map((s: any) => (s?.name || s?.title || '').trim())
+        .filter(Boolean);
+      const servicesSummaryList: string[] = rawServices
+        .map((s: any) => {
+          const name = (s?.name || s?.title || '').trim();
+          if (!name) return '';
+          const metaParts: string[] = [];
+          if (s.price !== undefined && s.price !== null && s.price !== '') {
+            metaParts.push(`$${s.price}`);
+          }
+          const durNum = Number(s?.durationMinutes);
+          if (Number.isFinite(durNum) && durNum > 0) {
+            metaParts.push(`${Math.round(durNum)} min`);
+          }
+          const metaSuffix = metaParts.length > 0 ? ` (${metaParts.join(', ')})` : '';
+          const descPart = s.description ? `: ${s.description}` : '';
+          return `${name}${descPart}${metaSuffix}`.trim();
+        })
+        .filter(Boolean);
+      const servicesListText =
+        servicesSummaryList.length > 0
+          ? servicesSummaryList.map((s) => `- ${s}`).join('\n')
+          : 'No services have been configured by this business.';
 
-    // Retrieve Tenant Knowledge Base facts (always scoped by organizationId)
-    const knowledgeChunks = await KnowledgeService.retrieveRelevantChunks(
-      organizationId,
-      cleanTranscript,
-      6
-    );
-    const knowledgeContext = knowledgeChunks.map((k) => k.chunkContent).join('\n');
+      const knowledgeContext = knowledgeChunks.map((k) => k.chunkContent).join('\n');
 
     // Load or initialize call conversation history (tenant + session scoped)
     const history = this.callHistory.get(sessionScopeKey) || [];
@@ -1014,6 +1040,7 @@ export class ModularVoiceService {
     let callEnded = false;
     let toolExecuted: string | undefined;
     let toolResult: any;
+    let llmMs = 0;
 
     const isMedicalOrPhiSafetyQuery =
       /\b(pregnant|pregnancy|breastfeeding|nursing|diagnos(e|is)|prescrib(e|ed|ing|ption)|dosage|how many units|contraindicat|side effect|adverse reaction|allergic reaction|medical advice|medically eligible|candidate for|guarantee(d)? results?|guarantee outcomes?|medical history|medical records?|insurance card|insurance number|social security|ssn)\b/i.test(
@@ -1570,6 +1597,15 @@ export class ModularVoiceService {
             if (lower.includes('bridal') && !knowledgeContext.toLowerCase().includes('bridal') && !servicesListText.toLowerCase().includes('bridal')) {
               return `${businessName} has not provided specific details for bridal hairstyling in our notes, and I would be happy to check with the team for you.`;
             }
+            if (/^(hi|hello|hey|good\s+(morning|afternoon|evening)|how\s+are\s+you)(\b|[\s,!?.])*$/i.test(lower) || /\bhow are you\b/i.test(lower)) {
+              if (/\bhow are you\b/i.test(lower)) {
+                return `I'm doing wonderfully, thank you for asking! How can I help you with ${businessName} today?`;
+              }
+              return `Hi there! How can I assist you with ${businessName} today?`;
+            }
+            if (/\b(thanks|thank you|appreciate it)\b/i.test(lower)) {
+              return `You're very welcome! Is there anything else I can help you with?`;
+            }
             if (knowledgeChunks.length > 0) {
               return knowledgeChunks[0].chunkContent;
             }
@@ -1600,7 +1636,7 @@ ${knowledgeContext || 'No additional documents or FAQ notes configured.'}
 
 CRITICAL RESPONSE RULES:
 1. Provide ONE concise, conversational spoken answer (1-3 sentences maximum).
-2. CONVERSATION CONTINUITY: This is an ongoing conversation. DO NOT repeat your greeting ("Hello / Welcome to...") after the first turn. DO NOT repeat the entire service list unless explicitly requested. Answer follow-up questions directly using conversational context.
+2. CONVERSATION CONTINUITY: This is an ongoing conversation. DO NOT repeat your greeting ("Hello / Welcome to...") after the first turn. DO NOT repeat the entire service list unless explicitly requested. Answer follow-up questions directly using conversational context. If the caller greets you again or asks how you are, reply warmly in 1 brief sentence and ask how you can help.
 3. STRICT TENANT GROUNDING: Answer ONLY from ${businessName}'s profile, configured services, hours, policies, and verified knowledge above. NEVER invent hours, addresses, prices, services, or policies.
 4. MISSING INFORMATION: If requested information (hours, address, pricing, policies, or specific service details) is marked NOT PROVIDED or absent from verified knowledge, explicitly say that ${businessName} has not provided those details yet.
 5. UNKNOWN SERVICES: If a customer asks about an unoffered service, politely state that ${businessName} does not offer that service.
@@ -1617,6 +1653,7 @@ CRITICAL RESPONSE RULES:
           if (aiProvider.providerName === 'MockAI') {
             assistantText = buildGroundedFallback();
           } else {
+            const llmStartMs = Date.now();
             try {
               const aiRes = await aiProvider.generateResponse({
                 messages: promptMessages,
@@ -1627,6 +1664,8 @@ CRITICAL RESPONSE RULES:
               assistantText = aiText || buildGroundedFallback();
             } catch {
               assistantText = buildGroundedFallback();
+            } finally {
+              llmMs = Date.now() - llmStartMs;
             }
           }
         }
@@ -1648,7 +1687,10 @@ CRITICAL RESPONSE RULES:
     const responseId = `resp_${Date.now()}_${uuidv4().substring(0, 8)}`;
 
     // 8. Synthesize speech using Deepgram Aura TTS
+    const ttsStartMs = Date.now();
     const { audioBuffer, sampleRate } = await this.synthesizeSpeech(assistantText);
+    const ttsMs = Date.now() - ttsStartMs;
+    const totalBackendMs = Date.now() - turnStartMs;
 
     const finalResponse: VoiceTurnResponse = {
       success: true,
@@ -1659,6 +1701,12 @@ CRITICAL RESPONSE RULES:
       callEnded,
       toolExecuted,
       toolResult,
+      timings: {
+        contextAndKbMs,
+        llmMs,
+        ttsMs,
+        totalBackendMs,
+      },
     };
 
     const cacheEntry: CachedTurn = {
@@ -1694,6 +1742,10 @@ CRITICAL RESPONSE RULES:
       audioBytes: audioBuffer.length,
       callEnded,
       toolExecuted,
+      contextAndKbMs,
+      llmMs,
+      ttsMs,
+      totalBackendMs,
     });
 
     return finalResponse;

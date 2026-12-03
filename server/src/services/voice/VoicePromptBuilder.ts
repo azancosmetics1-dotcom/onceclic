@@ -17,27 +17,25 @@ export class VoicePromptBuilder {
       throw new Error('Organization ID is strictly required to build voice prompt.');
     }
 
-    const org = await db.getOne(
-      'SELECT id, name, slug, business_type, phone, email, website, address, timezone FROM organizations WHERE id = $1',
-      [organizationId]
-    );
-
-    const settings = await db.getOne(
-      'SELECT business_hours, services, cancellation_policy, contact_instructions, reservation_settings, industry_type, transfer_phone_number, salon_settings FROM business_settings WHERE organization_id = $1',
-      [organizationId]
-    );
-
-    const aiEmployee = await db.getOne(
-      "SELECT name, role_title, greeting_message, instructions FROM ai_employees WHERE organization_id = $1 AND status = 'ACTIVE' LIMIT 1",
-      [organizationId]
-    );
-
-    // Retrieve general organization knowledge facts
-    const knowledgeChunks = await KnowledgeService.retrieveRelevantChunks(
-      organizationId,
-      'services hours location appointments pricing contact',
-      6
-    );
+    const [org, settings, aiEmployee, knowledgeChunks] = await Promise.all([
+      db.getOne(
+        'SELECT id, name, slug, business_type, phone, email, website, address, timezone FROM organizations WHERE id = $1',
+        [organizationId]
+      ),
+      db.getOne(
+        'SELECT business_hours, services, cancellation_policy, contact_instructions, reservation_settings, industry_type, transfer_phone_number, salon_settings FROM business_settings WHERE organization_id = $1',
+        [organizationId]
+      ),
+      db.getOne(
+        "SELECT name, role_title, greeting_message, instructions FROM ai_employees WHERE organization_id = $1 AND status = 'ACTIVE' LIMIT 1",
+        [organizationId]
+      ),
+      KnowledgeService.retrieveRelevantChunks(
+        organizationId,
+        'services hours location appointments pricing contact',
+        6
+      ),
+    ]);
 
     const businessName = org?.name || 'our business';
     const businessType = org?.business_type || 'services';

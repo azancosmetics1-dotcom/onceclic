@@ -260,8 +260,13 @@ export class DeepgramVoiceAgentService {
     deepgramToken?: string;
     deepgramWsUrl?: string;
     sttWsUrl?: string;
+    fallbackSttWsUrl?: string;
     voiceTurnUrl?: string;
     pipeline?: string;
+    greetingText?: string;
+    greetingAudioBase64?: string;
+    greetingSampleRate?: number;
+    greetingResponseId?: string;
     settings?: DeepgramVoiceAgentSettings;
     callId?: string;
     assistantId?: string;
@@ -388,11 +393,11 @@ export class DeepgramVoiceAgentService {
     const callId = `deepgram_${Date.now()}_${uuidv4().substring(0, 8)}`;
     const maxDurationSeconds = Math.min(180, Math.max(1, Math.floor(availableMinutes * 60)));
 
-    // 4. Generate Deepgram temporary access token
-    const tokenResult = await this.generateTemporaryToken();
-
-    // 5. Construct tenant prompt and dynamic Deepgram Settings
-    const promptData = await VoicePromptBuilder.buildPrompt(organizationId, params.callerPhone);
+    // 4 & 5. Run Deepgram temporary token + tenant prompt build concurrently
+    const [tokenResult, promptData] = await Promise.all([
+      this.generateTemporaryToken(),
+      VoicePromptBuilder.buildPrompt(organizationId, params.callerPhone),
+    ]);
     const settings = this.buildSettings({
       organizationId,
       agentName: promptData.agentName,
@@ -400,6 +405,34 @@ export class DeepgramVoiceAgentService {
       systemPrompt: promptData.systemPrompt,
       tools: promptData.tools,
     });
+
+    // Build primary Flux STT WebSocket URL + Nova-2 fallback WebSocket URL
+    const configuredSttModel = (config.deepgram.sttModel || 'flux-general-en').trim();
+    const isFluxModel = configuredSttModel.toLowerCase().startsWith('flux');
+    const fallbackSttWsUrl =
+      'wss://api.deepgram.com/v1/listen?encoding=linear16&sample_rate=16000&model=nova-2&smart_format=true&interim_results=true&endpointing=300&utterance_end_ms=1000&vad_events=true';
+    const sttWsUrl = isFluxModel
+      ? `wss://api.deepgram.com/v2/listen?model=${encodeURIComponent(configuredSttModel)}&encoding=linear16&sample_rate=16000`
+      : `wss://api.deepgram.com/v1/listen?encoding=linear16&sample_rate=16000&model=${encodeURIComponent(configuredSttModel)}&smart_format=true&interim_results=true&endpointing=300&utterance_end_ms=1000&vad_events=true`;
+
+    // Pre-synthesize the single automatic opening greeting via Deepgram Aura TTS
+    // and seed it in ModularVoiceService history so Turn 1 never repeats the welcome greeting
+    let greetingAudioBase64: string | undefined;
+    let greetingSampleRate = 24000;
+    const greetingResponseId = `resp_greeting_${callId}`;
+    if (promptData.greeting?.trim()) {
+      try {
+        const { ModularVoiceService } = await import('./ModularVoiceService');
+        ModularVoiceService.seedSessionGreeting(organizationId, callId, promptData.greeting);
+        const synthesized = await ModularVoiceService.synthesizeSpeech(promptData.greeting, {
+          sampleRate: 24000,
+        });
+        greetingAudioBase64 = synthesized.audioBuffer.toString('base64');
+        greetingSampleRate = synthesized.sampleRate || 24000;
+      } catch (greetErr: any) {
+        console.warn('[DeepgramVoiceAgent] Greeting pre-synthesis failed:', greetErr?.message || greetErr);
+      }
+    }
 
     // 6. Sign ONCEClic session ticket
     const payload: DeepgramSessionTicketPayload = {
@@ -458,13 +491,19 @@ export class DeepgramVoiceAgentService {
     return {
       allowed: true,
       provider: 'deepgram_voice_agent',
-      voiceEngine: 'Deepgram Voice Agent',
-      intelligenceEngine: 'Deepgram Managed (OpenAI GPT-4o-mini)',
+      voiceEngine: 'Deepgram Flux STT + ONCEClic Server Orchestrator + Deepgram Aura TTS',
+      intelligenceEngine: 'ONCEClic Multi-Tenant Receptionist (Luna)',
       sessionTicket,
       deepgramToken: tokenResult.accessToken,
       deepgramWsUrl: 'wss://agent.deepgram.com/v1/agent/converse',
-      sttWsUrl: 'wss://api.deepgram.com/v1/listen?encoding=linear16&sample_rate=16000&model=nova-2&smart_format=true&endpointing=300',
+      sttWsUrl,
+      fallbackSttWsUrl,
+      voiceTurnUrl: '/api/voice/turn',
       pipeline: 'modular_stt_server_tts',
+      greetingText: promptData.greeting,
+      greetingAudioBase64,
+      greetingSampleRate,
+      greetingResponseId,
       settings,
       callId,
       assistantId,
@@ -519,7 +558,9 @@ export class DeepgramVoiceAgentService {
     toolName: string;
     args: Record<string, any>;
     toolCallId?: string;
-  }): Promise<{ success: boolean; result?: any; error?: string }> {
+    expectedOrganizationId?: string;
+    orgSlug?: string;
+  }): Promise<{ success: boolean; statusCode?: number; result?: any; error?: string }> {
     const { sessionTicket, toolName, args, toolCallId } = params;
 
     let payload: DeepgramSessionTicketPayload;
@@ -530,6 +571,43 @@ export class DeepgramVoiceAgentService {
     }
 
     const { organizationId, callId } = payload;
+
+    if (params.expectedOrganizationId && organizationId !== params.expectedOrganizationId) {
+      this.logDiagnostic('TOOL_EXECUTION_TENANT_MISMATCH', {
+        callId,
+        ticketOrganizationId: organizationId,
+        expectedOrganizationId: params.expectedOrganizationId,
+        toolName,
+      });
+      return {
+        success: false,
+        statusCode: 403,
+        error: 'Tenant isolation violation: session ticket organization does not match authenticated organization.',
+      };
+    }
+
+    if (params.orgSlug) {
+      const requestedSlug = params.orgSlug.trim().toLowerCase();
+      const orgRow = await db.getOne<{ id: string; slug: string }>(
+        'SELECT id, slug FROM organizations WHERE id = $1',
+        [organizationId]
+      );
+      const actualSlug = (orgRow?.slug || '').trim().toLowerCase();
+      const actualId = (orgRow?.id || '').trim().toLowerCase();
+      if (!orgRow || (requestedSlug !== actualSlug && requestedSlug !== actualId)) {
+        this.logDiagnostic('TOOL_EXECUTION_SLUG_MISMATCH', {
+          callId,
+          organizationId,
+          requestedSlug: params.orgSlug,
+          actualSlug: orgRow?.slug,
+        });
+        return {
+          success: false,
+          statusCode: 403,
+          error: 'Invalid organization slug for this voice session.',
+        };
+      }
+    }
 
     this.logDiagnostic('TOOL_EXECUTION_DISPATCHED', {
       callId,
@@ -599,17 +677,57 @@ export class DeepgramVoiceAgentService {
     durationSeconds: number;
     transcript?: string;
     reason?: string;
-  }): Promise<{ success: boolean; recordedDurationSeconds: number }> {
+    expectedOrganizationId?: string;
+    orgSlug?: string;
+  }): Promise<{ success: boolean; statusCode?: number; error?: string; recordedDurationSeconds: number }> {
     const { sessionTicket, durationSeconds, transcript, reason } = params;
 
     let payload: DeepgramSessionTicketPayload;
     try {
       payload = jwt.verify(sessionTicket, config.jwtSecret) as DeepgramSessionTicketPayload;
     } catch {
-      return { success: false, recordedDurationSeconds: 0 };
+      return { success: false, recordedDurationSeconds: 0, error: 'Invalid or expired voice session ticket' };
     }
 
     const { organizationId, callId, maxDurationSeconds } = payload;
+
+    if (params.expectedOrganizationId && organizationId !== params.expectedOrganizationId) {
+      this.logDiagnostic('SESSION_END_TENANT_MISMATCH', {
+        callId,
+        ticketOrganizationId: organizationId,
+        expectedOrganizationId: params.expectedOrganizationId,
+      });
+      return {
+        success: false,
+        statusCode: 403,
+        recordedDurationSeconds: 0,
+        error: 'Tenant isolation violation: session ticket organization does not match authenticated organization.',
+      };
+    }
+
+    if (params.orgSlug) {
+      const requestedSlug = params.orgSlug.trim().toLowerCase();
+      const orgRow = await db.getOne<{ id: string; slug: string }>(
+        'SELECT id, slug FROM organizations WHERE id = $1',
+        [organizationId]
+      );
+      const actualSlug = (orgRow?.slug || '').trim().toLowerCase();
+      const actualId = (orgRow?.id || '').trim().toLowerCase();
+      if (!orgRow || (requestedSlug !== actualSlug && requestedSlug !== actualId)) {
+        this.logDiagnostic('SESSION_END_SLUG_MISMATCH', {
+          callId,
+          organizationId,
+          requestedSlug: params.orgSlug,
+          actualSlug: orgRow?.slug,
+        });
+        return {
+          success: false,
+          statusCode: 403,
+          recordedDurationSeconds: 0,
+          error: 'Invalid organization slug for this voice session.',
+        };
+      }
+    }
     const tracked = VoiceService.activeCalls.get(callId);
 
     // Verify tenant isolation against persistent voice_sessions

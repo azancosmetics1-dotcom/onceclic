@@ -33,12 +33,50 @@ export type VoiceSessionStatus =
   | 'error'
   | 'loading_sdk';
 
+export interface VoiceTurnLatencyMetrics {
+  turnId: string;
+  responseId?: string;
+  sttFinalAt: number;
+  requestSentAt: number;
+  responseReceivedAt: number;
+  firstAudioScheduledAt?: number;
+  audioPlayedAt?: number;
+  clientRoundTripMs: number;
+  endToEndLatencyMs?: number;
+  backendTimings?: {
+    contextAndKbMs?: number;
+    llmMs?: number;
+    ttsMs?: number;
+    totalBackendMs?: number;
+  };
+}
+
+export interface DeepgramDiagnostics {
+  microphonePermissionGranted: boolean;
+  webSocketConnected: boolean;
+  welcomeReceived: boolean;
+  settingsApplied: boolean;
+  audioFramesSent: number;
+  audioChunksReceived: number;
+  audioBytesDecoded: number;
+  audioPlaybackStarted: boolean;
+  functionCallsExecuted: number;
+  interruptionsDetected: number;
+  activeSttEndpoint: string;
+  activeSttModel: string;
+  sttFallbackActivated: boolean;
+  sttFallbackReason?: string;
+  lastError?: string;
+}
+
 export interface BrowserVoiceCallbacks {
   onStatusChange?: (status: VoiceSessionStatus, error?: string) => void;
   onVolumeLevel?: (volume: number) => void;
   onTranscript?: (role: 'user' | 'assistant', text: string, turnId?: string, isNewTurn?: boolean) => void;
   onAppointmentReminder?: () => void;
   onTimerTick?: (elapsedSeconds: number, remainingSeconds: number) => void;
+  onLatencyMetrics?: (metrics: VoiceTurnLatencyMetrics) => void;
+  onDiagnosticsChange?: (diagnostics: DeepgramDiagnostics) => void;
 }
 
 export interface BrowserVoiceSessionParams {
@@ -47,8 +85,13 @@ export interface BrowserVoiceSessionParams {
   deepgramToken?: string;
   deepgramWsUrl?: string;
   sttWsUrl?: string;
+  fallbackSttWsUrl?: string;
   voiceTurnUrl?: string;
   pipeline?: string;
+  greetingText?: string;
+  greetingAudioBase64?: string;
+  greetingSampleRate?: number;
+  greetingResponseId?: string;
   settings?: any;
   toolEndpointUrl?: string;
   sessionEndUrl?: string;
@@ -129,8 +172,13 @@ export class BrowserVoiceSession {
         deepgramToken: params.deepgramToken,
         deepgramWsUrl: params.deepgramWsUrl,
         sttWsUrl: params.sttWsUrl,
+        fallbackSttWsUrl: params.fallbackSttWsUrl,
         voiceTurnUrl: params.voiceTurnUrl,
         pipeline: params.pipeline,
+        greetingText: params.greetingText,
+        greetingAudioBase64: params.greetingAudioBase64,
+        greetingSampleRate: params.greetingSampleRate,
+        greetingResponseId: params.greetingResponseId,
         sessionTicket: params.sessionTicket || '',
         settings: params.settings,
         toolEndpointUrl: params.toolEndpointUrl,
@@ -154,8 +202,13 @@ export class BrowserVoiceSession {
         deepgramToken: params.deepgramToken || '',
         deepgramWsUrl: params.deepgramWsUrl,
         sttWsUrl: params.sttWsUrl,
+        fallbackSttWsUrl: params.fallbackSttWsUrl,
         voiceTurnUrl: params.voiceTurnUrl,
         pipeline: params.pipeline,
+        greetingText: params.greetingText,
+        greetingAudioBase64: params.greetingAudioBase64,
+        greetingSampleRate: params.greetingSampleRate,
+        greetingResponseId: params.greetingResponseId,
         sessionTicket: params.sessionTicket || '',
         settings: params.settings,
         toolEndpointUrl: params.toolEndpointUrl,
@@ -332,6 +385,10 @@ export class BrowserVoiceSession {
       this.setStatus('error', err?.message || 'Failed to start browser voice session');
       throw err;
     }
+  }
+
+  getDiagnostics(): DeepgramDiagnostics | null {
+    return this.deepgramClient ? this.deepgramClient.getDiagnostics() : null;
   }
 
   stop(reason?: string): void {

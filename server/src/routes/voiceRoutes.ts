@@ -95,10 +95,12 @@ router.post('/turn', requirePermission('voice:read'), async (req: Request, res: 
       userTranscript,
       clientTurnId,
       conversationId,
+      expectedOrganizationId: req.organizationId!,
     });
 
     if (!result.success) {
-      return res.status(400).json(result);
+      const status = result.error?.includes('Tenant isolation violation') ? 403 : 400;
+      return res.status(status).json(result);
     }
 
     res.json(result);
@@ -122,10 +124,11 @@ router.post('/tools/execute', requirePermission('voice:read'), async (req: Reque
       toolName,
       args: args || {},
       toolCallId,
+      expectedOrganizationId: req.organizationId!,
     });
 
     if (!execResult.success) {
-      return res.status(400).json({ success: false, error: execResult.error });
+      return res.status(execResult.statusCode || 400).json({ success: false, error: execResult.error });
     }
 
     res.json({ success: true, result: execResult.result });
@@ -149,7 +152,12 @@ router.post('/session/end', requirePermission('voice:read'), async (req: Request
       durationSeconds: Number(durationSeconds) || 0,
       transcript,
       reason,
+      expectedOrganizationId: req.organizationId!,
     });
+
+    if (!endResult.success && endResult.statusCode === 403) {
+      return res.status(403).json({ success: false, error: endResult.error });
+    }
 
     res.json({ success: true, recordedDurationSeconds: endResult.recordedDurationSeconds });
   } catch (err) {

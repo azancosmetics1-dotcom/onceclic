@@ -2750,8 +2750,13 @@ export class VoiceService {
     deepgramToken?: string;
     deepgramWsUrl?: string;
     sttWsUrl?: string;
+    fallbackSttWsUrl?: string;
     voiceTurnUrl?: string;
     pipeline?: string;
+    greetingText?: string;
+    greetingAudioBase64?: string;
+    greetingSampleRate?: number;
+    greetingResponseId?: string;
     settings?: any;
     wsUrl?: string;
     callId?: string;

@@ -613,10 +613,18 @@ class ApiClient {
   async startBrowserVoiceSession(): Promise<{
     allowed: boolean;
     reason?: string;
-    provider?: 'deepgram_voice_agent' | 'gemini_live' | 'vapi';
+    provider?: 'deepgram_voice_agent' | 'gemini_live' | 'vapi' | 'modular_voice';
     sessionTicket?: string;
     deepgramToken?: string;
     deepgramWsUrl?: string;
+    sttWsUrl?: string;
+    fallbackSttWsUrl?: string;
+    voiceTurnUrl?: string;
+    pipeline?: string;
+    greetingText?: string;
+    greetingAudioBase64?: string;
+    greetingSampleRate?: number;
+    greetingResponseId?: string;
     settings?: any;
     wsUrl?: string;
     callId?: string;
@@ -640,8 +648,13 @@ class ApiClient {
     deepgramToken?: string;
     deepgramWsUrl?: string;
     sttWsUrl?: string;
+    fallbackSttWsUrl?: string;
     voiceTurnUrl?: string;
     pipeline?: string;
+    greetingText?: string;
+    greetingAudioBase64?: string;
+    greetingSampleRate?: number;
+    greetingResponseId?: string;
     settings?: any;
     wsUrl?: string;
     callId?: string;

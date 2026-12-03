@@ -13,7 +13,8 @@
  * - Function calling: Dispatches FunctionCallRequest to ONCEClic backend tool proxy and returns FunctionCallResponse
  */
 
-import { VoiceSessionStatus, BrowserVoiceCallbacks } from './vapiBrowserVoice';
+import { VoiceSessionStatus, BrowserVoiceCallbacks, VoiceTurnLatencyMetrics, DeepgramDiagnostics } from './vapiBrowserVoice';
+export type { DeepgramDiagnostics };
 
 export type VoiceResponseState =
   | 'IDLE'                     // Initial state / waiting for speech
@@ -30,8 +31,13 @@ export interface DeepgramVoiceClientOptions {
   deepgramToken: string;
   deepgramWsUrl?: string;
   sttWsUrl?: string;
+  fallbackSttWsUrl?: string;
   voiceTurnUrl?: string;
   pipeline?: string;
+  greetingText?: string;
+  greetingAudioBase64?: string;
+  greetingSampleRate?: number;
+  greetingResponseId?: string;
   sessionTicket: string;
   settings?: any;
   toolEndpointUrl?: string;
@@ -41,26 +47,17 @@ export interface DeepgramVoiceClientOptions {
   callbacks?: BrowserVoiceCallbacks;
 }
 
-export interface DeepgramDiagnostics {
-  microphonePermissionGranted: boolean;
-  webSocketConnected: boolean;
-  welcomeReceived: boolean;
-  settingsApplied: boolean;
-  audioFramesSent: number;
-  audioChunksReceived: number;
-  audioBytesDecoded: number;
-  audioPlaybackStarted: boolean;
-  functionCallsExecuted: number;
-  interruptionsDetected: number;
-  lastError?: string;
-}
-
 export class DeepgramVoiceClient {
   private deepgramToken: string;
   private wsUrl: string;
   private sttWsUrl: string;
+  private fallbackSttWsUrl?: string;
   private voiceTurnUrl: string;
   private pipeline: string;
+  private greetingText: string;
+  private greetingAudioBase64?: string;
+  private greetingSampleRate: number;
+  private greetingResponseId: string;
   private sessionTicket: string;
   private settings: any;
   private toolEndpointUrl: string;
@@ -79,6 +76,20 @@ export class DeepgramVoiceClient {
   private isSubmittingTurn: boolean = false;
   private activeTurnAbortController: AbortController | null = null;
   private activeTurnToken: string | null = null;
+  private initialGreetingPlayed: boolean = false;
+  private greetingActive: boolean = false;
+  private greetingStartedAt: number = 0;
+  private greetingEndedAt: number = 0;
+  private greetingNormalizedText: string = '';
+  private pendingFinalSegments: string[] = [];
+  private pendingSpeechStartOffset: number | null = null;
+  private lastInterimTranscript: string = '';
+  private pendingUtteranceFlushTimer: any = null;
+  private fluxTurnTranscripts = new Map<number, string>();
+  private submittedFluxTurnIndices = new Set<number>();
+  private keepAliveTimer: any = null;
+  private fallbackAttempted: boolean = false;
+  private latencyHistory: VoiceTurnLatencyMetrics[] = [];
 
   private ws: WebSocket | null = null;
   private status: VoiceSessionStatus = 'idle';
@@ -112,6 +123,9 @@ export class DeepgramVoiceClient {
     audioPlaybackStarted: false,
     functionCallsExecuted: 0,
     interruptionsDetected: 0,
+    activeSttEndpoint: '',
+    activeSttModel: '',
+    sttFallbackActivated: false,
   };
 
   // Timers
@@ -199,9 +213,15 @@ export class DeepgramVoiceClient {
     this.deepgramToken = options.deepgramToken;
     this.sttWsUrl =
       options.sttWsUrl ||
-      'wss://api.deepgram.com/v1/listen?encoding=linear16&sample_rate=16000&model=nova-2&smart_format=true&endpointing=300';
+      'wss://api.deepgram.com/v1/listen?encoding=linear16&sample_rate=16000&model=nova-2&smart_format=true&interim_results=true&endpointing=300&utterance_end_ms=1000&vad_events=true';
+    this.fallbackSttWsUrl = options.fallbackSttWsUrl;
     this.pipeline = options.pipeline || 'modular_stt_server_tts';
     this.wsUrl = options.sttWsUrl || options.deepgramWsUrl || this.sttWsUrl;
+    this.greetingText = options.greetingText || options.settings?.agent?.greeting || '';
+    this.greetingAudioBase64 = options.greetingAudioBase64;
+    this.greetingSampleRate = options.greetingSampleRate || 24000;
+    this.greetingResponseId = options.greetingResponseId || `resp_greeting_${Date.now()}`;
+    this.greetingNormalizedText = this.normalizeEchoText(this.greetingText);
     this.sessionTicket = options.sessionTicket;
     this.settings = options.settings;
     this.toolEndpointUrl = options.toolEndpointUrl || '/api/voice/tools/execute';
@@ -213,6 +233,186 @@ export class DeepgramVoiceClient {
     this.maxDurationSeconds = options.maxDurationSeconds || 180;
     this.appointmentReminderSeconds = options.appointmentReminderSeconds || 120;
     this.callbacks = options.callbacks || {};
+    this.updateSttDiagnostics(this.wsUrl, false);
+  }
+
+  private parseSttEndpointMetadata(rawUrl: string): { endpoint: string; model: string } {
+    if (!rawUrl) return { endpoint: '', model: '' };
+    try {
+      const parsed = new URL(rawUrl);
+      const endpoint = `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+      let model = parsed.searchParams.get('model') || '';
+      if (!model) {
+        if (parsed.pathname.includes('/v2/listen')) {
+          model = 'flux-general-en';
+        } else if (parsed.pathname.includes('/v1/listen')) {
+          model = 'nova-2';
+        }
+      }
+      return { endpoint, model };
+    } catch {
+      const endpoint = rawUrl.split('?')[0] || '';
+      const modelMatch = rawUrl.match(/[?&]model=([^&]+)/i);
+      const model = modelMatch ? decodeURIComponent(modelMatch[1]) : endpoint.includes('/v2/listen') ? 'flux-general-en' : endpoint.includes('/v1/listen') ? 'nova-2' : '';
+      return { endpoint, model };
+    }
+  }
+
+  private updateSttDiagnostics(rawUrl: string, fallbackActivated: boolean, reason?: string): void {
+    const meta = this.parseSttEndpointMetadata(rawUrl);
+    this.diagnostics.activeSttEndpoint = meta.endpoint;
+    this.diagnostics.activeSttModel = meta.model;
+    this.diagnostics.sttFallbackActivated = fallbackActivated;
+    this.diagnostics.sttFallbackReason = reason;
+  }
+
+  private emitDiagnostics(): void {
+    this.callbacks.onDiagnosticsChange?.(this.getDiagnostics());
+  }
+
+  public getLatencyHistory(): VoiceTurnLatencyMetrics[] {
+    return [...this.latencyHistory];
+  }
+
+  private normalizeEchoText(text: string): string {
+    return (text || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
+  }
+
+  private isGreetingEchoTranscript(transcript: string): boolean {
+    if (!this.greetingNormalizedText || this.greetingNormalizedText.length < 10) {
+      return false;
+    }
+    const norm = this.normalizeEchoText(transcript);
+    if (!norm || norm.length < 6) return false;
+    if (norm === this.greetingNormalizedText) return true;
+    if (this.greetingNormalizedText.includes(norm) && norm.length >= 12) return true;
+    if (norm.includes(this.greetingNormalizedText)) return true;
+    return false;
+  }
+
+  private resolveEndpointUrl(endpoint: string): string {
+    if (!endpoint) return endpoint;
+    if (/^https?:\/\//i.test(endpoint)) return endpoint;
+    if (typeof window !== 'undefined' && window.location) {
+      const configuredOrigin = (window as any).__ONCECLIC_API_ORIGIN;
+      if (configuredOrigin && typeof configuredOrigin === 'string') {
+        const cleanOrigin = configuredOrigin.replace(/\/+$/, '');
+        return endpoint.startsWith('/') ? `${cleanOrigin}${endpoint}` : `${cleanOrigin}/${endpoint}`;
+      }
+      const host = window.location.hostname;
+      if (host === 'onceclic.com' || host.endsWith('.onceclic.com') || host.endsWith('.netlify.app')) {
+        const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+        return `https://api.onceclic.com${path}`;
+      }
+    }
+    return endpoint;
+  }
+
+  private buildRequestHeaders(endpoint: string): Record<string, string> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    const isPublicEndpoint = endpoint.includes('/public/');
+    if (!isPublicEndpoint && typeof localStorage !== 'undefined') {
+      try {
+        const token = localStorage.getItem('onceclic_token');
+        if (token) {
+          headers['Authorization'] = `Bearer ${token}`;
+        }
+        const orgId = localStorage.getItem('onceclic_org_id');
+        if (orgId) {
+          headers['X-Organization-Id'] = orgId;
+        }
+      } catch { }
+    }
+    return headers;
+  }
+
+  private clearPendingUtteranceFlush(): void {
+    if (this.pendingUtteranceFlushTimer) {
+      clearTimeout(this.pendingUtteranceFlushTimer);
+      this.pendingUtteranceFlushTimer = null;
+    }
+  }
+
+  private scheduleUtteranceFlush(delayMs: number = 850): void {
+    this.clearPendingUtteranceFlush();
+    this.pendingUtteranceFlushTimer = setTimeout(() => {
+      this.pendingUtteranceFlushTimer = null;
+      this.flushPendingUtterance().catch(() => { });
+    }, delayMs);
+  }
+
+  private async flushPendingUtterance(): Promise<void> {
+    const combined =
+      this.pendingFinalSegments.join(' ').trim() ||
+      this.lastInterimTranscript.trim();
+    const startOffset = this.pendingSpeechStartOffset;
+    this.pendingFinalSegments = [];
+    this.pendingSpeechStartOffset = null;
+    this.lastInterimTranscript = '';
+    if (combined) {
+      await this.processFinalizedUtterance(combined, startOffset ?? undefined);
+    }
+  }
+
+  private startKeepAlive(): void {
+    this.clearKeepAlive();
+    if (!this.wsUrl.includes('/v1/listen')) return;
+    this.keepAliveTimer = setInterval(() => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN && !this.cleanedUp && !this.isCallEnded) {
+        try {
+          this.ws.send(JSON.stringify({ type: 'KeepAlive' }));
+        } catch { }
+      }
+    }, 5000);
+  }
+
+  private clearKeepAlive(): void {
+    if (this.keepAliveTimer) {
+      clearInterval(this.keepAliveTimer);
+      this.keepAliveTimer = null;
+    }
+  }
+
+  public playInitialGreetingIfConfigured(): boolean {
+    if (this.initialGreetingPlayed || this.isCallEnded || (this.responseState as VoiceResponseState) === 'TERMINATED') {
+      return false;
+    }
+    this.initialGreetingPlayed = true;
+
+    const cleanGreeting = (this.greetingText || '').trim();
+    if (cleanGreeting) {
+      this.callbacks.onTranscript?.('assistant', cleanGreeting, this.greetingResponseId);
+    }
+
+    if (!this.greetingAudioBase64 || !this.audioContext) {
+      this.greetingActive = false;
+      this.activeResponseId = null;
+      this.responseState = 'IDLE';
+      this.setStatus('listening');
+      return false;
+    }
+
+    this.activeResponseId = this.greetingResponseId;
+    this.currentResponseSeq++;
+    this.responseState = 'ASSISTANT_SPEAKING';
+    this.suppressAudio = false;
+    this.isInterrupted = false;
+    this.greetingActive = true;
+    this.greetingStartedAt = Date.now();
+    this.setStatus('speaking');
+
+    const prevSources = this.activeSources.length;
+    this.playTurnAudio(this.greetingResponseId, this.greetingAudioBase64, this.greetingSampleRate, false);
+    if (this.activeSources.length === prevSources) {
+      this.greetingActive = false;
+      this.activeResponseId = null;
+      this.responseState = 'IDLE';
+      this.setStatus('listening');
+      return false;
+    }
+    return true;
   }
 
   private setStatus(status: VoiceSessionStatus, error?: string) {
@@ -329,17 +529,64 @@ export class DeepgramVoiceClient {
         ws.binaryType = 'arraybuffer';
 
         let connectionSettled = false;
+        const connTimeoutId = setTimeout(() => {
+          if (!connectionSettled) {
+            connectionSettled = true;
+            reject(new Error('Connection to Deepgram Voice Agent timed out.'));
+          }
+        }, 10000);
+
+        const tryFallbackOrFail = (reasonMsg: string) => {
+          if (
+            !connectionSettled &&
+            !this.fallbackAttempted &&
+            this.fallbackSttWsUrl &&
+            this.wsUrl !== this.fallbackSttWsUrl &&
+            !this.cleanedUp
+          ) {
+            this.fallbackAttempted = true;
+            clearTimeout(connTimeoutId);
+            console.warn('[DeepgramVoiceClient] Primary STT WebSocket failed before ready; falling back to secondary STT endpoint.');
+            ws.onopen = null;
+            ws.onmessage = null;
+            ws.onerror = null;
+            ws.onclose = null;
+            try {
+              ws.close();
+            } catch { }
+            this.wsUrl = this.fallbackSttWsUrl;
+            const safeFallbackReason = reasonMsg || 'Primary Deepgram Flux STT unavailable before open; switched to Nova-2 fallback';
+            this.updateSttDiagnostics(this.wsUrl, true, safeFallbackReason);
+            this.emitDiagnostics();
+            this.connectWebSocket().then(resolve).catch(reject);
+            return true;
+          }
+          if (!connectionSettled) {
+            connectionSettled = true;
+            clearTimeout(connTimeoutId);
+            reject(new Error(reasonMsg));
+          }
+          return false;
+        };
 
         ws.onopen = () => {
           this.diagnostics.webSocketConnected = true;
           // For modular STT listen endpoints, mark ready immediately
           if (this.wsUrl.includes('listen')) {
+            this.updateSttDiagnostics(
+              this.wsUrl,
+              this.diagnostics.sttFallbackActivated,
+              this.diagnostics.sttFallbackReason
+            );
             this.diagnostics.settingsApplied = true;
             this.isReadyToSendAudio = true;
-            this.setStatus('listening');
+            this.emitDiagnostics();
+            this.startKeepAlive();
             this.startTimer();
+            this.playInitialGreetingIfConfigured();
             if (!connectionSettled) {
               connectionSettled = true;
+              clearTimeout(connTimeoutId);
               resolve();
             }
           }
@@ -361,8 +608,9 @@ export class DeepgramVoiceClient {
             try {
               const msg = JSON.parse(event.data);
               await this.handleServerEvent(msg);
-              if (!connectionSettled && (msg.type === 'Welcome' || msg.type === 'SettingsApplied')) {
+              if (!connectionSettled && (msg.type === 'Welcome' || msg.type === 'SettingsApplied' || msg.type === 'Connected')) {
                 connectionSettled = true;
+                clearTimeout(connTimeoutId);
                 resolve();
               }
             } catch (parseErr) {
@@ -373,9 +621,8 @@ export class DeepgramVoiceClient {
 
         ws.onerror = (err: any) => {
           console.error('[DeepgramVoiceClient] WebSocket error:', err);
-          if (!connectionSettled) {
-            connectionSettled = true;
-            reject(new Error('Failed to connect to Deepgram Voice Agent service.'));
+          if (tryFallbackOrFail('Failed to connect to Deepgram Voice Agent service.')) {
+            return;
           }
           // Immediate terminal local cleanup: stop mic tracks, audio context, audio sources, clear timers
           this.cleanup();
@@ -390,6 +637,10 @@ export class DeepgramVoiceClient {
 
         ws.onclose = (event: any) => {
           console.log(`[DeepgramVoiceClient] WebSocket closed (code: ${event.code}, reason: "${event.reason || 'none'}")`);
+          if (tryFallbackOrFail(`WebSocket closed before ready (code: ${event.code})`)) {
+            return;
+          }
+          clearTimeout(connTimeoutId);
           // Immediate terminal local cleanup
           this.cleanup();
           if (this.status !== 'ended') {
@@ -404,14 +655,6 @@ export class DeepgramVoiceClient {
             console.warn('[DeepgramVoiceClient] Finalization after WS close failed:', fErr);
           });
         };
-
-        // 10s connection timeout
-        setTimeout(() => {
-          if (!connectionSettled) {
-            connectionSettled = true;
-            reject(new Error('Connection to Deepgram Voice Agent timed out.'));
-          }
-        }, 10000);
       } catch (err) {
         reject(err);
       }
@@ -424,61 +667,119 @@ export class DeepgramVoiceClient {
   private async handleServerEvent(msg: any): Promise<void> {
     const eventType = msg.type;
 
-    // ── Deepgram Nova-2 / STT (listen) Events ──
+    // ── Deepgram Flux v2 /listen TurnInfo Events ──
+    if (eventType === 'TurnInfo') {
+      const fluxEvent = String(msg.event || '');
+      const turnIdx = typeof msg.turn_index === 'number' ? msg.turn_index : null;
+      const transcript = typeof msg.transcript === 'string' ? msg.transcript.trim() : '';
+
+      if (fluxEvent === 'StartOfTurn' || fluxEvent === 'TurnResumed') {
+        if (this.greetingActive && Date.now() - this.greetingStartedAt < 800) {
+          return;
+        }
+        this.newSpeechDetected = true;
+        this.handleBargeIn('STT_SPEECH_STARTED');
+        return;
+      }
+
+      if (fluxEvent === 'Update' || fluxEvent === 'EagerEndOfTurn') {
+        if (transcript) {
+          this.newSpeechDetected = true;
+          if (turnIdx !== null) {
+            this.fluxTurnTranscripts.set(turnIdx, transcript);
+          }
+          this.callbacks.onTranscript?.(
+            'user',
+            transcript,
+            turnIdx !== null ? `interim_flux_${turnIdx}` : 'interim_turn'
+          );
+        }
+        return;
+      }
+
+      if (fluxEvent === 'EndOfTurn') {
+        const stored = turnIdx !== null ? (this.fluxTurnTranscripts.get(turnIdx) || '') : '';
+        const finalText = (transcript || stored).trim();
+        if (turnIdx !== null) {
+          if (this.submittedFluxTurnIndices.has(turnIdx)) {
+            return;
+          }
+          this.submittedFluxTurnIndices.add(turnIdx);
+          this.fluxTurnTranscripts.delete(turnIdx);
+        }
+        if (finalText) {
+          await this.processFinalizedUtterance(finalText, msg.start, {
+            allowDuplicateTextOnNewFluxTurn: turnIdx !== null,
+          });
+        }
+      }
+      return;
+    }
+
+    // ── Deepgram Nova-2 /v1/listen STT Events ──
     if (eventType === 'SpeechStarted' || msg.speech_started === true) {
+      if (this.greetingActive && Date.now() - this.greetingStartedAt < 800) {
+        return;
+      }
       this.newSpeechDetected = true;
       this.handleBargeIn('STT_SPEECH_STARTED');
       return;
     }
 
+    if (eventType === 'UtteranceEnd') {
+      this.clearPendingUtteranceFlush();
+      await this.flushPendingUtterance();
+      return;
+    }
+
     if (eventType === 'Results' || msg.channel?.alternatives) {
       const alt = msg.channel?.alternatives?.[0];
-      const transcript = alt?.transcript?.trim();
-      const isSpeechFinal = msg.speech_final !== undefined ? Boolean(msg.speech_final) : Boolean(msg.is_final);
+      const transcript = alt?.transcript?.trim() || '';
+      const hasAudioStart = typeof msg.start === 'number' && Number.isFinite(msg.start);
+      const isFinal = msg.is_final === true;
+      const isSpeechFinal =
+        msg.speech_final === true ||
+        (msg.speech_final === undefined && (msg.is_final === undefined || msg.is_final === true));
 
-      if (transcript) {
-        if (!isSpeechFinal) {
-          // Interim customer transcript for UI display
+      if (!isFinal && !isSpeechFinal) {
+        if (transcript) {
           this.newSpeechDetected = true;
-          this.callbacks.onTranscript?.('user', transcript, 'interim_turn');
-        } else {
-          // Final customer turn: guard against duplicate submissions and race conditions
-          if (
-            this.isSubmittingTurn ||
-            this.isCallEnded ||
-            this.pendingCallEnd ||
-            (this.responseState as VoiceResponseState) === 'TERMINATED'
-          ) {
-            return;
-          }
-          const now = Date.now();
-          const hasAudioStart = typeof msg.start === 'number' && Number.isFinite(msg.start);
-          const isSameAudioSegment =
-            hasAudioStart &&
-            this.lastSubmittedAudioStart !== null &&
-            Math.abs(msg.start - this.lastSubmittedAudioStart) < 0.05;
-          const isNewAudioSegment =
-            hasAudioStart &&
-            this.lastSubmittedAudioStart !== null &&
-            msg.start >= this.lastSubmittedAudioStart + 0.05;
-          const isDuplicateTranscriptWindow =
-            !isNewAudioSegment &&
-            transcript === this.lastSubmittedTranscript &&
-            !this.newSpeechDetected &&
-            now - this.lastSubmittedTime < 3500;
-
-          if (isSameAudioSegment || isDuplicateTranscriptWindow) {
-            console.log('[DeepgramVoiceClient] Duplicate finalized transcript ignored:', transcript);
-            return;
-          }
-          this.newSpeechDetected = false;
-          this.lastSubmittedTranscript = transcript;
-          this.lastSubmittedTime = now;
-          if (hasAudioStart) {
-            this.lastSubmittedAudioStart = msg.start;
-          }
-          await this.submitFinalTranscript(transcript);
+          this.lastInterimTranscript = transcript;
+          const preview = [...this.pendingFinalSegments, transcript].join(' ').trim();
+          this.callbacks.onTranscript?.('user', preview, 'interim_turn');
         }
+        return;
+      }
+
+      if (isFinal && !isSpeechFinal) {
+        if (transcript) {
+          if (this.pendingSpeechStartOffset === null && hasAudioStart) {
+            this.pendingSpeechStartOffset = msg.start;
+          }
+          this.pendingFinalSegments.push(transcript);
+          this.lastInterimTranscript = '';
+          this.newSpeechDetected = true;
+          this.callbacks.onTranscript?.('user', this.pendingFinalSegments.join(' ').trim(), 'interim_turn');
+          this.scheduleUtteranceFlush(850);
+        }
+        return;
+      }
+
+      // Speech is finalized (speech_final: true or legacy final chunk)
+      this.clearPendingUtteranceFlush();
+      const combined = [...this.pendingFinalSegments, transcript].filter(Boolean).join(' ').trim();
+      const effectiveStart =
+        this.pendingSpeechStartOffset !== null
+          ? this.pendingSpeechStartOffset
+          : hasAudioStart
+            ? msg.start
+            : undefined;
+      this.pendingFinalSegments = [];
+      this.pendingSpeechStartOffset = null;
+      this.lastInterimTranscript = '';
+
+      if (combined) {
+        await this.processFinalizedUtterance(combined, effectiveStart);
       }
       return;
     }
@@ -779,9 +1080,10 @@ export class DeepgramVoiceClient {
       this.diagnostics.functionCallsExecuted++;
 
       try {
-        const response = await fetch(this.toolEndpointUrl, {
+        const resolvedToolUrl = this.resolveEndpointUrl(this.toolEndpointUrl);
+        const response = await fetch(resolvedToolUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: this.buildRequestHeaders(resolvedToolUrl),
           body: JSON.stringify({
             sessionTicket: this.sessionTicket,
             toolName,
@@ -1007,9 +1309,10 @@ export class DeepgramVoiceClient {
 
     source.onended = () => {
       const idx = this.activeSources.indexOf(source);
-      if (idx !== -1) {
-        this.activeSources.splice(idx, 1);
+      if (idx === -1) {
+        return;
       }
+      this.activeSources.splice(idx, 1);
     };
   }
 
@@ -1086,7 +1389,7 @@ export class DeepgramVoiceClient {
         try {
           source.stop();
           source.disconnect();
-        } catch {}
+        } catch { }
       }
       // Safe to reset: no active sources remain to play into this window.
       this.nextPlayTime = audioCtx.currentTime;
@@ -1110,9 +1413,10 @@ export class DeepgramVoiceClient {
     this.activeSources = [];
     for (const source of sourcesToStop) {
       try {
+        source.onended = null;
         source.stop();
         source.disconnect();
-      } catch {}
+      } catch { }
     }
     if (this.audioContext) {
       this.nextPlayTime = this.audioContext.currentTime;
@@ -1134,7 +1438,7 @@ export class DeepgramVoiceClient {
     if (this.activeTurnAbortController) {
       try {
         this.activeTurnAbortController.abort();
-      } catch {}
+      } catch { }
       this.activeTurnAbortController = null;
     }
     this.activeTurnToken = null;
@@ -1142,6 +1446,63 @@ export class DeepgramVoiceClient {
     this.responseState = 'CUSTOMER_TURNING';
     this.setStatus('listening');
     this.currentTurnRole = 'user';
+  }
+
+  /**
+   * Deduplicate and process a finalized STT utterance (from /v1/listen Results/UtteranceEnd or /v2/listen Flux EndOfTurn)
+   */
+  private async processFinalizedUtterance(
+    transcript: string,
+    audioStart?: number,
+    options?: { allowDuplicateTextOnNewFluxTurn?: boolean }
+  ): Promise<any> {
+    const cleanTranscript = transcript.trim();
+    if (
+      !cleanTranscript ||
+      this.isSubmittingTurn ||
+      this.isCallEnded ||
+      this.pendingCallEnd ||
+      (this.responseState as VoiceResponseState) === 'TERMINATED'
+    ) {
+      return null;
+    }
+
+    // Never turn initial greeting speaker bleed into a customer turn
+    if ((this.greetingActive || Date.now() - this.greetingEndedAt < 1500) && this.isGreetingEchoTranscript(cleanTranscript)) {
+      console.log('[DeepgramVoiceClient] Ignored greeting echo transcript:', cleanTranscript);
+      return null;
+    }
+
+    const now = Date.now();
+    const hasAudioStart = typeof audioStart === 'number' && Number.isFinite(audioStart);
+    const isSameAudioSegment =
+      hasAudioStart &&
+      this.lastSubmittedAudioStart !== null &&
+      Math.abs(audioStart - this.lastSubmittedAudioStart) < 0.05;
+    const isNewAudioSegment =
+      hasAudioStart &&
+      this.lastSubmittedAudioStart !== null &&
+      audioStart >= this.lastSubmittedAudioStart + 0.05;
+    const isDuplicateTranscriptWindow =
+      !options?.allowDuplicateTextOnNewFluxTurn &&
+      !isNewAudioSegment &&
+      cleanTranscript === this.lastSubmittedTranscript &&
+      !this.newSpeechDetected &&
+      now - this.lastSubmittedTime < 3500;
+
+    if (isSameAudioSegment || isDuplicateTranscriptWindow) {
+      console.log('[DeepgramVoiceClient] Duplicate finalized transcript ignored:', cleanTranscript);
+      return null;
+    }
+
+    this.newSpeechDetected = false;
+    this.lastSubmittedTranscript = cleanTranscript;
+    this.lastSubmittedTime = now;
+    if (hasAudioStart) {
+      this.lastSubmittedAudioStart = audioStart;
+    }
+
+    return await this.submitFinalTranscript(cleanTranscript);
   }
 
   /**
@@ -1157,6 +1518,13 @@ export class DeepgramVoiceClient {
       return null;
     }
     this.isSubmittingTurn = true;
+    const sttFinalAt = Date.now();
+
+    // Stop any trailing playback before requesting/playing new turn response
+    if (this.activeSources.length > 0) {
+      this.interruptPlayback();
+      this.activeResponseId = null;
+    }
 
     this.turnSequence++;
     const turnId = `turn_user_${this.turnSequence}_${Date.now()}`;
@@ -1164,20 +1532,22 @@ export class DeepgramVoiceClient {
     this.callbacks.onTranscript?.('user', cleanText, turnId);
 
     this.isInterrupted = false;
+    this.suppressAudio = false;
+    this.greetingActive = false;
     this.responseState = 'CUSTOMER_TURNING';
     this.setStatus('connecting');
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     this.activeTurnAbortController = controller;
     const timeoutId = controller ? setTimeout(() => controller.abort(), 15000) : null;
+    const requestSentAt = Date.now();
 
     try {
       const fetchImpl = typeof window !== 'undefined' && window.fetch ? window.fetch.bind(window) : global.fetch;
-      const res = await fetchImpl(this.voiceTurnUrl, {
+      const resolvedTurnUrl = this.resolveEndpointUrl(this.voiceTurnUrl);
+      const res = await fetchImpl(resolvedTurnUrl, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: this.buildRequestHeaders(resolvedTurnUrl),
         body: JSON.stringify({
           sessionTicket: this.sessionTicket,
           userTranscript: cleanText,
@@ -1192,6 +1562,7 @@ export class DeepgramVoiceClient {
       }
 
       const data = await res.json();
+      const responseReceivedAt = Date.now();
       if (!data.success) {
         throw new Error(data.error || 'Voice turn failed on server');
       }
@@ -1213,7 +1584,7 @@ export class DeepgramVoiceClient {
         return data;
       }
 
-      const { responseId, assistantText, audioBase64, sampleRate, callEnded } = data;
+      const { responseId, assistantText, audioBase64, sampleRate, callEnded, timings } = data;
 
       // Authorize this specific responseId
       this.activeResponseId = responseId;
@@ -1226,11 +1597,37 @@ export class DeepgramVoiceClient {
         this.callbacks.onTranscript?.('assistant', assistantText, responseId);
       }
 
+      const firstAudioScheduledAt = Date.now();
+      const metrics: VoiceTurnLatencyMetrics = {
+        turnId,
+        responseId,
+        sttFinalAt,
+        requestSentAt,
+        responseReceivedAt,
+        firstAudioScheduledAt: audioBase64 ? firstAudioScheduledAt : undefined,
+        clientRoundTripMs: responseReceivedAt - requestSentAt,
+        endToEndLatencyMs: firstAudioScheduledAt - sttFinalAt,
+        backendTimings: timings,
+      };
+      this.latencyHistory.push(metrics);
+      if (this.latencyHistory.length > 50) {
+        this.latencyHistory.shift();
+      }
+      this.callbacks.onLatencyMetrics?.(metrics);
+
       if (audioBase64) {
+        const prevSources = this.activeSources.length;
         this.playTurnAudio(responseId, audioBase64, sampleRate || 24000, callEnded);
+        // If playback could not schedule (e.g. missing audioContext or invalid chunk), resume listening immediately
+        if (this.activeSources.length === prevSources && !callEnded && !this.isCallEnded) {
+          this.activeResponseId = null;
+          this.responseState = 'RESPONSE_COMPLETED';
+          this.setStatus('listening');
+        }
       } else if (callEnded) {
-        this.stop('NORMAL_END').catch(() => {});
+        this.stop('NORMAL_END').catch(() => { });
       } else {
+        this.activeResponseId = null;
         this.responseState = 'RESPONSE_COMPLETED';
         this.setStatus('listening');
       }
@@ -1248,6 +1645,10 @@ export class DeepgramVoiceClient {
         !this.pendingCallEnd &&
         (this.responseState as VoiceResponseState) !== 'TERMINATED'
       ) {
+        this.activeResponseId = null;
+        this.isInterrupted = false;
+        this.suppressAudio = false;
+        this.responseState = 'IDLE';
         this.setStatus('listening');
       }
       return null;
@@ -1279,6 +1680,9 @@ export class DeepgramVoiceClient {
     }
 
     if (!this.audioContext) return;
+    if (this.audioContext.state === 'suspended' && typeof this.audioContext.resume === 'function') {
+      this.audioContext.resume().catch(() => { });
+    }
 
     let pcmBytes: Uint8Array;
     if (typeof audioBase64OrBytes === 'string') {
@@ -1317,17 +1721,35 @@ export class DeepgramVoiceClient {
     this.activeSources.push(source);
     this.diagnostics.audioPlaybackStarted = true;
 
+    const scheduledResponseId = responseId;
+    const scheduledSeq = this.currentResponseSeq;
+
     source.onended = () => {
       const idx = this.activeSources.indexOf(source);
-      if (idx !== -1) {
-        this.activeSources.splice(idx, 1);
+      if (idx === -1) {
+        return;
       }
+      this.activeSources.splice(idx, 1);
+
+      // Ignore any stale callback belonging to an interrupted or superseded response
+      if (scheduledSeq !== this.currentResponseSeq || this.activeResponseId !== scheduledResponseId) {
+        return;
+      }
+
       if (this.activeSources.length === 0) {
+        const wasGreeting = this.greetingActive;
+        this.greetingActive = false;
+        if (wasGreeting) {
+          this.greetingEndedAt = Date.now();
+        }
+        this.activeResponseId = null;
+        this.isInterrupted = false;
+        this.suppressAudio = false;
         this.responseState = 'RESPONSE_COMPLETED';
         if (callEnded) {
           // Goodbye: clean session termination after playing complete goodbye audio
-          this.stop('NORMAL_END').catch(() => {});
-        } else if (this.status === 'speaking') {
+          this.stop('NORMAL_END').catch(() => { });
+        } else if (!this.isCallEnded && !this.cleanedUp && this.status !== 'ended') {
           this.setStatus('listening');
         }
       }
@@ -1371,9 +1793,10 @@ export class DeepgramVoiceClient {
           const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
           const timeoutId = controller ? setTimeout(() => controller.abort(), 8000) : null;
 
-          const response = await fetch(this.sessionEndUrl, {
+          const resolvedEndUrl = this.resolveEndpointUrl(this.sessionEndUrl);
+          const response = await fetch(resolvedEndUrl, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: this.buildRequestHeaders(resolvedEndUrl),
             body: JSON.stringify({
               sessionTicket: this.sessionTicket,
               durationSeconds: elapsedSeconds,
@@ -1437,7 +1860,7 @@ export class DeepgramVoiceClient {
     if (this.activeTurnAbortController) {
       try {
         this.activeTurnAbortController.abort();
-      } catch {}
+      } catch { }
       this.activeTurnAbortController = null;
     }
     this.activeTurnToken = null;
@@ -1446,6 +1869,14 @@ export class DeepgramVoiceClient {
     this.lastSubmittedTime = 0;
     this.lastSubmittedAudioStart = null;
     this.newSpeechDetected = false;
+    this.greetingActive = false;
+    this.pendingFinalSegments = [];
+    this.pendingSpeechStartOffset = null;
+    this.lastInterimTranscript = '';
+    this.fluxTurnTranscripts.clear();
+    this.submittedFluxTurnIndices.clear();
+    this.clearPendingUtteranceFlush();
+    this.clearKeepAlive();
 
     this.clearTimer();
     if (this.holdDrainTimer) {
@@ -1459,30 +1890,31 @@ export class DeepgramVoiceClient {
     this.activeSources = [];
     for (const source of sourcesToStop) {
       try {
+        source.onended = null;
         source.stop();
         source.disconnect();
-      } catch {}
+      } catch { }
     }
     this.nextPlayTime = 0;
 
     if (this.recordProcessor) {
       try {
         this.recordProcessor.disconnect();
-      } catch {}
+      } catch { }
       this.recordProcessor = null;
     }
 
     if (this.recordSource) {
       try {
         this.recordSource.disconnect();
-      } catch {}
+      } catch { }
       this.recordSource = null;
     }
 
     if (this.muteGain) {
       try {
         this.muteGain.disconnect();
-      } catch {}
+      } catch { }
       this.muteGain = null;
     }
 
@@ -1494,14 +1926,14 @@ export class DeepgramVoiceClient {
     if (this.audioContext && this.audioContext.state !== 'closed') {
       try {
         this.audioContext.close();
-      } catch {}
+      } catch { }
       this.audioContext = null;
     }
 
     if (this.ws) {
       try {
         this.ws.close();
-      } catch {}
+      } catch { }
       this.ws = null;
     }
   }

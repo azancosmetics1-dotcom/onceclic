@@ -16,6 +16,7 @@ import { IntegrationService } from '../server/src/services/IntegrationService';
 import { ResendEmailService } from '../server/src/services/ResendEmailService';
 import appointmentRoutes from '../server/src/routes/appointmentRoutes';
 import publicChatRoutes from '../server/src/routes/publicChatRoutes';
+import voiceRoutes from '../server/src/routes/voiceRoutes';
 import { SubscriptionStatus, KnowledgeSourceType } from '@onceclic/shared';
 import { KnowledgeService } from '../server/src/services/KnowledgeService';
 import { DeepgramVoiceClient } from '../client/src/utils/deepgramVoiceClient';
@@ -1865,8 +1866,8 @@ export async function runDeepgramVoiceAgentTests() {
     startTime = -1;
     onended: (() => void) | null = null;
 
-    connect() {}
-    disconnect() {}
+    connect() { }
+    disconnect() { }
     start(when: number = 0) {
       this.started = true;
       this.startTime = when;
@@ -1901,15 +1902,15 @@ export async function runDeepgramVoiceAgentTests() {
     }
 
     createMediaStreamSource() {
-      return { connect: () => {}, disconnect: () => {} };
+      return { connect: () => { }, disconnect: () => { } };
     }
 
     createScriptProcessor() {
-      return { connect: () => {}, disconnect: () => {}, onaudioprocess: null };
+      return { connect: () => { }, disconnect: () => { }, onaudioprocess: null };
     }
 
     createGain() {
-      return { gain: { value: 0 }, connect: () => {}, disconnect: () => {} };
+      return { gain: { value: 0 }, connect: () => { }, disconnect: () => { } };
     }
 
     async resume() {
@@ -2540,7 +2541,7 @@ export async function runDeepgramVoiceAgentTests() {
       const curr = audioCtx.createdSources[i];
       const expectedTime = Math.round((prev.startTime + chunkDuration) * 100) / 100;
       const actualTime = Math.round(curr.startTime * 100) / 100;
-      assert.strictEqual(actualTime, expectedTime, `Chunk ${i} must start exactly when chunk ${i-1} finishes`);
+      assert.strictEqual(actualTime, expectedTime, `Chunk ${i} must start exactly when chunk ${i - 1} finishes`);
     }
 
     console.log('  -> PASS: 4 consecutive chunks scheduled in strictly non-overlapping contiguous order');
@@ -3094,7 +3095,7 @@ export async function runDeepgramVoiceAgentTests() {
       const prevEnd = sources[i - 1].startTime + sources[i - 1].buffer.duration;
       assert.ok(
         sources[i].startTime >= prevEnd - 0.0001,
-        `Chunk ${i} startTime (${sources[i].startTime}) must not precede chunk ${i-1} endTime (${prevEnd})`
+        `Chunk ${i} startTime (${sources[i].startTime}) must not precede chunk ${i - 1} endTime (${prevEnd})`
       );
     }
     console.log('  -> PASS: Sequential audio chunks are strictly non-overlapping');
@@ -4812,7 +4813,7 @@ export async function runDeepgramVoiceAgentTests() {
     });
     assert.ok(
       springRes.assistantText!.toLowerCase().includes('daylight saving time') &&
-        springRes.assistantText!.toLowerCase().includes('does not exist'),
+      springRes.assistantText!.toLowerCase().includes('does not exist'),
       `Spring-forward nonexistent time 2:30 AM must be rejected cleanly, got: ${springRes.assistantText}`
     );
 
@@ -4824,7 +4825,7 @@ export async function runDeepgramVoiceAgentTests() {
     });
     assert.ok(
       fallRes.assistantText!.toLowerCase().includes('occurs twice') ||
-        fallRes.assistantText!.toLowerCase().includes('daylight saving time'),
+      fallRes.assistantText!.toLowerCase().includes('daylight saving time'),
       `Fall-back ambiguous 1:30 AM must ask clarification, got: ${fallRes.assistantText}`
     );
     const fallFollow = await ModularVoiceService.handleVoiceTurn({
@@ -5621,6 +5622,715 @@ export async function runDeepgramVoiceAgentTests() {
     console.log('  -> PASS: Migration 034 guard & exclusion predicate validated');
   }
 
+  // ========================================================================
+  // PART 18: MODULAR VOICE MULTI-TURN, AUTOMATIC GREETING & LATENCY TESTS
+  // Tests 142–146
+  // ========================================================================
+  console.log('\n------------------------------------------------------------------------');
+  console.log('  PART 18: MODULAR MULTI-TURN, GREETING, FLUX & LATENCY TESTS (142–146)');
+  console.log('------------------------------------------------------------------------\n');
+
+  // Test 142: Automatic Spoken Greeting -> Clean Transition to Listening + Echo Suppression
+  console.log('Test 142: Automatic spoken greeting plays once, ignores echo, and transitions cleanly to listening');
+  {
+    VoiceService.activeCalls.clear();
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    assert.ok(session.sttWsUrl && session.sttWsUrl.includes('listen'), 'Session must return STT listen WebSocket URL');
+    assert.ok(session.fallbackSttWsUrl && session.fallbackSttWsUrl.includes('/v1/listen'), 'Session must return Nova-2 fallback URL');
+    assert.strictEqual(session.voiceTurnUrl, '/api/voice/turn');
+    assert.ok(session.greetingText && session.greetingText.includes('KB Saloon'), 'Greeting text returned');
+    assert.ok(session.greetingAudioBase64 && session.greetingAudioBase64.length > 20, 'Pre-synthesized greeting Aura audio returned');
+    assert.strictEqual(session.greetingSampleRate, 24000);
+
+    const mockContext = new MockAudioContext();
+    const transcripts: Array<{ role: string; text: string; turnId?: string }> = [];
+    const statuses: string[] = [];
+
+    const client = new DeepgramVoiceClient({
+      deepgramToken: session.deepgramToken!,
+      sessionTicket: session.sessionTicket!,
+      sttWsUrl: session.sttWsUrl,
+      fallbackSttWsUrl: session.fallbackSttWsUrl,
+      voiceTurnUrl: session.voiceTurnUrl,
+      pipeline: session.pipeline,
+      greetingText: session.greetingText,
+      greetingAudioBase64: session.greetingAudioBase64,
+      greetingSampleRate: session.greetingSampleRate,
+      greetingResponseId: session.greetingResponseId,
+      settings: session.settings,
+      callbacks: {
+        onStatusChange: (s) => statuses.push(s),
+        onTranscript: (role, text, turnId) => transcripts.push({ role, text, turnId }),
+      },
+    });
+    (client as any).audioContext = mockContext;
+    (client as any).ws = { readyState: MockWebSocket.OPEN, send: () => { }, close: () => { } };
+
+    const startedGreeting = client.playInitialGreetingIfConfigured();
+    assert.strictEqual(startedGreeting, true, 'Automatic spoken greeting must start');
+    assert.strictEqual(client.getStatus(), 'speaking', 'Status during greeting playback must be speaking');
+    assert.strictEqual(mockContext.createdSources.length, 1, 'Greeting schedules exactly 1 audio source');
+
+    // Re-invoking must be idempotent (only 1 greeting)
+    assert.strictEqual(client.playInitialGreetingIfConfigured(), false, 'Second greeting trigger suppressed');
+    assert.strictEqual(mockContext.createdSources.length, 1);
+
+    // Greeting echo arriving during playback must be suppressed
+    let fetchCalledOnEcho = false;
+    const savedFetch = global.fetch;
+    global.fetch = (async () => {
+      fetchCalledOnEcho = true;
+      return { ok: true, json: async () => ({ success: true }) } as any;
+    }) as any;
+    try {
+      await (client as any).handleServerEvent({
+        type: 'Results',
+        is_final: true,
+        speech_final: true,
+        channel: { alternatives: [{ transcript: session.greetingText }] },
+      });
+      assert.strictEqual(fetchCalledOnEcho, false, 'Acoustic greeting echo must not trigger a fake customer turn');
+    } finally {
+      global.fetch = savedFetch;
+    }
+
+    // Complete greeting playback
+    mockContext.createdSources[0].onended!();
+    assert.strictEqual(client.getStatus(), 'listening', 'Status must return cleanly to listening after greeting finishes');
+    assert.strictEqual(client.getActiveResponseId(), null, 'Active response ID must clear after greeting ends');
+    assert.strictEqual(client.getSuppressAudio(), false, 'SuppressAudio must remain false for Turn 1');
+    await client.stop('TEST_142_END');
+    console.log('  -> PASS: Single automatic greeting spoken, echo ignored, listening resumed');
+  }
+
+  // Test 143: Real Multi-Turn End-to-End Flow (Greeting -> Turn 1 -> Turn 2 Split Chunk -> Turn 3 UtteranceEnd -> Turn 4 Flux -> Turn 5 Tool -> Turn 6 Goodbye)
+  console.log('Test 143: Continuous 6-turn modular conversation across Nova-2 fragmented chunks, UtteranceEnd, Flux TurnInfo, tool execution, and goodbye');
+  {
+    VoiceService.activeCalls.clear();
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+    const mockContext = new MockAudioContext();
+    const statusTransitions: string[] = [];
+    const transcriptLog: Array<{ role: string; text: string; turnId?: string }> = [];
+
+    const savedWindowFetch = (globalThis as any).window?.fetch;
+    const savedGlobalFetch = global.fetch;
+    const liveBackendFetch = async (_url: any, init: any) => {
+      const body = JSON.parse(init.body);
+      const result = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: body.sessionTicket,
+        userTranscript: body.userTranscript,
+        clientTurnId: body.clientTurnId,
+      });
+      return {
+        ok: result.success,
+        status: result.success ? 200 : 400,
+        json: async () => result,
+        text: async () => JSON.stringify(result),
+      } as any;
+    };
+    if ((globalThis as any).window) (globalThis as any).window.fetch = liveBackendFetch;
+    global.fetch = liveBackendFetch as any;
+
+    try {
+      const client = new DeepgramVoiceClient({
+        deepgramToken: session.deepgramToken!,
+        sessionTicket: session.sessionTicket!,
+        sttWsUrl: session.sttWsUrl,
+        fallbackSttWsUrl: session.fallbackSttWsUrl,
+        voiceTurnUrl: session.voiceTurnUrl,
+        pipeline: session.pipeline,
+        greetingText: session.greetingText,
+        greetingAudioBase64: session.greetingAudioBase64,
+        greetingSampleRate: session.greetingSampleRate,
+        greetingResponseId: session.greetingResponseId,
+        settings: session.settings,
+        callbacks: {
+          onStatusChange: (s) => statusTransitions.push(s),
+          onTranscript: (role, text, turnId) => transcriptLog.push({ role, text, turnId }),
+        },
+      });
+      (client as any).audioContext = mockContext;
+      (client as any).ws = { readyState: MockWebSocket.OPEN, send: () => { }, close: () => { } };
+
+      // Automatic greeting plays and completes
+      client.playInitialGreetingIfConfigured();
+      assert.strictEqual(client.getStatus(), 'speaking');
+      mockContext.createdSources[mockContext.createdSources.length - 1].onended!();
+      assert.strictEqual(client.getStatus(), 'listening');
+
+      // Turn 1: Standard speech_final=true ("Hi, Luna. How are you?")
+      await (client as any).handleServerEvent({
+        type: 'Results',
+        start: 1.0,
+        is_final: true,
+        speech_final: true,
+        channel: { alternatives: [{ transcript: 'Hi, Luna. How are you?' }] },
+      });
+      assert.strictEqual(client.getStatus(), 'speaking');
+      mockContext.createdSources[mockContext.createdSources.length - 1].onended!();
+      assert.strictEqual(client.getStatus(), 'listening');
+
+      // Turn 2: Short phrase split into is_final=true, speech_final=false THEN empty speech_final=true!
+      await (client as any).handleServerEvent({
+        type: 'Results',
+        start: 4.0,
+        is_final: true,
+        speech_final: false,
+        channel: { alternatives: [{ transcript: 'Hi, Luna.' }] },
+      });
+      // Must NOT drop when trailing speech_final chunk has empty transcript
+      await (client as any).handleServerEvent({
+        type: 'Results',
+        start: 4.5,
+        is_final: true,
+        speech_final: true,
+        channel: { alternatives: [{ transcript: '' }] },
+      });
+      assert.strictEqual(client.getStatus(), 'speaking', 'Turn 2 must submit and play audio instead of stalling on listening');
+      mockContext.createdSources[mockContext.createdSources.length - 1].onended!();
+      assert.strictEqual(client.getStatus(), 'listening');
+
+      // Turn 3: is_final=true, speech_final=false flushed by UtteranceEnd ("What services do you offer?")
+      await (client as any).handleServerEvent({
+        type: 'Results',
+        start: 7.2,
+        is_final: true,
+        speech_final: false,
+        channel: { alternatives: [{ transcript: 'What services do you offer?' }] },
+      });
+      await (client as any).handleServerEvent({ type: 'UtteranceEnd' });
+      assert.strictEqual(client.getStatus(), 'speaking');
+      mockContext.createdSources[mockContext.createdSources.length - 1].onended!();
+      assert.strictEqual(client.getStatus(), 'listening');
+
+      // Turn 4: Deepgram Flux TurnInfo events ("Do you offer Standard Haircut?")
+      await (client as any).handleServerEvent({ type: 'TurnInfo', event: 'StartOfTurn', turn_index: 3 });
+      await (client as any).handleServerEvent({ type: 'TurnInfo', event: 'Update', turn_index: 3, transcript: 'Do you offer Standard' });
+      await (client as any).handleServerEvent({ type: 'TurnInfo', event: 'EndOfTurn', turn_index: 3, transcript: 'Do you offer Standard Haircut?' });
+      assert.strictEqual(client.getStatus(), 'speaking');
+      mockContext.createdSources[mockContext.createdSources.length - 1].onended!();
+      assert.strictEqual(client.getStatus(), 'listening');
+
+      // Turn 5: Real availability tool lookup ("Do you have any slots on <futureWeekdayStr>?")
+      await (client as any).handleServerEvent({
+        type: 'TurnInfo',
+        event: 'EndOfTurn',
+        turn_index: 4,
+        transcript: `Do you have availability on ${futureWeekdayStr}?`,
+      });
+      assert.strictEqual(client.getStatus(), 'speaking');
+      mockContext.createdSources[mockContext.createdSources.length - 1].onended!();
+      assert.strictEqual(client.getStatus(), 'listening');
+
+      // Turn 6: Goodbye terminates session cleanly after audio ends
+      await (client as any).handleServerEvent({
+        type: 'TurnInfo',
+        event: 'EndOfTurn',
+        turn_index: 5,
+        transcript: 'Goodbye',
+      });
+      assert.strictEqual(client.getStatus(), 'speaking');
+      mockContext.createdSources[mockContext.createdSources.length - 1].onended!();
+      await new Promise((r) => setTimeout(r, 15));
+      assert.strictEqual(client.getStatus(), 'ended', 'Session must end cleanly after goodbye playback');
+      assert.strictEqual(client.getResponseState(), 'TERMINATED');
+
+      const assistantReplies = transcriptLog.filter((t) => t.role === 'assistant');
+      assert.strictEqual(assistantReplies.length, 7, '1 automatic greeting + 6 spoken responses expected');
+      const uniqueResponseIds = new Set(assistantReplies.map((t) => t.turnId));
+      assert.strictEqual(uniqueResponseIds.size, 7, 'Every turn must have a unique responseId');
+
+      const metrics = client.getLatencyHistory();
+      assert.strictEqual(metrics.length, 6, 'Latency metrics recorded for all 6 spoken customer turns');
+      console.log('  -> Measured turn timings (ms):', metrics.map((m) => ({
+        turn: m.turnId.split('_').slice(0, 3).join('_'),
+        clientRttMs: m.clientRoundTripMs,
+        e2eToAudioMs: m.endToEndLatencyMs,
+        backend: m.backendTimings,
+      })));
+      console.log('  -> PASS: 6 consecutive turns + greeting + Flux/Nova-2 STT + tools + goodbye completed flawlessly');
+    } finally {
+      if ((globalThis as any).window) (globalThis as any).window.fetch = savedWindowFetch;
+      global.fetch = savedGlobalFetch;
+    }
+  }
+
+  // Test 144: Repeated Short Confirmations Across Distinct Flux Turn Indices
+  console.log('Test 144: Deepgram Flux TurnInfo supports repeated short utterances ("Yes") across turns without suppressing Turn 2+');
+  {
+    const savedFetch = global.fetch;
+    let calls = 0;
+    global.fetch = (async (_url: any, init: any) => {
+      calls++;
+      const body = JSON.parse(init.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          responseId: `resp_flux_${calls}`,
+          assistantText: `Reply ${calls} to ${body.userTranscript}`,
+          sampleRate: 24000,
+          callEnded: false,
+        }),
+      } as any;
+    }) as any;
+
+    try {
+      const client = new DeepgramVoiceClient({
+        deepgramToken: 'tok',
+        sessionTicket: 'ticket_144',
+        sttWsUrl: 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000',
+        pipeline: 'modular_stt_server_tts',
+      });
+      (client as any).audioContext = new MockAudioContext();
+
+      await (client as any).handleServerEvent({ type: 'TurnInfo', event: 'EndOfTurn', turn_index: 0, transcript: 'Yes' });
+      // Duplicate delivery of SAME turn_index 0 must be ignored
+      await (client as any).handleServerEvent({ type: 'TurnInfo', event: 'EndOfTurn', turn_index: 0, transcript: 'Yes' });
+      // Brand new turn_index 1 with identical text "Yes" MUST submit
+      await (client as any).handleServerEvent({ type: 'TurnInfo', event: 'EndOfTurn', turn_index: 1, transcript: 'Yes' });
+
+      assert.strictEqual(calls, 2, 'New Flux turn_index must submit even when phrase repeats');
+      await client.stop('TEST_144_END');
+      console.log('  -> PASS: Flux turn_index prevents same-turn duplicates while enabling multi-turn short answers');
+    } finally {
+      global.fetch = savedFetch;
+    }
+  }
+
+  // Test 145: Primary STT WebSocket Pre-Open Failure Falls Back Cleanly + HTTP 500 Never Locks Turn 2
+  console.log('Test 145: Flux WS pre-open error falls back cleanly; backend error recovery leaves listening ready for Turn 2');
+  {
+    const openedUrls: string[] = [];
+    const savedWs = (globalThis as any).WebSocket;
+    (globalThis as any).WebSocket = class FallbackTestWebSocket {
+      static OPEN = 1;
+      readyState = 0;
+      onopen: any;
+      onmessage: any;
+      onerror: any;
+      onclose: any;
+      constructor(url: string) {
+        openedUrls.push(url);
+        setTimeout(() => {
+          if (url.includes('/v2/listen')) {
+            this.onerror?.(new Error('Flux unavailable'));
+          } else {
+            this.readyState = 1;
+            this.onopen?.({});
+          }
+        }, 5);
+      }
+      send() { }
+      close() {
+        this.readyState = 3;
+      }
+    };
+
+    const origFetch = global.fetch;
+    let turnAttempt = 0;
+    global.fetch = (async () => {
+      turnAttempt++;
+      if (turnAttempt === 1) {
+        return { ok: false, status: 500, text: async () => 'Transient error' } as any;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          responseId: 'resp_recovered_2',
+          assistantText: 'We are open Tuesday through Saturday.',
+          sampleRate: 24000,
+          callEnded: false,
+        }),
+      } as any;
+    }) as any;
+
+    try {
+      const client = new DeepgramVoiceClient({
+        deepgramToken: 'tok',
+        sessionTicket: 'ticket_145',
+        sttWsUrl: 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000',
+        fallbackSttWsUrl: 'wss://api.deepgram.com/v1/listen?encoding=linear16&sample_rate=16000&model=nova-2&smart_format=true&interim_results=true&endpointing=300&utterance_end_ms=1000&vad_events=true',
+        pipeline: 'modular_stt_server_tts',
+      });
+      await client.start();
+      assert.strictEqual(openedUrls.length, 2, 'Primary WS failure must trigger fallback WS connection');
+      assert.ok(openedUrls[1].includes('/v1/listen'), 'Fallback WS URL must be /v1/listen');
+      assert.strictEqual(client.getStatus(), 'listening');
+
+      // Turn 1 fails -> recovers to listening
+      await client.submitFinalTranscript('Turn 1 failing');
+      assert.strictEqual(client.getStatus(), 'listening', 'HTTP 500 must return cleanly to listening');
+
+      // Turn 2 succeeds cleanly
+      const turn2 = await client.submitFinalTranscript('Turn 2 succeeding');
+      assert.ok(turn2 && turn2.responseId === 'resp_recovered_2', 'Turn 2 must succeed after Turn 1 error');
+      await client.stop('TEST_145_END');
+      console.log('  -> PASS: WebSocket fallback and post-error recovery verified');
+    } finally {
+      (globalThis as any).WebSocket = savedWs;
+      global.fetch = origFetch;
+    }
+  }
+
+  // Test 146: Barge-In Cancels Active Playback & Turn 2 Resumes Cleanly + Termination Cleans Resources
+  console.log('Test 146: Barge-in interrupts active TTS audio and Turn 2 proceeds cleanly; stop() tears down mic, WS, and timers');
+  {
+    const mockContext = new MockAudioContext();
+    const client = new DeepgramVoiceClient({
+      deepgramToken: 'tok',
+      sessionTicket: 'ticket_146',
+      sttWsUrl: 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000',
+      pipeline: 'modular_stt_server_tts',
+    });
+    (client as any).audioContext = mockContext;
+
+    client.setActiveResponseId('resp_t1_playing');
+    client.playTurnAudio('resp_t1_playing', createPcmChunk(1.0), 24000);
+    assert.strictEqual(mockContext.createdSources.length, 1);
+
+    // User interrupts via Flux StartOfTurn
+    await (client as any).handleServerEvent({ type: 'TurnInfo', event: 'StartOfTurn', turn_index: 2 });
+    assert.strictEqual(mockContext.createdSources[0].stopped, true, 'Active TTS audio must stop immediately on barge-in');
+    assert.strictEqual(client.getStatus(), 'listening');
+
+    const savedFetch = global.fetch;
+    global.fetch = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        responseId: 'resp_t2_after_bargein',
+        assistantText: 'Sure, let me help with Tuesday.',
+        audioBase64: Buffer.from(createPcmChunk(0.2)).toString('base64'),
+        sampleRate: 24000,
+        callEnded: false,
+      }),
+    })) as any;
+    try {
+      await (client as any).handleServerEvent({
+        type: 'TurnInfo',
+        event: 'EndOfTurn',
+        turn_index: 2,
+        transcript: 'Wait, check Tuesday instead',
+      });
+      assert.strictEqual(client.getActiveResponseId(), 'resp_t2_after_bargein');
+      assert.strictEqual(mockContext.createdSources.length, 2, 'New Turn 2 audio must play cleanly after barge-in');
+
+      await client.stop('USER_ENDED');
+      assert.strictEqual(client.getStatus(), 'ended');
+      assert.strictEqual(client.getResponseState(), 'TERMINATED');
+      assert.strictEqual(mockContext.state, 'closed', 'AudioContext must be closed on stop');
+      console.log('  -> PASS: Barge-in interruption, Turn 2 recovery, and full teardown verified');
+    } finally {
+      global.fetch = savedFetch;
+    }
+  }
+
+  // Test 147 (Fix 1 Regression): Delayed onended callback from interrupted Turn 1 cannot overwrite Turn 2 state
+  console.log('Test 147: Delayed Turn 1 onended callback after barge-in is detached and cannot clobber Turn 2');
+  {
+    const mockContext = new MockAudioContext();
+    const client = new DeepgramVoiceClient({
+      deepgramToken: 'tok_147',
+      sessionTicket: 'ticket_147',
+      sttWsUrl: 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000',
+      pipeline: 'modular_stt_server_tts',
+    });
+    (client as any).audioContext = mockContext;
+
+    client.setActiveResponseId('resp_turn1');
+    (client as any).responseState = 'ASSISTANT_SPEAKING';
+    (client as any).status = 'speaking';
+    client.playTurnAudio('resp_turn1', createPcmChunk(0.8), 24000);
+    const turn1Source = mockContext.createdSources[0];
+    assert.ok(turn1Source && typeof turn1Source.onended === 'function', 'Turn 1 source has onended attached initially');
+    const capturedTurn1OnEnded = turn1Source.onended;
+
+    // User interrupts Turn 1 -> handleBargeIn calls interruptPlayback()
+    client.handleBargeIn('USER_BARGE_IN');
+    assert.strictEqual(turn1Source.onended, null, 'interruptPlayback() must detach Turn 1 source.onended before stop()');
+    assert.strictEqual(turn1Source.stopped, true, 'Turn 1 audio source stopped immediately');
+
+    // Turn 2 starts speaking
+    client.setActiveResponseId('resp_turn2');
+    (client as any).currentResponseSeq = (client as any).currentResponseSeq + 1;
+    (client as any).isInterrupted = false;
+    (client as any).suppressAudio = false;
+    (client as any).responseState = 'ASSISTANT_SPEAKING';
+    (client as any).setStatus('speaking');
+    client.playTurnAudio('resp_turn2', createPcmChunk(0.4), 24000);
+    const turn2Source = mockContext.createdSources[1];
+
+    // Even if WebAudio had queued Turn 1's captured onended callback to fire late during Turn 2:
+    capturedTurn1OnEnded();
+
+    assert.strictEqual(client.getActiveResponseId(), 'resp_turn2', 'Late Turn 1 onended must NOT clear Turn 2 activeResponseId');
+    assert.strictEqual(client.getResponseState(), 'ASSISTANT_SPEAKING', 'Late Turn 1 onended must NOT overwrite Turn 2 responseState');
+    assert.strictEqual(client.getStatus(), 'speaking', 'Late Turn 1 onended must NOT change Turn 2 speaking status');
+
+    // Normal completion of Turn 2 must still transition cleanly to listening
+    turn2Source.onended!();
+    assert.strictEqual(client.getActiveResponseId(), null);
+    assert.strictEqual(client.getResponseState(), 'RESPONSE_COMPLETED');
+    assert.strictEqual(client.getStatus(), 'listening', 'Normal Turn 2 completion must still transition to listening');
+    await client.stop('TEST_147_END');
+    console.log('  -> PASS: Interrupted Turn 1 source detached cleanly and delayed callback cannot clobber Turn 2');
+  }
+
+  // Test 148 (Fix 2 Regression): Explicit STT diagnostics for Primary Flux vs Nova-2 Fallback
+  console.log('Test 148: Diagnostics accurately report Primary Flux vs explicit Nova-2 fallback without leaking secrets');
+  {
+    const savedWs = (globalThis as any).WebSocket;
+    try {
+      // Case A: Primary Flux connects cleanly
+      (globalThis as any).WebSocket = class PrimaryFluxWs {
+        static OPEN = 1;
+        readyState = 0;
+        onopen: any;
+        onmessage: any;
+        onerror: any;
+        onclose: any;
+        constructor() {
+          setTimeout(() => {
+            this.readyState = 1;
+            this.onopen?.({});
+          }, 5);
+        }
+        send() { }
+        close() {
+          this.readyState = 3;
+        }
+      };
+
+      const fluxDiagUpdates: any[] = [];
+      const primaryClient = new DeepgramVoiceClient({
+        deepgramToken: 'secret_temp_jwt_token_value',
+        sessionTicket: 'ticket_148_a',
+        sttWsUrl: 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000',
+        fallbackSttWsUrl: 'wss://api.deepgram.com/v1/listen?encoding=linear16&sample_rate=16000&model=nova-2&smart_format=true&interim_results=true&endpointing=300&utterance_end_ms=1000&vad_events=true',
+        pipeline: 'modular_stt_server_tts',
+        callbacks: {
+          onDiagnosticsChange: (d) => fluxDiagUpdates.push(d),
+        },
+      });
+      await primaryClient.start();
+      const fluxDiag = primaryClient.getDiagnostics();
+      assert.strictEqual(fluxDiag.activeSttEndpoint, 'wss://api.deepgram.com/v2/listen');
+      assert.strictEqual(fluxDiag.activeSttModel, 'flux-general-en');
+      assert.strictEqual(fluxDiag.sttFallbackActivated, false);
+      assert.ok(fluxDiagUpdates.length >= 1 && fluxDiagUpdates[fluxDiagUpdates.length - 1].activeSttModel === 'flux-general-en');
+      await primaryClient.stop('TEST_148A_END');
+
+      // Case B: Primary /v2/listen Flux fails before opening -> Nova-2 /v1/listen fallback explicitly reported
+      (globalThis as any).WebSocket = class FailingFluxWs {
+        static OPEN = 1;
+        readyState = 0;
+        onopen: any;
+        onmessage: any;
+        onerror: any;
+        onclose: any;
+        constructor(url: string) {
+          setTimeout(() => {
+            if (url.includes('/v2/listen')) {
+              this.onerror?.(new Error('Flux 403 / handshake failed'));
+            } else {
+              this.readyState = 1;
+              this.onopen?.({});
+            }
+          }, 5);
+        }
+        send() { }
+        close() {
+          this.readyState = 3;
+        }
+      };
+
+      const fallbackDiagUpdates: any[] = [];
+      const fallbackClient = new DeepgramVoiceClient({
+        deepgramToken: 'secret_temp_jwt_token_value',
+        sessionTicket: 'ticket_148_b',
+        sttWsUrl: 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000',
+        fallbackSttWsUrl: 'wss://api.deepgram.com/v1/listen?encoding=linear16&sample_rate=16000&model=nova-2&smart_format=true&interim_results=true&endpointing=300&utterance_end_ms=1000&vad_events=true',
+        pipeline: 'modular_stt_server_tts',
+        callbacks: {
+          onDiagnosticsChange: (d) => fallbackDiagUpdates.push(d),
+        },
+      });
+      await fallbackClient.start();
+      const fbDiag = fallbackClient.getDiagnostics();
+      assert.strictEqual(fbDiag.activeSttEndpoint, 'wss://api.deepgram.com/v1/listen');
+      assert.strictEqual(fbDiag.activeSttModel, 'nova-2');
+      assert.strictEqual(fbDiag.sttFallbackActivated, true);
+      assert.ok(fbDiag.sttFallbackReason && !fbDiag.sttFallbackReason.includes('secret_temp_jwt_token_value'), 'Fallback reason reported without exposing tokens');
+      assert.strictEqual(fbDiag.activeSttEndpoint.includes('token'), false);
+      assert.ok(fallbackDiagUpdates.some((d) => d.sttFallbackActivated === true && d.activeSttModel === 'nova-2'));
+      await fallbackClient.stop('TEST_148B_END');
+      console.log('  -> PASS: Primary Flux and Nova-2 fallback diagnostics reported accurately and safely');
+    } finally {
+      (globalThis as any).WebSocket = savedWs;
+    }
+  }
+
+  // Test 149 (Fix 3A Regression): Authenticated voiceRoutes enforce req.organizationId === sessionTicket.organizationId
+  console.log('Test 149: Authenticated /api/voice/turn, /tools/execute, and /session/end reject cross-tenant sessionTickets');
+  {
+    const invokeVoiceRoute = async (routePath: string, reqOrgId: string, body: any): Promise<{ status: number; body: any }> => {
+      return new Promise((resolve) => {
+        const req: any = { organizationId: reqOrgId, body };
+        let statusCode = 200;
+        const res: any = {
+          status(code: number) {
+            statusCode = code;
+            return this;
+          },
+          json(payload: any) {
+            resolve({ status: statusCode, body: payload });
+          },
+        };
+        const layer = (voiceRoutes.stack || []).find((l: any) => l.route?.path === routePath && l.route?.methods?.post);
+        assert.ok(layer && layer.route, `POST ${routePath} route must exist`);
+        const handler = layer.route!.stack[layer.route!.stack.length - 1].handle;
+        handler(req, res, (err: any) => resolve({ status: 500, body: { success: false, error: err?.message } }));
+      });
+    };
+
+    VoiceService.activeCalls.clear();
+    const orgASess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId });
+
+    // Cross-tenant attempts using Org B authenticated context + Org A's ticket must all return 403
+    const crossTurn = await invokeVoiceRoute('/turn', orgBId, {
+      sessionTicket: orgASess.sessionTicket,
+      userTranscript: 'What are your hours?',
+      clientTurnId: 'cross_turn_1',
+    });
+    assert.strictEqual(crossTurn.status, 403, 'Cross-tenant /api/voice/turn must return 403');
+    assert.strictEqual(crossTurn.body.success, false);
+
+    const crossTool = await invokeVoiceRoute('/tools/execute', orgBId, {
+      sessionTicket: orgASess.sessionTicket,
+      toolName: 'check_calendar_availability',
+      args: { date: futureWeekdayStr },
+    });
+    assert.strictEqual(crossTool.status, 403, 'Cross-tenant /api/voice/tools/execute must return 403');
+    assert.strictEqual(crossTool.body.success, false);
+
+    const crossEnd = await invokeVoiceRoute('/session/end', orgBId, {
+      sessionTicket: orgASess.sessionTicket,
+      durationSeconds: 10,
+      reason: 'CROSS_TENANT_END',
+    });
+    assert.strictEqual(crossEnd.status, 403, 'Cross-tenant /api/voice/session/end must return 403');
+
+    // Legitimate same-tenant requests still succeed (session was NOT corrupted/ended by rejected call)
+    const okTurn = await invokeVoiceRoute('/turn', modularOrgId, {
+      sessionTicket: orgASess.sessionTicket,
+      userTranscript: 'What services do you offer?',
+      clientTurnId: 'same_turn_1',
+    });
+    assert.strictEqual(okTurn.status, 200, 'Same-tenant /api/voice/turn must succeed');
+    assert.strictEqual(okTurn.body.success, true);
+
+    const okTool = await invokeVoiceRoute('/tools/execute', modularOrgId, {
+      sessionTicket: orgASess.sessionTicket,
+      toolName: 'check_calendar_availability',
+      args: { date: futureWeekdayStr },
+    });
+    assert.strictEqual(okTool.status, 200, 'Same-tenant /api/voice/tools/execute must succeed');
+    assert.strictEqual(okTool.body.success, true);
+
+    const okEnd = await invokeVoiceRoute('/session/end', modularOrgId, {
+      sessionTicket: orgASess.sessionTicket,
+      durationSeconds: 12,
+      reason: 'VALID_END',
+    });
+    assert.strictEqual(okEnd.status, 200, 'Same-tenant /api/voice/session/end must succeed');
+    assert.strictEqual(okEnd.body.success, true);
+    console.log('  -> PASS: Authenticated voice routes reject cross-tenant tickets and permit valid tenant calls');
+  }
+
+  // Test 150 (Fix 3B Regression): Public :slug voice endpoints enforce slug parity with sessionTicket.organizationId
+  console.log('Test 150: Public /org/:slug/voice/turn, /tools/execute, and /session/end reject cross-tenant slug mismatches');
+  {
+    const invokePublicVoiceRoute = async (routePath: string, slug: string, body: any): Promise<{ status: number; body: any }> => {
+      return new Promise((resolve) => {
+        const req: any = { params: { slug }, body };
+        let statusCode = 200;
+        const res: any = {
+          status(code: number) {
+            statusCode = code;
+            return this;
+          },
+          json(payload: any) {
+            resolve({ status: statusCode, body: payload });
+          },
+        };
+        const layer = (publicChatRoutes.stack || []).find((l: any) => l.route?.path === routePath && l.route?.methods?.post);
+        assert.ok(layer && layer.route, `POST ${routePath} route must exist`);
+        const handler = layer.route!.stack[layer.route!.stack.length - 1].handle;
+        handler(req, res, (err: any) => resolve({ status: 500, body: { success: false, error: err?.message } }));
+      });
+    };
+
+    const orgARow = await db.getOne<{ slug: string }>('SELECT slug FROM organizations WHERE id = $1', [modularOrgId]);
+    const orgBRow = await db.getOne<{ slug: string }>('SELECT slug FROM organizations WHERE id = $1', [orgBId]);
+    assert.ok(orgARow?.slug && orgBRow?.slug);
+
+    VoiceService.activeCalls.clear();
+    const orgASess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: modularOrgId, isGuest: true });
+
+    // Cross-tenant URL slug (Org B slug + Org A ticket) must return 403 across all 3 endpoints
+    const pubCrossTurn = await invokePublicVoiceRoute('/org/:slug/voice/turn', orgBRow!.slug, {
+      sessionTicket: orgASess.sessionTicket,
+      userTranscript: 'What are your hours?',
+      clientTurnId: 'pub_cross_turn',
+    });
+    assert.strictEqual(pubCrossTurn.status, 403, 'Cross-slug public /voice/turn must return 403');
+
+    const pubCrossTool = await invokePublicVoiceRoute('/org/:slug/tools/execute', orgBRow!.slug, {
+      sessionTicket: orgASess.sessionTicket,
+      toolName: 'check_calendar_availability',
+      args: { date: futureWeekdayStr },
+    });
+    assert.strictEqual(pubCrossTool.status, 403, 'Cross-slug public /tools/execute must return 403');
+
+    const pubCrossEnd = await invokePublicVoiceRoute('/org/:slug/session/end', orgBRow!.slug, {
+      sessionTicket: orgASess.sessionTicket,
+      durationSeconds: 15,
+      reason: 'CROSS_SLUG_END',
+    });
+    assert.strictEqual(pubCrossEnd.status, 403, 'Cross-slug public /session/end must return 403');
+
+    // Legitimate same-org slug continues to work cleanly
+    const pubOkTurn = await invokePublicVoiceRoute('/org/:slug/voice/turn', orgARow!.slug, {
+      sessionTicket: orgASess.sessionTicket,
+      userTranscript: 'What are your hours?',
+      clientTurnId: 'pub_ok_turn',
+    });
+    assert.strictEqual(pubOkTurn.status, 200, 'Same-slug public /voice/turn must succeed');
+    assert.strictEqual(pubOkTurn.body.success, true);
+
+    const pubOkTool = await invokePublicVoiceRoute('/org/:slug/tools/execute', orgARow!.slug, {
+      sessionTicket: orgASess.sessionTicket,
+      toolName: 'check_calendar_availability',
+      args: { date: futureWeekdayStr },
+    });
+    assert.strictEqual(pubOkTool.status, 200, 'Same-slug public /tools/execute must succeed');
+    assert.strictEqual(pubOkTool.body.success, true);
+
+    const pubOkEnd = await invokePublicVoiceRoute('/org/:slug/session/end', orgARow!.slug, {
+      sessionTicket: orgASess.sessionTicket,
+      durationSeconds: 15,
+      reason: 'VALID_PUBLIC_END',
+    });
+    assert.strictEqual(pubOkEnd.status, 200, 'Same-slug public /session/end must succeed');
+    assert.strictEqual(pubOkEnd.body.success, true);
+    console.log('  -> PASS: Public voice endpoints enforce slug parity and preserve valid same-org calls');
+  }
+
   // Restore global mocks
   (globalThis as any).window = origWindow;
   (globalThis as any).AudioContext = origAudioContext;
@@ -5631,7 +6341,7 @@ export async function runDeepgramVoiceAgentTests() {
   global.fetch = origFetch;
 
   console.log('\n========================================================================');
-  console.log('  ALL 141 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
+  console.log('  ALL 150 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
   console.log('========================================================================\n');
 }
 

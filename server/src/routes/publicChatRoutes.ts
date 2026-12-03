@@ -181,7 +181,10 @@ const handlePublicVoiceSession = async (req: Request, res: Response, next: any) 
 
     const sttWsUrl =
       session.sttWsUrl ||
-      'wss://api.deepgram.com/v1/listen?encoding=linear16&sample_rate=16000&model=nova-2&smart_format=true&endpointing=300';
+      'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000';
+    const fallbackSttWsUrl =
+      session.fallbackSttWsUrl ||
+      'wss://api.deepgram.com/v1/listen?encoding=linear16&sample_rate=16000&model=nova-2&smart_format=true&interim_results=true&endpointing=300&utterance_end_ms=1000&vad_events=true';
     const voiceTurnUrl = `/api/public/org/${slug}/voice/turn`;
 
     res.json({
@@ -190,12 +193,17 @@ const handlePublicVoiceSession = async (req: Request, res: Response, next: any) 
         allowed: true,
         provider: 'modular_voice',
         pipeline: 'modular_stt_server_tts',
-        voiceEngine: 'Deepgram Nova-2 STT + ONCEClic Server Orchestrator + Deepgram Aura TTS',
+        voiceEngine: 'Deepgram Flux STT + ONCEClic Server Orchestrator + Deepgram Aura TTS',
         intelligenceEngine: 'ONCEClic Multi-Tenant Receptionist (Luna)',
         sessionTicket: session.sessionTicket,
         deepgramToken: session.deepgramToken,
         sttWsUrl,
+        fallbackSttWsUrl,
         voiceTurnUrl,
+        greetingText: session.greetingText,
+        greetingAudioBase64: session.greetingAudioBase64,
+        greetingSampleRate: session.greetingSampleRate,
+        greetingResponseId: session.greetingResponseId,
         deepgramWsUrl: session.deepgramWsUrl,
         settings: session.settings,
         wsUrl: session.wsUrl,
@@ -237,7 +245,8 @@ const handlePublicVoiceTurn = async (req: Request, res: Response, next: any) => 
     });
 
     if (!result.success) {
-      return res.status(400).json(result);
+      const status = result.error?.toLowerCase().includes('invalid organization slug') ? 403 : 400;
+      return res.status(status).json(result);
     }
 
     res.json(result);
@@ -264,10 +273,11 @@ const handlePublicToolExecution = async (req: Request, res: Response, next: any)
       toolName,
       args: args || {},
       toolCallId,
+      orgSlug: req.params.slug,
     });
 
     if (!execResult.success) {
-      return res.status(400).json({ success: false, error: execResult.error });
+      return res.status(execResult.statusCode || 400).json({ success: false, error: execResult.error });
     }
 
     res.json({ success: true, result: execResult.result });
@@ -294,7 +304,12 @@ const handlePublicSessionEnd = async (req: Request, res: Response, next: any) =>
       durationSeconds: Number(durationSeconds) || 0,
       transcript,
       reason,
+      orgSlug: req.params.slug,
     });
+
+    if (!endResult.success && endResult.statusCode === 403) {
+      return res.status(403).json({ success: false, error: endResult.error });
+    }
 
     res.json({ success: true, recordedDurationSeconds: endResult.recordedDurationSeconds });
   } catch (err) {

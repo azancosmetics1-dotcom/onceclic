@@ -11,7 +11,7 @@ import {
   AvailablePhoneNumber,
   DEFAULT_VOICE_PLAN_LIMITS,
 } from '@onceclic/shared';
-import { BrowserVoiceSession, VoiceSessionStatus } from '../utils/vapiBrowserVoice';
+import { BrowserVoiceSession, DeepgramDiagnostics, VoiceSessionStatus } from '../utils/vapiBrowserVoice';
 import {
   Phone,
   PhoneCall,
@@ -60,6 +60,7 @@ export const AIReceptionistPage: React.FC = () => {
   // Browser Voice Tester State
   const [browserVoiceStatus, setBrowserVoiceStatus] = useState<VoiceSessionStatus>('idle');
   const [browserVoiceError, setBrowserVoiceError] = useState<string | null>(null);
+  const [browserSttDiagnostics, setBrowserSttDiagnostics] = useState<DeepgramDiagnostics | null>(null);
   const [browserTranscripts, setBrowserTranscripts] = useState<Array<{ role: 'user' | 'assistant'; text: string }>>([]);
   const browserVoiceSessionRef = useRef<BrowserVoiceSession | null>(null);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
@@ -123,6 +124,7 @@ export const AIReceptionistPage: React.FC = () => {
     }
     try {
       setBrowserVoiceError(null);
+      setBrowserSttDiagnostics(null);
       setBrowserTranscripts([]);
       const session = await api.startBrowserVoiceSession();
       if (!session?.sessionTicket && !session?.deepgramToken && (!session?.assistantId || !session?.vapiPublicKey)) {
@@ -131,9 +133,17 @@ export const AIReceptionistPage: React.FC = () => {
       }
 
       const voice = new BrowserVoiceSession({
-        provider: session.provider || (session.deepgramToken ? 'deepgram_voice_agent' : session.sessionTicket ? 'gemini_live' : 'vapi'),
+        provider: session.provider || (session.deepgramToken ? 'modular_voice' : session.sessionTicket ? 'gemini_live' : 'vapi'),
         sessionTicket: session.sessionTicket,
         deepgramToken: session.deepgramToken,
+        sttWsUrl: session.sttWsUrl,
+        fallbackSttWsUrl: session.fallbackSttWsUrl,
+        voiceTurnUrl: session.voiceTurnUrl || '/api/voice/turn',
+        pipeline: session.pipeline || 'modular_stt_server_tts',
+        greetingText: session.greetingText,
+        greetingAudioBase64: session.greetingAudioBase64,
+        greetingSampleRate: session.greetingSampleRate,
+        greetingResponseId: session.greetingResponseId,
         deepgramWsUrl: session.deepgramWsUrl,
         settings: session.settings,
         toolEndpointUrl: '/api/voice/tools/execute',
@@ -147,6 +157,9 @@ export const AIReceptionistPage: React.FC = () => {
           onStatusChange: (status, err) => {
             setBrowserVoiceStatus(status);
             if (err) setBrowserVoiceError(err);
+          },
+          onDiagnosticsChange: (diag) => {
+            setBrowserSttDiagnostics(diag);
           },
           onAppointmentReminder: () => {
             // Keep reminder as an internal signal without injecting synthetic text
@@ -459,34 +472,44 @@ export const AIReceptionistPage: React.FC = () => {
 
                 <div className="mt-4 space-y-2 text-xs">
                   <div className="flex justify-between py-1 border-b border-slate-800/60">
-                    <span className="text-slate-400">Voice Engine:</span>
-                    <span className="font-semibold text-white">Deepgram Voice Agent</span>
+                    <span className="text-slate-400">Voice Pipeline:</span>
+                    <span className="font-semibold text-white">Modular Deepgram STT + ONCEClic + Aura TTS</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-800/60">
-                    <span className="text-slate-400">Voice Intelligence (LLM):</span>
-                    <span className="font-semibold text-white">Deepgram Managed OpenAI (GPT-4o-mini)</span>
+                    <span className="text-slate-400">Voice Orchestrator:</span>
+                    <span className="font-semibold text-white">ONCEClic Server LLM &amp; Tools</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-800/60">
                     <span className="text-slate-400">Speech Recognition (STT):</span>
-                    <span className="font-semibold text-white">Deepgram Flux STT (flux-general-en)</span>
+                    <span className={`font-semibold ${browserSttDiagnostics?.sttFallbackActivated ? 'text-amber-300' : 'text-white'}`}>
+                      {browserSttDiagnostics?.sttFallbackActivated
+                        ? `Nova-2 Fallback (${browserSttDiagnostics.activeSttModel || 'nova-2'})`
+                        : browserSttDiagnostics?.activeSttModel
+                          ? `Deepgram STT (${browserSttDiagnostics.activeSttModel})`
+                          : 'Deepgram Flux STT (flux-general-en)'}
+                    </span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-800/60">
                     <span className="text-slate-400">Speech Generation (TTS):</span>
                     <span className="font-semibold text-white">Deepgram Aura (aura-2-thalia-en)</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-slate-800/60">
-                    <span className="text-slate-400">Text AI & Knowledge:</span>
-                    <span className="font-semibold text-white">Google Gemini (Chat & Embeddings)</span>
+                    <span className="text-slate-400">Text AI &amp; Knowledge:</span>
+                    <span className="font-semibold text-white">ONCEClic Tenant Knowledge Base</span>
                   </div>
                   <div className="flex justify-between py-1">
-                    <span className="text-slate-400">Calendar & Tools:</span>
+                    <span className="text-slate-400">Calendar &amp; Tools:</span>
                     <span className="font-semibold text-emerald-400">Real-Time DB Guaranteed</span>
                   </div>
                 </div>
               </div>
 
               <div className="mt-4 pt-3 border-t border-slate-800 text-[11px] text-slate-500">
-                Tenant isolation enforced &bull; Voice: Deepgram Voice Agent (Flux, Managed GPT-4o-mini, Aura) &bull; Text: Google Gemini
+                Tenant isolation enforced &bull; Voice:{' '}
+                {browserSttDiagnostics?.sttFallbackActivated
+                  ? `Deepgram ${browserSttDiagnostics.activeSttModel || 'nova-2'} (/v1/listen fallback)`
+                  : `Deepgram ${browserSttDiagnostics?.activeSttModel || 'flux-general-en'}`}{' '}
+                &rarr; ONCEClic Orchestrator &rarr; Aura TTS
               </div>
             </div>
           </div>
@@ -536,16 +559,21 @@ export const AIReceptionistPage: React.FC = () => {
                     <div>
                       <p className="text-xs font-bold text-white">
                         {browserVoiceStatus === 'requesting_microphone' && 'Requesting microphone permission...'}
-                        {browserVoiceStatus === 'connecting' && 'Connecting to Deepgram Voice Agent...'}
+                        {browserVoiceStatus === 'connecting' && 'Connecting to Deepgram STT...'}
                         {browserVoiceStatus === 'waiting_for_gemini' && 'Configuring tenant settings...'}
                         {browserVoiceStatus === 'ready' && 'Ready — speak now'}
                         {browserVoiceStatus === 'listening' && 'Listening... Speak into your microphone.'}
                         {browserVoiceStatus === 'speaking' && 'Luna is speaking...'}
                         {browserVoiceStatus === 'active' && 'Ready — speak now'}
                         {browserVoiceStatus === 'reconnecting' && 'Reconnecting to voice service...'}
-                        {browserVoiceStatus === 'loading_sdk' && 'Initializing Voice Agent...'}
+                        {browserVoiceStatus === 'loading_sdk' && 'Initializing Voice Session...'}
                       </p>
-                      <p className="text-[11px] text-slate-400">Deepgram Voice Agent &bull; Google Gemini Intelligence</p>
+                      <p className="text-[11px] text-slate-400">
+                        {browserSttDiagnostics?.sttFallbackActivated
+                          ? `Nova-2 Fallback Active (${browserSttDiagnostics.activeSttModel || 'nova-2'} via ${browserSttDiagnostics.activeSttEndpoint || '/v1/listen'})`
+                          : `Deepgram ${browserSttDiagnostics?.activeSttModel || 'flux-general-en'} (${browserSttDiagnostics?.activeSttEndpoint || 'wss://api.deepgram.com/v2/listen'})`}
+                        {' '}&bull; ONCEClic Orchestrator &bull; Aura TTS
+                      </p>
                     </div>
                   </div>
                   <div className="flex items-center space-x-1">

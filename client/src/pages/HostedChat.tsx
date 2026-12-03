@@ -96,8 +96,13 @@ export const HostedChat: React.FC = () => {
         sessionTicket: session.sessionTicket,
         deepgramToken: session.deepgramToken,
         sttWsUrl: session.sttWsUrl,
+        fallbackSttWsUrl: session.fallbackSttWsUrl,
         voiceTurnUrl: session.voiceTurnUrl || `/api/public/org/${orgSlug}/voice/turn`,
         pipeline: session.pipeline || 'modular_stt_server_tts',
+        greetingText: session.greetingText,
+        greetingAudioBase64: session.greetingAudioBase64,
+        greetingSampleRate: session.greetingSampleRate,
+        greetingResponseId: session.greetingResponseId,
         deepgramWsUrl: session.deepgramWsUrl,
         settings: session.settings,
         toolEndpointUrl: `/api/public/org/${orgSlug}/tools/execute`,
@@ -125,6 +130,9 @@ export const HostedChat: React.FC = () => {
 
               // PART 9: Greeting deduplication — deduplicate against initial welcome greeting
               if (role === 'assistant') {
+                const isGreetingResponse =
+                  Boolean(turnId?.startsWith('resp_greeting_')) &&
+                  prev.some((m) => m.id === 'init_welcome');
                 const isGreetingMatch = prev.some((m) => {
                   if (m.role !== 'AI') return false;
                   const mText = m.content.toLowerCase().trim();
@@ -135,7 +143,7 @@ export const HostedChat: React.FC = () => {
                     (inText.length > 15 && mText.includes(inText))
                   );
                 });
-                if (isGreetingMatch && prev.some((m) => m.id === 'init_welcome')) {
+                if ((isGreetingResponse || isGreetingMatch) && prev.some((m) => m.id === 'init_welcome')) {
                   return prev;
                 }
               }
