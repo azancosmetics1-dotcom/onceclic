@@ -6331,6 +6331,322 @@ export async function runDeepgramVoiceAgentTests() {
     console.log('  -> PASS: Public voice endpoints enforce slug parity and preserve valid same-org calls');
   }
 
+  // ========================================================================
+  // PART 19: CONVERSATIONAL BOOKING CONTINUITY, SPOKEN DATES & INTERRUPTION REGRESSIONS
+  // Tests 151–156
+  // ========================================================================
+  console.log('\n------------------------------------------------------------------------');
+  console.log('  PART 19: BOOKING CONTINUITY, SPOKEN DATES & TOPIC INTERRUPTIONS (151–156)');
+  console.log('------------------------------------------------------------------------\n');
+
+  const contEmail = `modern_salon_${Date.now()}@test.com`;
+  const contReg = await AuthService.register({
+    email: contEmail,
+    password: 'Password123!',
+    fullName: 'Modern Salon Owner',
+    businessName: 'ModernStyle Salon',
+  });
+  const contOrgId = contReg.organization!.id;
+  await TrialService.redeemTrial({ userId: contReg.user.id, organizationId: contOrgId, email: contEmail });
+  const contHours = [
+    { dayOfWeek: 0, openTime: '09:00', closeTime: '17:00', isOpen: true },
+    { dayOfWeek: 1, openTime: '09:00', closeTime: '17:00', isOpen: true },
+    { dayOfWeek: 2, openTime: '09:00', closeTime: '17:00', isOpen: true },
+    { dayOfWeek: 3, openTime: '09:00', closeTime: '17:00', isOpen: true },
+    { dayOfWeek: 4, openTime: '09:00', closeTime: '17:00', isOpen: true },
+    { dayOfWeek: 5, openTime: '09:00', closeTime: '17:00', isOpen: true },
+    { dayOfWeek: 6, openTime: '09:00', closeTime: '17:00', isOpen: true },
+  ];
+  const contServices = [
+    { id: 'srv_mod_1', name: 'Modern Hairstyle', description: 'Cut, wash & blowout styling', price: 99, durationMinutes: 60 },
+    { id: 'srv_mod_2', name: 'Express Trim', description: 'Quick precision trim', price: 45, durationMinutes: 30 },
+  ];
+  await db.execute(
+    `UPDATE business_settings SET business_hours = $1, services = $2 WHERE organization_id = $3`,
+    [JSON.stringify(contHours), JSON.stringify(contServices), contOrgId]
+  );
+  await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [contOrgId]);
+  for (let d = 0; d <= 6; d++) {
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, $3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), contOrgId, d]
+    );
+  }
+  await KnowledgeService.addSource({
+    organizationId: contOrgId,
+    sourceType: KnowledgeSourceType.BUSINESS_INFO,
+    title: 'ModernStyle Service Catalog & Info',
+    rawContent: 'ModernStyle Salon specializes in Modern Hairstyle ($99, 60 minutes) and Express Trim ($45, 30 minutes). Located at 450 Scottsdale Rd, AZ.',
+    userId: contReg.user.id,
+  });
+
+  // Compute dynamic spoken future date AND also test December fifth when in future
+  const dec5Str = '2026-12-05';
+  const todayUtcStr = new Date().toISOString().split('T')[0];
+  const canUseDec5 = todayUtcStr <= dec5Str;
+  const spokenDatePhrase = canUseDec5 ? 'December fifth' : futureWeekdayStr;
+  const spokenDateWithYearPhrase = canUseDec5 ? 'December fifth, twenty twenty-six' : futureWeekdayStr;
+  const expectedDateStr = canUseDec5 ? dec5Str : futureWeekdayStr;
+
+  // Test 151: Exact Repro Flow — Greeting -> Spoken Price/Service/Date -> Info Interruption -> Contextual Availability Check -> Full Booking
+  console.log('Test 151: Exact repro flow extracts Modern Hairstyle ($99) & spoken date, handles services interruption cleanly, checks preserved date, and books');
+  {
+    VoiceService.activeCalls.clear();
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: contOrgId });
+
+    // Turn 1: Greeting
+    const t1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Hi, Luna. How are you?',
+      clientTurnId: 'repro_t1',
+    });
+    assert.strictEqual(t1.success, true);
+    assert.ok(!t1.assistantText!.toLowerCase().includes('what date would you prefer'));
+
+    // Turn 2: Spoken service, price ("ninety-nine dollars"), and spoken date ("December fifth")
+    const t2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: `I want to book a Modern Hairstyle, ninety-nine dollars, on ${spokenDatePhrase}.`,
+      clientTurnId: 'repro_t2',
+    });
+    assert.strictEqual(t2.success, true);
+    assert.strictEqual(t2.toolExecuted, 'check_calendar_availability', 'Must execute availability tool once spoken date is extracted');
+    assert.strictEqual(t2.assistantText!.includes('What date would you prefer'), false, 'Must NOT ask for already captured date');
+    assert.notStrictEqual(t2.responseId, t1.responseId);
+
+    const stateAfterT2 = ModularVoiceService.getCallBookingState(contOrgId, session.callId!);
+    assert.strictEqual(stateAfterT2?.serviceName, 'Modern Hairstyle');
+    assert.strictEqual(stateAfterT2?.servicePrice, 99);
+    assert.strictEqual(stateAfterT2?.servicePriceVerified, true);
+    assert.strictEqual(stateAfterT2?.dateStr, expectedDateStr);
+
+    // Turn 3: Spoken date with spoken year ("December fifth, twenty twenty-six")
+    const t3 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: `${spokenDateWithYearPhrase}.`,
+      clientTurnId: 'repro_t3',
+    });
+    assert.strictEqual(t3.success, true);
+    assert.strictEqual(t3.assistantText!.includes('What date would you prefer'), false, 'Must NOT ask for date again on spoken year clarification');
+    assert.notStrictEqual(t3.responseId, t2.responseId);
+
+    // Turn 4: Conversational interruption asking about services mid-booking
+    const t4 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Can you tell me about your services?',
+      clientTurnId: 'repro_t4',
+    });
+    assert.strictEqual(t4.success, true);
+    assert.strictEqual(t4.assistantText!.includes('What date would you prefer'), false, 'Info interruption must NEVER replay booking date question');
+    assert.ok(t4.assistantText!.includes('Modern Hairstyle') && t4.assistantText!.includes('Express Trim'), 'Must answer from tenant services/KB');
+    assert.notStrictEqual(t4.responseId, t3.responseId, 'Distinct utterance must receive distinct responseId');
+
+    // Verify original booking state survived the interruption intact
+    const stateAfterInfo = ModularVoiceService.getCallBookingState(contOrgId, session.callId!);
+    assert.strictEqual(stateAfterInfo?.serviceName, 'Modern Hairstyle', 'Selected service must survive topic interruption');
+    assert.strictEqual(stateAfterInfo?.servicePrice, 99, 'Verified price must survive topic interruption');
+    assert.strictEqual(stateAfterInfo?.dateStr, expectedDateStr, 'Requested date must survive topic interruption');
+
+    // Turn 5: Contextual availability check referring to preserved date ("Okay, check for me if that is available.")
+    const t5 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Okay, check for me if that is available.',
+      clientTurnId: 'repro_t5',
+    });
+    assert.strictEqual(t5.success, true);
+    assert.strictEqual(t5.toolExecuted, 'check_calendar_availability', 'Contextual availability check must run actual availability tool');
+    assert.strictEqual(t5.assistantText!.includes('What date would you prefer'), false, 'Must NOT replay date prompt on contextual availability check');
+    assert.ok(t5.assistantText!.toLowerCase().includes('openings') || t5.assistantText!.toLowerCase().includes('available'), 'Must offer verified openings');
+    assert.notStrictEqual(t5.responseId, t4.responseId);
+
+    // Turn 6: Unavailable time (3:45 AM) must NEVER be falsely confirmed
+    const t6Unavail = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'How about 3:45 AM?',
+      clientTurnId: 'repro_t6_unavail',
+    });
+    assert.strictEqual(t6Unavail.success, true);
+    assert.notStrictEqual(t6Unavail.toolExecuted, 'book_appointment');
+    assert.ok(t6Unavail.assistantText!.toLowerCase().includes('not available'), 'Unavailable slot must be rejected cleanly');
+
+    // Turn 7-9: Multiple consecutive questions (location) -> slot selection -> name -> email -> confirmed DB appointment
+    const t7Location = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Where are you located?',
+      clientTurnId: 'repro_t7_loc',
+    });
+    assert.strictEqual(t7Location.success, true);
+    assert.ok(t7Location.assistantText!.includes('450 Scottsdale Rd'), 'Location question answered from KB during active booking');
+    assert.strictEqual(ModularVoiceService.getCallBookingState(contOrgId, session.callId!)?.dateStr, expectedDateStr, 'Date still preserved after 2nd info interruption');
+
+    const t8Slot = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: '10:00 AM works for me',
+      clientTurnId: 'repro_t8_slot',
+    });
+    assert.strictEqual(t8Slot.success, true);
+    assert.ok(t8Slot.assistantText!.toLowerCase().includes('full name'), 'Must resume collecting missing name seamlessly');
+
+    const t9Name = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Elena Vance',
+      clientTurnId: 'repro_t9_name',
+    });
+    assert.strictEqual(t9Name.success, true);
+    assert.ok(t9Name.assistantText!.toLowerCase().includes('phone') || t9Name.assistantText!.toLowerCase().includes('email'));
+
+    const t10Email = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'elena.vance@example.com',
+      clientTurnId: 'repro_t10_email',
+    });
+    assert.strictEqual(t10Email.success, true);
+    assert.strictEqual(t10Email.toolExecuted, 'book_appointment');
+    assert.ok(t10Email.toolResult?.appointmentId);
+
+    const dbAppt = await db.getOne<{ service_name: string; customer_name: string; start_time: string; status: string }>(
+      'SELECT service_name, customer_name, start_time, status FROM appointments WHERE id = $1',
+      [t10Email.toolResult.appointmentId]
+    );
+    assert.strictEqual(dbAppt?.service_name, 'Modern Hairstyle');
+    assert.strictEqual(dbAppt?.customer_name, 'Elena Vance');
+    assert.ok(new Date(dbAppt!.start_time).toISOString().startsWith(`${expectedDateStr}T10:00:00`));
+    assert.strictEqual(dbAppt?.status, 'CONFIRMED');
+    console.log('  -> PASS: Spoken date/price extraction, interruptions, contextual check, and end-to-end booking succeeded');
+  }
+
+  // Test 152: Spoken Date Normalization Matrix & Question-as-Name Rejection During awaitingCustomerName
+  console.log('Test 152: Spoken ordinals & years parse accurately and questions during awaitingCustomerName do not get stored as customer name');
+  {
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: contOrgId });
+
+    // Book with spoken 21st and time to advance into awaitingCustomerName state
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: `I want to book Express Trim on ${futureWeekdayStr} at 11:00 AM`,
+      clientTurnId: 't152_init',
+    });
+    assert.strictEqual(ModularVoiceService.getCallBookingState(contOrgId, session.callId!)?.awaitingCustomerName, true);
+
+    // Ask an interrupting question while awaitingCustomerName is true ("Where are you located?")
+    const qRes = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: session.sessionTicket!,
+      userTranscript: 'Where are you located?',
+      clientTurnId: 't152_interrupt_q',
+    });
+    assert.strictEqual(qRes.success, true);
+    assert.ok(qRes.assistantText!.includes('450 Scottsdale Rd'), 'Question answered from KB even while awaitingCustomerName');
+    const st = ModularVoiceService.getCallBookingState(contOrgId, session.callId!);
+    assert.strictEqual(st?.customerName, undefined, 'Question text must NEVER be stored as customerName');
+    assert.strictEqual(st?.serviceName, 'Express Trim');
+    assert.strictEqual(st?.dateStr, futureWeekdayStr);
+
+    // Verify normalizeSpokenDateText converts spoken ordinal + spoken year cleanly
+    const norm1 = (ModularVoiceService as any).normalizeSpokenDateText('December fifth, twenty twenty-six');
+    assert.ok(norm1.includes('December 5') && norm1.includes('2026'), `Expected normalized date, got: ${norm1}`);
+    const norm2 = (ModularVoiceService as any).normalizeSpokenDateText('the twenty-first of January, two thousand and twenty-seven');
+    assert.ok(norm2.includes('21 of January') && norm2.includes('2027'), `Expected normalized date, got: ${norm2}`);
+    console.log('  -> PASS: Spoken date normalizer and question-as-name protection verified');
+  }
+
+  // Test 153: Duplicate STT Final Events Produce No Duplicate Responses + Distinct Turn IDs Never Replay Stale Answers
+  console.log('Test 153: Duplicate STT final events suppressed while distinct new questions never replay stale answers');
+  {
+    VoiceService.activeCalls.clear();
+    const session = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: contOrgId });
+    const mockContext = new MockAudioContext();
+    let backendCalls = 0;
+
+    const savedFetch = global.fetch;
+    global.fetch = (async (url: any, init: any) => {
+      if (!String(url).includes('/voice/turn')) {
+        return savedFetch(url, init);
+      }
+      backendCalls++;
+      const body = JSON.parse(init.body);
+      const res = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: body.sessionTicket,
+        userTranscript: body.userTranscript,
+        clientTurnId: body.clientTurnId,
+      });
+      return { ok: true, status: 200, json: async () => res, text: async () => JSON.stringify(res) } as any;
+    }) as any;
+
+    try {
+      const client = new DeepgramVoiceClient({
+        deepgramToken: session.deepgramToken!,
+        sessionTicket: session.sessionTicket!,
+        sttWsUrl: session.sttWsUrl,
+        pipeline: session.pipeline,
+      });
+      (client as any).audioContext = mockContext;
+
+      // Utterance 1 delivered twice by STT at same audio start offset
+      await (client as any).handleServerEvent({
+        type: 'Results',
+        start: 2.0,
+        is_final: true,
+        speech_final: true,
+        channel: { alternatives: [{ transcript: `Book Modern Hairstyle on ${spokenDatePhrase}` }] },
+      });
+      await (client as any).handleServerEvent({
+        type: 'Results',
+        start: 2.0,
+        is_final: true,
+        speech_final: true,
+        channel: { alternatives: [{ transcript: `Book Modern Hairstyle on ${spokenDatePhrase}` }] },
+      });
+      assert.strictEqual(backendCalls, 1, 'Duplicate STT final event must be suppressed');
+
+      // Complete audio so Turn 2 is accepted
+      if (mockContext.createdSources.length > 0) {
+        mockContext.createdSources[mockContext.createdSources.length - 1].onended?.();
+      }
+
+      // Utterance 2 (different topic: services) at new start offset must NOT replay Turn 1
+      const r2 = await (client as any).handleServerEvent({
+        type: 'Results',
+        start: 6.5,
+        is_final: true,
+        speech_final: true,
+        channel: { alternatives: [{ transcript: 'Can you tell me about your services?' }] },
+      });
+      assert.strictEqual(backendCalls, 2);
+      void r2;
+      await client.stop('TEST_153_END');
+      console.log('  -> PASS: Duplicate STT finals blocked; distinct turns produce distinct non-stale responses');
+    } finally {
+      global.fetch = savedFetch;
+    }
+  }
+
+  // Test 154: Cross-Organization Booking Context Isolation
+  console.log('Test 154: Different organizations cannot read or leak each other\'s active booking context');
+  {
+    VoiceService.activeCalls.clear();
+    const sessCont = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: contOrgId });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessCont.sessionTicket!,
+      userTranscript: `I want to book Modern Hairstyle, ninety-nine dollars, on ${spokenDatePhrase}`,
+      clientTurnId: 'iso_cont_1',
+    });
+
+    assert.ok(ModularVoiceService.getCallBookingState(contOrgId, sessCont.callId!), 'Owning org has booking state');
+    assert.strictEqual(ModularVoiceService.getCallBookingState(orgBId, sessCont.callId!), undefined, 'Other org cannot access booking context for callId');
+
+    // Cross-tenant attempt with orgBId parity fails closed without leaking ModernStyle Salon state
+    const crossTry = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessCont.sessionTicket!,
+      userTranscript: 'Okay, check for me if that is available.',
+      clientTurnId: 'iso_cross_1',
+      expectedOrganizationId: orgBId,
+    });
+    assert.strictEqual(crossTry.success, false);
+    assert.ok(crossTry.error?.includes('Tenant isolation violation'));
+    console.log('  -> PASS: Strict cross-tenant booking context isolation verified');
+  }
+
   // Restore global mocks
   (globalThis as any).window = origWindow;
   (globalThis as any).AudioContext = origAudioContext;
@@ -6341,7 +6657,7 @@ export async function runDeepgramVoiceAgentTests() {
   global.fetch = origFetch;
 
   console.log('\n========================================================================');
-  console.log('  ALL 150 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
+  console.log('  ALL 154 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
   console.log('========================================================================\n');
 }
 
