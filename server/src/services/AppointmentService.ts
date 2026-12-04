@@ -22,12 +22,27 @@ export interface ResolvedServiceMetadata {
   depositAmount?: number;
   matchedConfigured: boolean;
   hasConfiguredServices: boolean;
+  isActive?: boolean;
+  serviceIdMismatch?: boolean;
+  syntheticServiceId?: boolean;
+  ambiguousServiceMatch?: boolean;
+  catalogError?: string;
+}
+
+export function isGenuineServiceId(id: unknown): id is string {
+  if (typeof id !== 'string') return false;
+  const trimmed = id.trim();
+  if (!trimmed) return false;
+  if (/^cfg_/i.test(trimmed)) return false;
+  return true;
 }
 
 export class AppointmentService {
   /**
    * Resolve configured service metadata (duration, price, deposit) from `business_settings`
-   * and `salon_services`.
+   * and `salon_services`. Strictly scoped to `organizationId` and active services.
+   * When an explicit `serviceId` is supplied, validates that the ID belongs to an active
+   * service in `organizationId`, is not synthetic (`cfg_*`), and matches any supplied `serviceName`.
    */
   static async resolveServiceMetadata(
     organizationId: string,
@@ -46,104 +61,297 @@ export class AppointmentService {
         ? Math.round(explicitDurationMinutes)
         : undefined;
     let depositAmount: number | undefined;
-    let resolvedId = serviceId;
+    const cleanExplicitServiceId = typeof serviceId === 'string' ? serviceId.trim() : '';
+    const hasExplicitServiceId = cleanExplicitServiceId.length > 0;
+    let resolvedId: string | undefined;
     let resolvedName = serviceName;
     let matchedConfigured = false;
     let hasConfiguredServices = false;
+    let serviceIdMismatch = false;
+    let syntheticServiceId = false;
+    let ambiguousServiceMatch = false;
+    let isActive: boolean | undefined;
 
     const normalizedTarget = (serviceName || '').trim().toLowerCase();
 
+    let activeSettingsServices: any[] = [];
     if (settings?.services) {
-      try {
-        const rawList: any[] =
-          typeof settings.services === 'string' ? JSON.parse(settings.services) : settings.services;
-        const servicesList = Array.isArray(rawList)
-          ? rawList.filter((s: any) => s && s.isActive !== false)
-          : [];
-        if (servicesList.length > 0) {
-          hasConfiguredServices = true;
-          let matched = servicesList.find(
-            (s: any) =>
-              (serviceId && s.id === serviceId) ||
-              (normalizedTarget && String(s.name || '').trim().toLowerCase() === normalizedTarget)
-          );
-          if (!matched && normalizedTarget) {
-            matched = servicesList.find((s: any) => {
-              const cand = String(s.name || '').trim().toLowerCase();
-              return cand && (cand.includes(normalizedTarget) || normalizedTarget.includes(cand));
-            });
-          }
-          if (matched) {
-            matchedConfigured = true;
-            resolvedId = matched.id || resolvedId;
-            resolvedName = matched.name || resolvedName;
-            if (matched.price !== undefined && matched.price !== null) {
-              price = Number(matched.price);
-            }
-            if (
-              durationMinutes === undefined &&
-              typeof matched.durationMinutes === 'number' &&
-              Number.isFinite(matched.durationMinutes) &&
-              matched.durationMinutes > 0
-            ) {
-              durationMinutes = Math.round(matched.durationMinutes);
-            }
-            if (matched.depositAmount !== undefined && matched.depositAmount !== null) {
-              depositAmount = Number(matched.depositAmount);
-            }
-          }
+      let rawList: any;
+      if (typeof settings.services === 'string') {
+        try {
+          rawList = JSON.parse(settings.services);
+        } catch {
+          return {
+            serviceId: undefined,
+            serviceName: undefined,
+            durationMinutes: durationMinutes ?? 30,
+            price,
+            depositAmount,
+            matchedConfigured: false,
+            hasConfiguredServices: true,
+            isActive: false,
+            serviceIdMismatch: false,
+            syntheticServiceId: false,
+            ambiguousServiceMatch: false,
+            catalogError: 'Service catalog configuration is invalid.',
+          };
         }
-      } catch {
-        // Malformed JSON ignored safely
+      } else {
+        rawList = settings.services;
+      }
+      activeSettingsServices = Array.isArray(rawList)
+        ? rawList.filter((s: any) => s && s.isActive !== false)
+        : [];
+      if (activeSettingsServices.length > 0) {
+        hasConfiguredServices = true;
       }
     }
 
-    // Fallback check in salon_services catalog if not matched in business_settings.services
-    if (!matchedConfigured) {
-      try {
-        const salonRes = await db.query<{
-          id: string;
-          name: string;
-          duration_minutes: number;
-          price: any;
-          is_active: boolean;
-        }>(
-          'SELECT id, name, duration_minutes, price, is_active FROM salon_services WHERE organization_id = $1 AND is_active = TRUE',
-          [organizationId]
-        );
-        if (salonRes.rows.length > 0) {
-          hasConfiguredServices = true;
-          const matchedSalon =
-            salonRes.rows.find(
-              (s) =>
-                (serviceId && s.id === serviceId) ||
-                (normalizedTarget && String(s.name || '').trim().toLowerCase() === normalizedTarget)
-            ) ||
-            (normalizedTarget
-              ? salonRes.rows.find((s) => {
-                  const cand = String(s.name || '').trim().toLowerCase();
-                  return cand && (cand.includes(normalizedTarget) || normalizedTarget.includes(cand));
-                })
-              : undefined);
-          if (matchedSalon) {
-            matchedConfigured = true;
-            resolvedId = matchedSalon.id || resolvedId;
-            resolvedName = matchedSalon.name || resolvedName;
-            if (price === undefined && matchedSalon.price !== undefined && matchedSalon.price !== null) {
-              price = Number(matchedSalon.price);
+    let activeSalonRows: Array<{
+      id: string;
+      name: string;
+      duration_minutes: number;
+      price: any;
+      is_active: boolean;
+    }> = [];
+    try {
+      const salonRes = await db.query<{
+        id: string;
+        name: string;
+        duration_minutes: number;
+        price: any;
+        is_active: boolean;
+      }>(
+        'SELECT id, name, duration_minutes, price, is_active FROM salon_services WHERE organization_id = $1 AND is_active = TRUE',
+        [organizationId]
+      );
+      activeSalonRows = salonRes.rows || [];
+      if (activeSalonRows.length > 0) {
+        hasConfiguredServices = true;
+      }
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      const isMissingTable =
+        err?.code === '42P01' || /relation\s+.*salon_services.*\s+does not exist|no such table/i.test(msg);
+      if (!isMissingTable) {
+        throw err;
+      }
+    }
+
+    if (hasExplicitServiceId && !isGenuineServiceId(cleanExplicitServiceId)) {
+      syntheticServiceId = true;
+      serviceIdMismatch = true;
+      return {
+        serviceId: undefined,
+        serviceName: undefined,
+        durationMinutes: durationMinutes ?? 30,
+        price,
+        depositAmount,
+        matchedConfigured: false,
+        hasConfiguredServices,
+        isActive: false,
+        serviceIdMismatch: true,
+        syntheticServiceId: true,
+        ambiguousServiceMatch: false,
+      };
+    }
+
+    if (hasExplicitServiceId) {
+      // Strict ID lookup: must belong to an active service of THIS organization and match serviceName if given
+      const matchedSettings = activeSettingsServices.filter(
+        (s: any) => isGenuineServiceId(s?.id) && String(s.id).trim() === cleanExplicitServiceId
+      );
+      const matchedSalons = activeSalonRows.filter(
+        (sr) => isGenuineServiceId(sr.id) && String(sr.id).trim() === cleanExplicitServiceId
+      );
+
+      if (matchedSettings.length > 1 || matchedSalons.length > 1) {
+        ambiguousServiceMatch = true;
+      } else if (matchedSettings.length === 1) {
+        const matchedSetting = matchedSettings[0];
+        const candName = String(matchedSetting.name || matchedSetting.title || '').trim();
+        if (normalizedTarget && candName.toLowerCase() !== normalizedTarget) {
+          serviceIdMismatch = true;
+        } else {
+          matchedConfigured = true;
+          isActive = true;
+          resolvedId = String(matchedSetting.id).trim();
+          resolvedName = candName || resolvedName;
+          if (matchedSetting.price !== undefined && matchedSetting.price !== null) {
+            price = Number(matchedSetting.price);
+          }
+          if (
+            durationMinutes === undefined &&
+            typeof matchedSetting.durationMinutes === 'number' &&
+            Number.isFinite(matchedSetting.durationMinutes) &&
+            matchedSetting.durationMinutes > 0
+          ) {
+            durationMinutes = Math.round(matchedSetting.durationMinutes);
+          }
+          if (matchedSetting.depositAmount !== undefined && matchedSetting.depositAmount !== null) {
+            depositAmount = Number(matchedSetting.depositAmount);
+          }
+        }
+      } else if (matchedSalons.length === 1) {
+        const matchedSalon = matchedSalons[0];
+        const candName = String(matchedSalon.name || '').trim();
+        if (normalizedTarget && candName.toLowerCase() !== normalizedTarget) {
+          serviceIdMismatch = true;
+        } else {
+          matchedConfigured = true;
+          isActive = true;
+          resolvedId = String(matchedSalon.id).trim();
+          resolvedName = candName || resolvedName;
+          if (matchedSalon.price !== undefined && matchedSalon.price !== null) {
+            price = Number(matchedSalon.price);
+          }
+          if (
+            durationMinutes === undefined &&
+            typeof matchedSalon.duration_minutes === 'number' &&
+            Number.isFinite(matchedSalon.duration_minutes) &&
+            matchedSalon.duration_minutes > 0
+          ) {
+            durationMinutes = Math.round(matchedSalon.duration_minutes);
+          }
+        }
+      } else {
+        serviceIdMismatch = true;
+      }
+    } else if (normalizedTarget) {
+      // Name-based lookup when no explicit serviceId was provided: reject ambiguous duplicates and ambiguous substrings
+      const exactSettingsMatches = activeSettingsServices.filter(
+        (s: any) => String(s.name || s.title || '').trim().toLowerCase() === normalizedTarget
+      );
+      const exactSalonMatches = activeSalonRows.filter(
+        (s) => String(s.name || '').trim().toLowerCase() === normalizedTarget
+      );
+
+      let matchedSetting: any;
+      let matchedSalon:
+        | { id: string; name: string; duration_minutes: number; price: any; is_active: boolean }
+        | undefined;
+
+      if (exactSettingsMatches.length > 1 || exactSalonMatches.length > 1) {
+        ambiguousServiceMatch = true;
+      } else if (exactSettingsMatches.length === 1) {
+        matchedSetting = exactSettingsMatches[0];
+      } else if (exactSalonMatches.length === 1) {
+        matchedSalon = exactSalonMatches[0];
+      } else {
+        // Substring fallback only when exact matching found nothing and total matching service identity is unambiguous
+        const subSettingsMatches = activeSettingsServices.filter((s: any) => {
+          const cand = String(s.name || s.title || '').trim().toLowerCase();
+          return cand && (cand.includes(normalizedTarget) || normalizedTarget.includes(cand));
+        });
+        const subSalonMatches = activeSalonRows.filter((s) => {
+          const cand = String(s.name || '').trim().toLowerCase();
+          return cand && (cand.includes(normalizedTarget) || normalizedTarget.includes(cand));
+        });
+
+        const distinctNormalizedNames = new Set<string>([
+          ...subSettingsMatches.map((s: any) => String(s.name || s.title || '').trim().toLowerCase()),
+          ...subSalonMatches.map((s) => String(s.name || '').trim().toLowerCase()),
+        ]);
+
+        if (
+          distinctNormalizedNames.size > 1 ||
+          subSettingsMatches.length > 1 ||
+          subSalonMatches.length > 1
+        ) {
+          ambiguousServiceMatch = true;
+        } else if (subSettingsMatches.length === 1) {
+          matchedSetting = subSettingsMatches[0];
+        } else if (subSalonMatches.length === 1) {
+          matchedSalon = subSalonMatches[0];
+        }
+      }
+
+      if (!ambiguousServiceMatch && matchedSetting) {
+        const candName = String(matchedSetting.name || matchedSetting.title || '').trim();
+        let catalogAmbiguous = false;
+        let candidateId: string | undefined;
+        let catalogPrice: number | undefined;
+        let catalogDuration: number | undefined;
+
+        if (isGenuineServiceId(matchedSetting.id)) {
+          candidateId = String(matchedSetting.id).trim();
+          if (candName) {
+            const conflictingCatalogRows = activeSalonRows.filter(
+              (sr) =>
+                isGenuineServiceId(sr.id) &&
+                String(sr.name || '').trim().toLowerCase() === candName.toLowerCase() &&
+                sr.id.trim() !== candidateId
+            );
+            if (conflictingCatalogRows.length > 0) {
+              catalogAmbiguous = true;
+            }
+          }
+        } else if (candName) {
+          // Try unambiguous organization-scoped match in salon_services when settings.services item has no ID
+          const exactCatalogMatches = activeSalonRows.filter(
+            (sr) =>
+              isGenuineServiceId(sr.id) &&
+              String(sr.name || '').trim().toLowerCase() === candName.toLowerCase()
+          );
+          if (exactCatalogMatches.length > 1) {
+            catalogAmbiguous = true;
+          } else if (exactCatalogMatches.length === 1) {
+            candidateId = String(exactCatalogMatches[0].id).trim();
+            if (exactCatalogMatches[0].price !== undefined && exactCatalogMatches[0].price !== null) {
+              catalogPrice = Number(exactCatalogMatches[0].price);
             }
             if (
-              durationMinutes === undefined &&
-              typeof matchedSalon.duration_minutes === 'number' &&
-              Number.isFinite(matchedSalon.duration_minutes) &&
-              matchedSalon.duration_minutes > 0
+              typeof exactCatalogMatches[0].duration_minutes === 'number' &&
+              Number.isFinite(exactCatalogMatches[0].duration_minutes) &&
+              exactCatalogMatches[0].duration_minutes > 0
             ) {
-              durationMinutes = Math.round(matchedSalon.duration_minutes);
+              catalogDuration = Math.round(exactCatalogMatches[0].duration_minutes);
             }
           }
         }
-      } catch {
-        // Table may not exist in older schemas
+
+        if (catalogAmbiguous) {
+          ambiguousServiceMatch = true;
+        } else {
+          matchedConfigured = true;
+          isActive = true;
+          resolvedId = candidateId;
+          resolvedName = candName || resolvedName;
+          if (matchedSetting.price !== undefined && matchedSetting.price !== null) {
+            price = Number(matchedSetting.price);
+          } else if (catalogPrice !== undefined) {
+            price = catalogPrice;
+          }
+          if (
+            durationMinutes === undefined &&
+            typeof matchedSetting.durationMinutes === 'number' &&
+            Number.isFinite(matchedSetting.durationMinutes) &&
+            matchedSetting.durationMinutes > 0
+          ) {
+            durationMinutes = Math.round(matchedSetting.durationMinutes);
+          } else if (durationMinutes === undefined && catalogDuration !== undefined) {
+            durationMinutes = catalogDuration;
+          }
+          if (matchedSetting.depositAmount !== undefined && matchedSetting.depositAmount !== null) {
+            depositAmount = Number(matchedSetting.depositAmount);
+          }
+        }
+      } else if (!ambiguousServiceMatch && matchedSalon) {
+        matchedConfigured = true;
+        isActive = true;
+        resolvedId = isGenuineServiceId(matchedSalon.id) ? String(matchedSalon.id).trim() : undefined;
+        resolvedName = matchedSalon.name || resolvedName;
+        if (price === undefined && matchedSalon.price !== undefined && matchedSalon.price !== null) {
+          price = Number(matchedSalon.price);
+        }
+        if (
+          durationMinutes === undefined &&
+          typeof matchedSalon.duration_minutes === 'number' &&
+          Number.isFinite(matchedSalon.duration_minutes) &&
+          matchedSalon.duration_minutes > 0
+        ) {
+          durationMinutes = Math.round(matchedSalon.duration_minutes);
+        }
       }
     }
 
@@ -172,7 +380,78 @@ export class AppointmentService {
       depositAmount,
       matchedConfigured,
       hasConfiguredServices,
+      isActive,
+      serviceIdMismatch,
+      syntheticServiceId,
+      ambiguousServiceMatch,
     };
+  }
+
+  /**
+   * Authoritative fail-closed service validator shared across booking and availability entry points.
+   */
+  static async validateServiceForBookingOrAvailability(params: {
+    organizationId: string;
+    serviceName?: string;
+    serviceId?: string;
+    explicitDurationMinutes?: number;
+    allowUnconfiguredTableReservation?: boolean;
+    partySize?: number;
+  }): Promise<ResolvedServiceMetadata> {
+    const cleanExplicitServiceId = typeof params.serviceId === 'string' ? params.serviceId.trim() : '';
+    const hasExplicitServiceId = cleanExplicitServiceId.length > 0;
+    const cleanServiceName = typeof params.serviceName === 'string' ? params.serviceName.trim() : '';
+
+    const meta = await this.resolveServiceMetadata(
+      params.organizationId,
+      cleanServiceName || undefined,
+      hasExplicitServiceId ? cleanExplicitServiceId : undefined,
+      params.explicitDurationMinutes
+    );
+
+    if (meta.catalogError) {
+      throw new Error(meta.catalogError);
+    }
+
+    if (meta.ambiguousServiceMatch) {
+      throw new Error(
+        `Service selection is invalid: multiple configured services match "${cleanServiceName || cleanExplicitServiceId}". Please select a specific service.`
+      );
+    }
+
+    if (
+      hasExplicitServiceId &&
+      (!meta.matchedConfigured ||
+        meta.syntheticServiceId ||
+        meta.serviceIdMismatch ||
+        !isGenuineServiceId(meta.serviceId) ||
+        meta.serviceId !== cleanExplicitServiceId)
+    ) {
+      throw new Error('The selected service ID is invalid, inactive, or does not belong to this organization.');
+    }
+
+    const isTrustedTableReservation = Boolean(
+      params.allowUnconfiguredTableReservation &&
+        !hasExplicitServiceId &&
+        typeof params.partySize === 'number' &&
+        params.partySize >= 1
+    );
+
+    if (meta.hasConfiguredServices) {
+      if (!meta.matchedConfigured) {
+        if (!isTrustedTableReservation) {
+          throw new Error(
+            `Requested service "${cleanServiceName || cleanExplicitServiceId}" is not configured for this organization.`
+          );
+        }
+      } else if (!isGenuineServiceId(meta.serviceId)) {
+        throw new Error(
+          `Requested service "${cleanServiceName || cleanExplicitServiceId}" is not configured with a valid persisted service ID.`
+        );
+      }
+    }
+
+    return meta;
   }
 
   /**
@@ -478,23 +757,19 @@ export class AppointmentService {
     const businessType = org?.business_type || 'services';
     const timezone = normalizeTimezone(org?.timezone);
 
-    const serviceMeta = await this.resolveServiceMetadata(
-      params.organizationId,
-      params.serviceName,
-      params.serviceId,
-      params.requireConfiguredService ? undefined : params.durationMinutes
-    );
-
-    if (params.requireConfiguredService && serviceMeta.hasConfiguredServices && !serviceMeta.matchedConfigured) {
-      throw new Error(`Requested service "${params.serviceName}" is not configured for this organization.`);
-    }
+    const serviceMeta = await this.validateServiceForBookingOrAvailability({
+      organizationId: params.organizationId,
+      serviceName: params.serviceName,
+      serviceId: params.serviceId,
+      explicitDurationMinutes: params.requireConfiguredService ? undefined : params.durationMinutes,
+    });
 
     const effectiveServiceName = serviceMeta.matchedConfigured && serviceMeta.serviceName
       ? serviceMeta.serviceName
       : params.serviceName;
 
     const calculatedEndTime =
-      params.endTime && !(params.requireConfiguredService && serviceMeta.matchedConfigured)
+      params.endTime && !(serviceMeta.hasConfiguredServices && serviceMeta.matchedConfigured)
         ? new Date(params.endTime).toISOString()
         : new Date(startMs + serviceMeta.durationMinutes * 60000).toISOString();
 
@@ -537,6 +812,11 @@ export class AppointmentService {
         }
 
         const apptId = uuidv4();
+        const persistedServiceId = isGenuineServiceId(serviceMeta.serviceId)
+          ? serviceMeta.serviceId
+          : isGenuineServiceId(params.serviceId)
+            ? params.serviceId.trim()
+            : null;
         await tx.execute(
           `INSERT INTO appointments (
              id, organization_id, service_id, service_name, customer_name,
@@ -546,7 +826,7 @@ export class AppointmentService {
           [
             apptId,
             params.organizationId,
-            serviceMeta.serviceId || params.serviceId || null,
+            persistedServiceId,
             effectiveServiceName,
             params.customerName,
             effectiveEmail,

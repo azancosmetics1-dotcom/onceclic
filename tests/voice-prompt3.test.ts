@@ -923,8 +923,15 @@ export async function runVoicePrompt3Tests() {
 
   const { orgId: clinicOrgId } = await createOrgWithTrial('clinic_regression');
   await db.execute(
-    `UPDATE business_settings SET industry_type = 'clinic' WHERE organization_id = $1`,
-    [clinicOrgId]
+    `UPDATE business_settings SET industry_type = 'clinic', services = $1 WHERE organization_id = $2`,
+    [
+      JSON.stringify([
+        { id: 'srv_vp3_checkup', name: 'General Checkup', durationMinutes: 30, price: 75 },
+        { id: 'srv_vp3_followup', name: 'Follow-up', durationMinutes: 30, price: 50 },
+        { id: 'srv_vp3_blood', name: 'Blood Test', durationMinutes: 30, price: 45 },
+      ]),
+      clinicOrgId,
+    ]
   );
   for (let d = 1; d <= 5; d++) {
     await insertAvailabilityRule(clinicOrgId, d);

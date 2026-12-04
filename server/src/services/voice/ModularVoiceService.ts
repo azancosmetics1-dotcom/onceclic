@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { config } from '../../config';
 import { db } from '../../db';
 import { KnowledgeService } from '../KnowledgeService';
+import { isGenuineServiceId } from '../AppointmentService';
 import { VoiceService } from './VoiceService';
 import { DeepgramSessionTicketPayload } from './DeepgramVoiceAgentService';
 import { aiProvider, ChatMessageParam } from '../AIProvider';
@@ -46,11 +47,13 @@ export interface VoiceTurnResponse {
 }
 
 export interface CallBookingState {
+  serviceId?: string;
   serviceName?: string;
   servicePrice?: number;
   servicePriceVerified?: boolean;
   mentionedPrice?: number;
   durationMinutes?: number;
+  organizationTimezone?: string;
   dateStr?: string; // YYYY-MM-DD in business timezone
   displayDate?: string; // e.g. "Thursday, December 10th"
   requestedTimeHhmm?: string; // e.g. "14:00"
@@ -63,6 +66,10 @@ export interface CallBookingState {
   customerPhone?: string;
   customerEmail?: string;
   bookingStatus?: 'COLLECTING' | 'CHECKING_AVAILABILITY' | 'AWAITING_SLOT' | 'AWAITING_DETAILS' | 'CONFIRMED';
+  missingField?: 'SERVICE' | 'DATE' | 'TIME' | 'CUSTOMER_NAME' | 'CUSTOMER_CONTACT' | null;
+  pendingIntent?: 'BOOKING' | 'AVAILABILITY' | null;
+  lastPromptKey?: string;
+  clarificationCount?: number;
   awaitingDate?: boolean;
   awaitingDateClarification?: boolean;
   pendingDateClarificationTarget?: string;
@@ -643,15 +650,16 @@ export class ModularVoiceService {
       if (!norm || norm.length < 2 || !/[a-z]{2,}/i.test(norm)) return true;
       if (norm.split(/\s+/).length > 4) return true;
       if (/\d/.test(norm)) return true;
+      if (utterance.includes('?')) return true;
       if (
-        /^(yes|yeah|yep|no|nope|ok|okay|sure|cancel|bye|goodbye|hello|hi|hey|thanks|thank you)$/i.test(
+        /^(yes|yeah|yep|no|nope|ok|okay|sure|cancel|bye|goodbye|hello|hi|hey|thanks|thank you|sorry)$/i.test(
           norm
         )
       ) {
         return true;
       }
       if (
-        /\b(urgent|emergency|looking|need|want|help|haircut|massage|facial|grooming|consultation|checkup|cleaning|appointment|booking|book|schedule|available|availability|tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|o'clock|morning|afternoon|evening|price|cost|hours|where|what|when|why|who|how|which|can|could|would|should|will|are|is|do|does|did|tell|about|you|your|located|location|address|services?|policy|policies|refund|check|that|there|here|offer)\b/i.test(
+        /\b(urgent|emergency|looking|need|want|help|haircut|massage|facial|grooming|consultation|checkup|cleaning|appointment|booking|book|schedule|available|availability|tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|o'clock|morning|afternoon|evening|price|cost|hours|where|what|when|why|who|how|which|can|could|would|should|will|are|is|do|does|did|tell|about|you|your|located|location|address|services?|policy|policies|refund|check|that|there|here|offer|sorry|oh|pardon|excuse|slot|slots|load|loads|free|spot|spots|opening|openings|time|times|date|dates|ok|okay|any|for|me)\b/i.test(
           norm
         )
       ) {
@@ -797,10 +805,52 @@ export class ModularVoiceService {
     return false;
   }
 
+  private static validateSelectedServiceInCatalog(params: {
+    serviceName?: string;
+    serviceId?: string;
+    serviceIdByName: Map<string, string>;
+    activeServiceById: Map<string, { id: string; name: string; durationMinutes?: number; price?: number }>;
+    ambiguousServiceNames?: Set<string>;
+  }):
+    | { valid: true; serviceId: string; serviceName: string; durationMinutes?: number; price?: number }
+    | { valid: false; reason: 'NO_SERVICE_SELECTED' | 'MISSING_PERSISTED_ID' | 'INVALID_OR_MISMATCHED_ID' | 'AMBIGUOUS_SERVICE_MATCH' } {
+    const cleanName = typeof params.serviceName === 'string' ? params.serviceName.trim() : '';
+    const cleanId = typeof params.serviceId === 'string' ? params.serviceId.trim() : '';
+    if (!cleanName) {
+      return { valid: false, reason: cleanId ? 'INVALID_OR_MISMATCHED_ID' : 'NO_SERVICE_SELECTED' };
+    }
+    if (params.ambiguousServiceNames?.has(cleanName.toLowerCase())) {
+      return { valid: false, reason: 'AMBIGUOUS_SERVICE_MATCH' };
+    }
+    if (!cleanId) {
+      return { valid: false, reason: 'MISSING_PERSISTED_ID' };
+    }
+    if (!isGenuineServiceId(cleanId)) {
+      return { valid: false, reason: 'INVALID_OR_MISMATCHED_ID' };
+    }
+    const activeRecord = params.activeServiceById.get(cleanId);
+    const expectedId = params.serviceIdByName.get(cleanName.toLowerCase());
+    if (
+      !activeRecord ||
+      activeRecord.name.trim().toLowerCase() !== cleanName.toLowerCase() ||
+      expectedId !== cleanId
+    ) {
+      return { valid: false, reason: 'INVALID_OR_MISMATCHED_ID' };
+    }
+    return {
+      valid: true,
+      serviceId: activeRecord.id,
+      serviceName: activeRecord.name,
+      durationMinutes: activeRecord.durationMinutes,
+      price: activeRecord.price,
+    };
+  }
+
   private static async fetchVerifiedAvailability(params: {
     callId: string;
     organizationId: string;
     dateStr: string;
+    serviceId?: string;
     serviceName?: string;
     durationMinutes?: number;
   }): Promise<{
@@ -810,26 +860,49 @@ export class ModularVoiceService {
     raw?: any;
     error?: string;
   }> {
+    if (!params.serviceName || !isGenuineServiceId(params.serviceId) || !isValidDateStr(params.dateStr)) {
+      return {
+        ok: false,
+        hasAvailableSlots: false,
+        slots: [],
+        error: 'A genuine persisted service ID, matching service name, and valid date are required before checking availability.',
+      };
+    }
+
+    const cleanServiceId = params.serviceId.trim();
+    const cleanServiceName = params.serviceName.trim();
+
     try {
       const availRes = await VoiceService.executeVoiceTool({
         callId: params.callId,
         toolName: 'check_calendar_availability',
         args: {
           date: params.dateStr,
-          serviceName: params.serviceName,
+          serviceId: cleanServiceId,
+          serviceName: cleanServiceName,
           durationMinutes: params.durationMinutes,
           includeAllSlots: true,
         },
         organizationId: params.organizationId,
       });
 
-      if (!availRes || availRes.error) {
+      if (!availRes || availRes.error || availRes.success === false) {
         return {
           ok: false,
           hasAvailableSlots: false,
           slots: [],
           raw: availRes,
           error: availRes?.error || 'Calendar availability cannot currently be verified.',
+        };
+      }
+
+      if (availRes.serviceId !== undefined && String(availRes.serviceId).trim() !== cleanServiceId) {
+        return {
+          ok: false,
+          hasAvailableSlots: false,
+          slots: [],
+          raw: availRes,
+          error: 'Service ID validation mismatch during calendar availability check.',
         };
       }
 
@@ -969,7 +1042,7 @@ export class ModularVoiceService {
     }
 
     const cleanTranscript = (userTranscript || '').trim();
-    if (!cleanTranscript) {
+    if (!cleanTranscript || !/[a-z0-9]/i.test(cleanTranscript)) {
       return { success: false, error: 'User transcript cannot be empty' };
     }
 
@@ -1066,14 +1139,26 @@ export class ModularVoiceService {
         }>(
           'SELECT id, name, description, price, duration_minutes FROM salon_services WHERE organization_id = $1 AND is_active = TRUE ORDER BY created_at ASC',
           [organizationId]
-        ).catch(() => ({ rows: [] as any[] })),
+        ).catch((err: any) => {
+          const msg = String(err?.message || '');
+          if (err?.code === '42P01' || /relation\s+.*salon_services.*\s+does not exist|no such table/i.test(msg)) {
+            return { rows: [] as any[] };
+          }
+          throw err;
+        }),
         db.query<{
           id: string;
           name: string;
         }>(
           'SELECT id, name FROM salon_staff WHERE organization_id = $1 AND is_active = TRUE ORDER BY created_at ASC',
           [organizationId]
-        ).catch(() => ({ rows: [] as any[] })),
+        ).catch((err: any) => {
+          const msg = String(err?.message || '');
+          if (err?.code === '42P01' || /relation\s+.*salon_staff.*\s+does not exist|no such table/i.test(msg)) {
+            return { rows: [] as any[] };
+          }
+          throw err;
+        }),
         KnowledgeService.retrieveRelevantChunks(organizationId, cleanTranscript, 6),
       ]);
 
@@ -1109,52 +1194,165 @@ export class ModularVoiceService {
       const contactInstructions = settings?.contact_instructions?.trim() || null;
       const hoursSummary = this.formatBusinessHours(settings?.business_hours);
 
-      // Parse configured services into structured text (never fabricate services or prices)
+      // Parse configured services into structured text (never fabricate services or prices or ignore corrupt catalogs)
       let rawServices: any[] = [];
+      let catalogMalformed = false;
       if (Array.isArray(settings?.services)) {
         rawServices = settings.services;
-      } else if (typeof settings?.services === 'string') {
+      } else if (typeof settings?.services === 'string' && settings.services.trim().length > 0) {
         try {
           const parsed = JSON.parse(settings.services);
-          if (Array.isArray(parsed)) rawServices = parsed;
-        } catch { }
+          if (Array.isArray(parsed)) {
+            rawServices = parsed;
+          } else {
+            catalogMalformed = true;
+          }
+        } catch {
+          catalogMalformed = true;
+        }
       }
 
       // Filter out inactive configured services so disabled services cannot be offered or matched
       rawServices = (Array.isArray(rawServices) ? rawServices : []).filter((s: any) => s && s.isActive !== false);
 
-      // Merge active catalog services from salon_services when missing from settings.services
-      const existingNames = new Set(
-        rawServices.map((s: any) => String(s?.name || s?.title || '').trim().toLowerCase()).filter(Boolean)
-      );
+      // Index active persisted catalog records from salon_services strictly scoped to this organization
+      const salonRowsByName = new Map<
+        string,
+        Array<{
+          id: string;
+          name: string;
+          description?: string;
+          price?: number;
+          durationMinutes?: number;
+        }>
+      >();
       for (const sr of salonRowsRes.rows) {
         const n = (sr.name || '').trim();
-        if (n && !existingNames.has(n.toLowerCase())) {
-          rawServices.push({
-            id: sr.id,
-            name: n,
-            description: sr.description || undefined,
-            price: sr.price !== undefined && sr.price !== null ? Number(sr.price) : undefined,
-            durationMinutes:
-              sr.duration_minutes !== undefined && sr.duration_minutes !== null
-                ? Number(sr.duration_minutes)
-                : undefined,
-          });
-          existingNames.add(n.toLowerCase());
+        const srId = typeof sr.id === 'string' ? sr.id.trim() : '';
+        if (!n || !isGenuineServiceId(srId)) continue;
+        const entry = {
+          id: srId,
+          name: n,
+          description: sr.description || undefined,
+          price: sr.price !== undefined && sr.price !== null ? Number(sr.price) : undefined,
+          durationMinutes:
+            sr.duration_minutes !== undefined && sr.duration_minutes !== null
+              ? Number(sr.duration_minutes)
+              : undefined,
+        };
+        const matches = salonRowsByName.get(n.toLowerCase()) || [];
+        matches.push(entry);
+        salonRowsByName.set(n.toLowerCase(), matches);
+      }
+
+      // Detect duplicate active configured service names and reject ambiguous resolution
+      const ambiguousServiceNames = new Set<string>();
+      const settingsNameCounts = new Map<string, number>();
+      for (const srv of rawServices) {
+        const sName = String(srv?.name || srv?.title || '').trim();
+        if (!sName) continue;
+        const key = sName.toLowerCase();
+        settingsNameCounts.set(key, (settingsNameCounts.get(key) || 0) + 1);
+      }
+      for (const [key, count] of settingsNameCounts.entries()) {
+        if (count > 1) {
+          ambiguousServiceNames.add(key);
+        }
+      }
+
+      // Preserve only genuine persisted IDs; if missing, resolve ONLY via unambiguous org-scoped salon_services match
+      const existingNames = new Set<string>();
+      for (const srv of rawServices) {
+        const sName = String(srv?.name || srv?.title || '').trim();
+        if (!sName) continue;
+        const key = sName.toLowerCase();
+        existingNames.add(key);
+        if (ambiguousServiceNames.has(key)) {
+          srv.id = undefined;
+          continue;
+        }
+        if (isGenuineServiceId(srv?.id)) {
+          srv.id = String(srv.id).trim();
+        } else {
+          srv.id = undefined;
+          const catalogMatches = salonRowsByName.get(key) || [];
+          if (catalogMatches.length === 1) {
+            const matchedCatalog = catalogMatches[0];
+            srv.id = matchedCatalog.id;
+            if (
+              (srv.durationMinutes === undefined || srv.durationMinutes === null) &&
+              matchedCatalog.durationMinutes !== undefined
+            ) {
+              srv.durationMinutes = matchedCatalog.durationMinutes;
+            }
+            if ((srv.price === undefined || srv.price === null || srv.price === '') && matchedCatalog.price !== undefined) {
+              srv.price = matchedCatalog.price;
+            }
+          } else if (catalogMatches.length > 1) {
+            ambiguousServiceNames.add(key);
+          }
+        }
+      }
+
+      // Merge active catalog services from salon_services when missing from settings.services
+      // Reject ambiguous duplicate exact-name rows instead of silently picking matches[0].
+      for (const [key, matches] of salonRowsByName.entries()) {
+        if (!existingNames.has(key)) {
+          if (matches.length === 1) {
+            const sr = matches[0];
+            rawServices.push({
+              id: sr.id,
+              name: sr.name,
+              description: sr.description,
+              price: sr.price,
+              durationMinutes: sr.durationMinutes,
+            });
+            existingNames.add(key);
+          } else if (matches.length > 1) {
+            ambiguousServiceNames.add(key);
+            rawServices.push({
+              id: undefined,
+              name: matches[0].name,
+            });
+            existingNames.add(key);
+          }
         }
       }
 
       const serviceDurationByName = new Map<string, number>();
       const servicePriceByName = new Map<string, number>();
+      const serviceIdByName = new Map<string, string>();
+      const activeServiceById = new Map<string, { id: string; name: string; durationMinutes?: number; price?: number }>();
       for (const srv of rawServices) {
         const sName = (srv?.name || srv?.title || '').trim();
-        const dur = Number(srv?.durationMinutes);
-        if (sName && Number.isFinite(dur) && dur > 0) {
-          serviceDurationByName.set(sName.toLowerCase(), Math.round(dur));
+        if (!sName) continue;
+        const key = sName.toLowerCase();
+        if (ambiguousServiceNames.has(key)) {
+          serviceIdByName.delete(key);
+          continue;
         }
+        const dur = Number(srv?.durationMinutes);
+        const validDur = Number.isFinite(dur) && dur > 0 ? Math.round(dur) : undefined;
         const priceNum = Number(srv?.price);
-        if (sName && srv?.price !== undefined && srv?.price !== null && srv?.price !== '' && Number.isFinite(priceNum)) {
-          servicePriceByName.set(sName.toLowerCase(), priceNum);
+        const validPrice =
+          srv?.price !== undefined && srv?.price !== null && srv?.price !== '' && Number.isFinite(priceNum)
+            ? priceNum
+            : undefined;
+        if (isGenuineServiceId(srv?.id)) {
+          const realId = String(srv.id).trim();
+          serviceIdByName.set(key, realId);
+          activeServiceById.set(realId, {
+            id: realId,
+            name: sName,
+            durationMinutes: validDur,
+            price: validPrice,
+          });
+        }
+        if (validDur !== undefined) {
+          serviceDurationByName.set(key, validDur);
+        }
+        if (validPrice !== undefined) {
+          servicePriceByName.set(key, validPrice);
         }
       }
       const activeStaffList: Array<{ id: string; name: string }> = (staffRowsRes?.rows || [])
@@ -1192,6 +1390,7 @@ export class ModularVoiceService {
       const history = this.callHistory.get(sessionScopeKey) || [];
       // Load or initialize call booking state (tenant + session scoped)
       let bookingState = this.callBookingState.get(sessionScopeKey) || {};
+      bookingState.organizationTimezone = orgTimezone;
 
       const lower = cleanTranscript.toLowerCase();
 
@@ -1227,9 +1426,30 @@ export class ModularVoiceService {
         assistantText = `I cannot provide medical advice, evaluate clinical eligibility, recommend dosages, guarantee outcomes, or collect private medical history. Please contact ${businessName}'s clinical staff directly or schedule a consultation so a qualified provider can assist you.`;
       } else {
         // 6. APPOINTMENT BOOKING & AVAILABILITY STATE MACHINE
-        const matchedTurnService = [...availableServiceNames]
+        const allTurnServiceMatches = [...availableServiceNames]
           .sort((a, b) => b.length - a.length)
-          .find((s) => lower.includes(s.toLowerCase()));
+          .filter((s) => lower.includes(s.toLowerCase()));
+        const uniqueLowerTurnMatches: string[] = [];
+        const seenLowerTurnMatches = new Set<string>();
+        for (const s of allTurnServiceMatches) {
+          const lk = s.toLowerCase();
+          if (!seenLowerTurnMatches.has(lk)) {
+            seenLowerTurnMatches.add(lk);
+            uniqueLowerTurnMatches.push(s);
+          }
+        }
+        const independentTurnServiceMatches = uniqueLowerTurnMatches.filter(
+          (s) =>
+            !uniqueLowerTurnMatches.some(
+              (longer) =>
+                longer.length > s.length &&
+                longer.toLowerCase() !== s.toLowerCase() &&
+                longer.toLowerCase().includes(s.toLowerCase())
+            )
+        );
+        const ambiguousTurnServiceSelection = independentTurnServiceMatches.length > 1;
+        const matchedTurnService =
+          independentTurnServiceMatches.length === 1 ? independentTurnServiceMatches[0] : undefined;
         const turnMentionedPrice = this.extractMentionedPrice(cleanTranscript);
         const matchedTurnStaff = [...activeStaffList]
           .sort((a, b) => b.name.length - a.name.length)
@@ -1252,16 +1472,39 @@ export class ModularVoiceService {
           bookingState.awaitingServiceSelection ||
           bookingState.awaitingCustomerName ||
           bookingState.awaitingCustomerContact ||
+          bookingState.pendingIntent ||
           bookingState.serviceName ||
           bookingState.dateStr
         );
         const hasExplicitBookingVerb = /\b(book|schedule|reserve|appointment)\b/.test(lower);
+        const isOpeningHoursQuery =
+          /\b(opening|business|office|salon|clinic|store)\s+hours\b/.test(lower) ||
+          /\bwhen\s+(do|are)\s+you\s+(open|close)\b/.test(lower);
+        const isAvailabilityPhrase =
+          /\b(availab(le|ility)|openings?|slots?|time\s+slots?|free\s+time)\b/.test(lower) ||
+          (/\b(free|open)\b/.test(lower) &&
+            /\b(slot|slots|load|loads|time|times|spot|spots|appointment|appointments|opening|openings|day|days|today|tomorrow|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|when)\b/.test(
+              lower
+            )) ||
+          (/\b(check|see)\b/.test(lower) && /\b(availab(le|ility)|open|slots?)\b/.test(lower)) ||
+          /\b(is\s+anything\s+available|anything\s+available|any\s+free\s+appointments?)\b/.test(lower) ||
+          /^(can i|could i|may i)\s+(get|have|make)\s+an?\s+appointment\b/i.test(lower);
         const isAvailabilityCheckOnly =
-          !/\bopening\s+hours\b/.test(lower) &&
+          !isOpeningHoursQuery &&
           !turnContactProbe.phone &&
           !turnContactProbe.email &&
-          (/\b(availab(le|ility)|openings|slots|free time|time slot)\b/.test(lower) ||
-            (/\b(check|see)\b/.test(lower) && /\b(availab(le|ility)|open)\b/.test(lower)));
+          isAvailabilityPhrase;
+
+        const isClarificationRequest =
+          !hasExplicitBookingVerb &&
+          !isAvailabilityCheckOnly &&
+          !matchedTurnService &&
+          !turnDateProbe.isMentioned &&
+          !turnContactProbe.phone &&
+          !turnContactProbe.email &&
+          /\b(didn'?t\s+(understand|catch|hear|get)|don'?t\s+understand|say\s+that\s+again|repeat\s+that|can\s+you\s+repeat|could\s+you\s+repeat|come\s+again|what\s+did\s+you\s+(say|mean)|pardon\??|huh\??)\b/i.test(
+            lower
+          );
 
         const suppliesBookingField = Boolean(
           turnDateProbe.isMentioned ||
@@ -1277,14 +1520,17 @@ export class ModularVoiceService {
         const looksLikeInfoQuestion =
           !hasExplicitBookingVerb &&
           !isAvailabilityCheckOnly &&
+          !isClarificationRequest &&
           !suppliesBookingField &&
-          /\b(tell me|can you tell|what services|your services|about your services|what do you offer|do you offer|what are your|how much|how long|duration|price|prices|pricing|cost|hours|open|opening|closing|where are you|location|address|policy|policies|cancel(lation)?|refund|deposit|parking|phone|email|website|contact)\b/i.test(
+          (/\b(tell me|can you tell|what services|which services|your services|about your services|what do you offer|which services do you offer|do you offer|what are your|how much|how long|duration|price|prices|pricing|cost|hours|open|opening|closing|where are you|location|address|policy|policies|cancel(lation)?|refund|deposit|parking|phone|email|website|contact)\b/i.test(
             lower
-          );
+          ) ||
+            (!matchedTurnService && /\bservices\b/i.test(lower)));
 
         const isBookingIntent =
           !looksLikeInfoQuestion &&
           !isAvailabilityCheckOnly &&
+          !isClarificationRequest &&
           (hasExplicitBookingVerb ||
             Boolean(
               bookingState.awaitingDate ||
@@ -1294,7 +1540,8 @@ export class ModularVoiceService {
               bookingState.awaitingSlotSelection ||
               bookingState.awaitingServiceSelection ||
               bookingState.awaitingCustomerName ||
-              bookingState.awaitingCustomerContact
+              bookingState.awaitingCustomerContact ||
+              bookingState.pendingIntent
             ));
 
         const mentionsUnofferedBookingService = this.isUnofferedServiceQuery(
@@ -1305,16 +1552,46 @@ export class ModularVoiceService {
           businessType
         );
 
-        // ── Step E: Checking availability (uses new date OR preserved bookingState date/service/staff) ──
-        if (isAvailabilityCheckOnly) {
+        // ── Step D: Explicit Clarification Request (Rephrase missing field / last prompt cleanly without losing state) ──
+        if (isClarificationRequest) {
+          if (bookingState.missingField === 'SERVICE') {
+            assistantText =
+              availableServiceNames.length > 0
+                ? `To clarify, which service at ${businessName} would you like? We offer ${availableServiceNames.slice(0, 4).join(', ')}.`
+                : `To clarify, which service at ${businessName} would you like to book?`;
+          } else if (bookingState.missingField === 'DATE') {
+            assistantText = `To clarify, which calendar date or day works best${bookingState.serviceName ? ` for ${bookingState.serviceName}` : ''}?`;
+          } else if (bookingState.missingField === 'TIME') {
+            assistantText = `To clarify, which available time slot would you like${bookingState.displayDate ? ` on ${bookingState.displayDate}` : ''}?`;
+          } else if (bookingState.missingField === 'CUSTOMER_NAME') {
+            assistantText = `To clarify, may I have your full name for the appointment?`;
+          } else if (bookingState.missingField === 'CUSTOMER_CONTACT') {
+            assistantText = `To clarify, what phone number or email address can we use to reach you?`;
+          } else {
+            const prevAssistant = [...history].reverse().find((m) => m.role === 'assistant')?.content;
+            assistantText = prevAssistant
+              ? `Sorry about that — ${prevAssistant}`
+              : `Of course — how can I help you with ${businessName} today?`;
+          }
+        }
+        // ── Step E: Checking availability (strict 4-cell decision table: require service AND date before calendar lookup) ──
+        else if (isAvailabilityCheckOnly) {
+          let availProgressMade = false;
           if (matchedTurnService) {
+            const prevService = bookingState.serviceName;
             bookingState.serviceName = matchedTurnService;
+            bookingState.serviceId = serviceIdByName.get(matchedTurnService.toLowerCase());
             bookingState.durationMinutes = serviceDurationByName.get(matchedTurnService.toLowerCase()) ?? 30;
             const cfgPrice = servicePriceByName.get(matchedTurnService.toLowerCase());
             if (cfgPrice !== undefined) {
               bookingState.servicePrice = cfgPrice;
             }
             bookingState.awaitingServiceSelection = false;
+            if (prevService !== matchedTurnService) {
+              availProgressMade = true;
+              bookingState.availableSlots = undefined;
+              bookingState.startTimeIso = undefined;
+            }
           }
           if (turnMentionedPrice !== undefined) {
             bookingState.mentionedPrice = turnMentionedPrice;
@@ -1333,6 +1610,34 @@ export class ModularVoiceService {
           }
 
           const requestedDate = turnDateProbe;
+          if (requestedDate.isMentioned && !requestedDate.isInvalid && !requestedDate.isAmbiguous && requestedDate.targetDateStr) {
+            if (bookingState.dateStr !== requestedDate.targetDateStr) {
+              bookingState.dateStr = requestedDate.targetDateStr;
+              bookingState.displayDate = requestedDate.displayDate;
+              bookingState.availableSlots = undefined;
+              bookingState.startTimeIso = undefined;
+              availProgressMade = true;
+            }
+            bookingState.awaitingDate = false;
+            bookingState.awaitingDateClarification = false;
+          }
+
+          if (availProgressMade) {
+            bookingState.lastPromptKey = undefined;
+            bookingState.clarificationCount = 0;
+          }
+
+          const effectiveService = matchedTurnService || bookingState.serviceName;
+          const effectiveServiceId = matchedTurnService
+            ? serviceIdByName.get(matchedTurnService.toLowerCase())
+            : bookingState.serviceId;
+          const availServiceValidation = this.validateSelectedServiceInCatalog({
+            serviceName: effectiveService,
+            serviceId: effectiveServiceId,
+            serviceIdByName,
+            activeServiceById,
+            ambiguousServiceNames,
+          });
           const effectiveDateStr = requestedDate.isMentioned
             ? requestedDate.targetDateStr
             : bookingState.dateStr;
@@ -1340,24 +1645,83 @@ export class ModularVoiceService {
             ? requestedDate.displayDate
             : bookingState.displayDate || (effectiveDateStr ? this.formatDisplayDate(effectiveDateStr) : undefined);
 
-          if (requestedDate.isMentioned && requestedDate.isInvalid) {
+          if (catalogMalformed) {
+            assistantText = `I'm sorry, our service catalog configuration cannot be verified right now, so I cannot check availability or confirm an appointment. Please contact ${businessName} directly for assistance.`;
+            bookingState = {};
+          } else if (ambiguousTurnServiceSelection) {
+            assistantText = `It sounds like you mentioned more than one service (${independentTurnServiceMatches.slice(0, 3).join(', ')}). Which specific service would you like to check availability for?`;
+          } else if (!availServiceValidation.valid && availServiceValidation.reason !== 'NO_SERVICE_SELECTED') {
+            const serviceLabel = effectiveService || 'The selected service';
+            assistantText =
+              availServiceValidation.reason === 'AMBIGUOUS_SERVICE_MATCH'
+                ? `I'm sorry, there are multiple active catalog entries matching ${serviceLabel} in our booking system, so I cannot determine which one to schedule. Please contact ${businessName} directly for assistance.`
+                : `I'm sorry, ${serviceLabel} is missing a valid service configuration in our booking system right now, so I cannot check availability or confirm an appointment. Please contact ${businessName} directly for assistance.`;
+            bookingState = {};
+          } else if (requestedDate.isMentioned && requestedDate.isInvalid) {
             assistantText = requestedDate.errorMessage!;
+          } else if (!availServiceValidation.valid) {
+            // Preserve any explicit or pending date while strictly requiring service selection first
+            if (requestedDate.isMentioned && requestedDate.isAmbiguous) {
+              bookingState.pendingDateClarificationTarget = requestedDate.targetDateStr;
+              bookingState.pendingDateClarificationDisplay = requestedDate.displayDate;
+            }
+            bookingState.pendingIntent = 'AVAILABILITY';
+            bookingState.missingField = 'SERVICE';
+            bookingState.awaitingServiceSelection = true;
+            bookingState.awaitingDate = false;
+            bookingState.bookingStatus = 'COLLECTING';
+
+            const savedDateLabel = effectiveDisplayDate || bookingState.pendingDateClarificationDisplay;
+            if (bookingState.lastPromptKey === 'AVAIL_MISSING_SERVICE') {
+              bookingState.clarificationCount = (bookingState.clarificationCount || 1) + 1;
+              const catalogChoices = availableServiceNames.slice(0, 4).join(', ');
+              assistantText = catalogChoices
+                ? `Once you let me know which service you want${savedDateLabel ? ` for ${savedDateLabel}` : ''} — such as ${catalogChoices} — I can check our open appointment slots for you.`
+                : `Before I can check open slots, please tell me which service you would like to book.`;
+            } else {
+              bookingState.lastPromptKey = 'AVAIL_MISSING_SERVICE';
+              bookingState.clarificationCount = 1;
+              assistantText = savedDateLabel
+                ? `Which service would you like to book? I have noted ${savedDateLabel}, and I can check available times once I know the service.`
+                : `Which service would you like to book? I can check available times once I know the service.`;
+            }
           } else if (requestedDate.isMentioned && requestedDate.isAmbiguous) {
+            bookingState.pendingIntent = 'AVAILABILITY';
+            bookingState.missingField = 'DATE';
             bookingState.awaitingDateClarification = true;
+            bookingState.awaitingServiceSelection = false;
             bookingState.pendingDateClarificationTarget = requestedDate.targetDateStr;
             bookingState.pendingDateClarificationDisplay = requestedDate.displayDate;
             assistantText = requestedDate.clarificationQuestion!;
           } else if (!effectiveDateStr) {
+            bookingState.pendingIntent = 'AVAILABILITY';
+            bookingState.missingField = 'DATE';
             bookingState.awaitingDate = true;
-            assistantText = `Which date would you like me to check availability for?`;
+            bookingState.awaitingServiceSelection = false;
+            bookingState.bookingStatus = 'COLLECTING';
+
+            if (bookingState.lastPromptKey === 'AVAIL_MISSING_DATE' || bookingState.lastPromptKey === 'BOOK_MISSING_DATE') {
+              bookingState.clarificationCount = (bookingState.clarificationCount || 1) + 1;
+              assistantText = `For ${effectiveService}, please let me know the specific date (for example, tomorrow or a calendar date) so I can check live availability.`;
+            } else {
+              bookingState.lastPromptKey = 'AVAIL_MISSING_DATE';
+              bookingState.clarificationCount = 1;
+              assistantText = `Which date would you prefer?`;
+            }
           } else {
             bookingState.dateStr = effectiveDateStr;
             bookingState.displayDate = effectiveDisplayDate;
             bookingState.awaitingDate = false;
             bookingState.awaitingDateClarification = false;
+            bookingState.awaitingServiceSelection = false;
+            bookingState.missingField = null;
+            bookingState.pendingIntent = null;
+            bookingState.lastPromptKey = undefined;
+            bookingState.clarificationCount = 0;
             bookingState.bookingStatus = 'CHECKING_AVAILABILITY';
 
-            const availService = matchedTurnService || bookingState.serviceName;
+            const availService = availServiceValidation.serviceName;
+            const availServiceId = availServiceValidation.serviceId;
             const availDuration = availService
               ? serviceDurationByName.get(availService.toLowerCase()) ?? bookingState.durationMinutes
               : bookingState.durationMinutes;
@@ -1366,6 +1730,7 @@ export class ModularVoiceService {
               callId,
               organizationId,
               dateStr: effectiveDateStr,
+              serviceId: availServiceId,
               serviceName: availService,
               durationMinutes: availDuration,
             });
@@ -1424,26 +1789,24 @@ export class ModularVoiceService {
             bookingState = {};
           } else {
             // Capture service, verified price, staff, time, name, contact, and date supplied in this turn
+            let bookingProgressMade = false;
             if (matchedTurnService) {
               const prevService = bookingState.serviceName;
               bookingState.serviceName = matchedTurnService;
+              bookingState.serviceId = serviceIdByName.get(matchedTurnService.toLowerCase());
               bookingState.durationMinutes = serviceDurationByName.get(matchedTurnService.toLowerCase()) ?? 30;
               const cfgPrice = servicePriceByName.get(matchedTurnService.toLowerCase());
               if (cfgPrice !== undefined) {
                 bookingState.servicePrice = cfgPrice;
               }
               bookingState.awaitingServiceSelection = false;
-              if (prevService !== matchedTurnService && bookingState.dateStr) {
-                // Force live availability re-fetch for this service's actual duration
-                bookingState.availableSlots = undefined;
-                bookingState.startTimeIso = undefined;
-              }
-            } else if (!bookingState.serviceName && availableServiceNames.length === 1) {
-              bookingState.serviceName = availableServiceNames[0];
-              bookingState.durationMinutes = serviceDurationByName.get(availableServiceNames[0].toLowerCase()) ?? 30;
-              const cfgPrice = servicePriceByName.get(availableServiceNames[0].toLowerCase());
-              if (cfgPrice !== undefined) {
-                bookingState.servicePrice = cfgPrice;
+              if (prevService !== matchedTurnService) {
+                bookingProgressMade = true;
+                if (bookingState.dateStr) {
+                  // Force live availability re-fetch for this service's actual duration
+                  bookingState.availableSlots = undefined;
+                  bookingState.startTimeIso = undefined;
+                }
               }
             }
 
@@ -1537,16 +1900,19 @@ export class ModularVoiceService {
             if (extractedName) {
               bookingState.customerName = extractedName;
               bookingState.awaitingCustomerName = false;
+              bookingProgressMade = true;
             }
 
             const extractedContact = this.extractCustomerContact(cleanTranscript);
             if (extractedContact.phone) {
               bookingState.customerPhone = extractedContact.phone;
               bookingState.awaitingCustomerContact = false;
+              bookingProgressMade = true;
             }
             if (extractedContact.email) {
               bookingState.customerEmail = extractedContact.email;
               bookingState.awaitingCustomerContact = false;
+              bookingProgressMade = true;
             }
 
             // Date resolution & clarification handling (strict calendar + timezone validation)
@@ -1564,6 +1930,7 @@ export class ModularVoiceService {
                 bookingState.pendingDateClarificationDisplay = undefined;
                 bookingState.availableSlots = undefined;
                 bookingState.startTimeIso = undefined;
+                bookingProgressMade = true;
               } else {
                 const newDate = this.resolveRequestedDate(cleanTranscript, orgTimezone);
                 if (newDate.isMentioned && newDate.isInvalid) {
@@ -1578,10 +1945,15 @@ export class ModularVoiceService {
                   bookingState.awaitingDateClarification = false;
                   bookingState.availableSlots = undefined;
                   bookingState.startTimeIso = undefined;
+                  bookingProgressMade = true;
                 } else if (newDate.isMentioned && newDate.isAmbiguous) {
                   bookingState.pendingDateClarificationTarget = newDate.targetDateStr;
                   bookingState.pendingDateClarificationDisplay = newDate.displayDate;
-                  assistantText = newDate.clarificationQuestion!;
+                  if (bookingState.serviceName) {
+                    assistantText = newDate.clarificationQuestion!;
+                  } else {
+                    bookingState.awaitingDateClarification = false;
+                  }
                 } else {
                   bookingState.awaitingDateClarification = false;
                   bookingState.awaitingDate = true;
@@ -1598,39 +1970,85 @@ export class ModularVoiceService {
                   bookingState.awaitingDate = true;
                   assistantText = explicitDate.errorMessage!;
                 } else if (explicitDate.isAmbiguous) {
-                  bookingState.awaitingDateClarification = true;
+                  // Preserve ambiguous date while strictly establishing the service before clarifying it
                   bookingState.pendingDateClarificationTarget = explicitDate.targetDateStr;
                   bookingState.pendingDateClarificationDisplay = explicitDate.displayDate;
-                  assistantText = explicitDate.clarificationQuestion!;
+                  if (bookingState.serviceName) {
+                    bookingState.awaitingDateClarification = true;
+                    assistantText = explicitDate.clarificationQuestion!;
+                  } else {
+                    bookingState.awaitingDateClarification = false;
+                    bookingState.awaitingServiceSelection = true;
+                  }
                 } else {
                   if (bookingState.dateStr !== explicitDate.targetDateStr) {
                     bookingState.dateStr = explicitDate.targetDateStr;
                     bookingState.displayDate = explicitDate.displayDate;
                     bookingState.availableSlots = undefined;
                     bookingState.startTimeIso = undefined;
+                    bookingProgressMade = true;
                   }
+                  bookingState.pendingDateClarificationTarget = undefined;
+                  bookingState.pendingDateClarificationDisplay = undefined;
                   bookingState.awaitingDate = false;
                 }
               }
             }
 
-            if (!assistantText && timeClarificationPrompt) {
+            if (bookingProgressMade) {
+              bookingState.lastPromptKey = undefined;
+              bookingState.clarificationCount = 0;
+            }
+
+            // Strictly validate selected service ID against active catalog for this organization
+            const bookingServiceValidation =
+              bookingState.serviceName || bookingState.serviceId
+                ? this.validateSelectedServiceInCatalog({
+                    serviceName: bookingState.serviceName,
+                    serviceId: bookingState.serviceId,
+                    serviceIdByName,
+                    activeServiceById,
+                    ambiguousServiceNames,
+                  })
+                : null;
+            if (catalogMalformed) {
+              assistantText = `I'm sorry, our service catalog configuration cannot be verified right now, so I cannot check availability or confirm an appointment. Please contact ${businessName} directly for assistance.`;
+              bookingState = {};
+            } else if (ambiguousTurnServiceSelection) {
+              assistantText = `It sounds like you mentioned more than one service (${independentTurnServiceMatches.slice(0, 3).join(', ')}). Which specific service would you like to book?`;
+            }
+
+            if (!assistantText && bookingServiceValidation && !bookingServiceValidation.valid) {
+              const serviceLabel = bookingState.serviceName || 'That service';
+              assistantText =
+                bookingServiceValidation.reason === 'AMBIGUOUS_SERVICE_MATCH'
+                  ? `I'm sorry, there are multiple active catalog entries matching ${serviceLabel} in our booking system, so I cannot determine which one to schedule. Please contact ${businessName} directly for assistance.`
+                  : `I'm sorry, ${serviceLabel} is missing a valid service configuration in our booking system right now, so I cannot check availability or confirm an appointment. Please contact ${businessName} directly for assistance.`;
+              bookingState = {};
+            }
+
+            if (!assistantText && bookingState.serviceName && timeClarificationPrompt) {
               assistantText = timeClarificationPrompt;
             }
 
-            // Verify real calendar availability whenever we have a confirmed date and haven't fetched slots for it yet
-            if (!assistantText && bookingState.dateStr && !bookingState.availableSlots) {
+            // Verify real calendar availability ONLY when both a verified service AND a confirmed date exist
+            if (
+              !assistantText &&
+              bookingServiceValidation &&
+              bookingServiceValidation.valid &&
+              bookingState.dateStr &&
+              !bookingState.availableSlots
+            ) {
               const targetDuration =
                 bookingState.durationMinutes ??
-                (bookingState.serviceName
-                  ? serviceDurationByName.get(bookingState.serviceName.toLowerCase())
-                  : undefined);
+                serviceDurationByName.get(bookingServiceValidation.serviceName.toLowerCase());
               toolExecuted = 'check_calendar_availability';
               const avail = await this.fetchVerifiedAvailability({
                 callId,
                 organizationId,
                 dateStr: bookingState.dateStr,
-                serviceName: bookingState.serviceName,
+                serviceId: bookingServiceValidation.serviceId,
+                serviceName: bookingServiceValidation.serviceName,
                 durationMinutes: targetDuration,
               });
               toolResult = avail.raw || { error: avail.error };
@@ -1698,33 +2116,83 @@ export class ModularVoiceService {
             } else if (slotRejectedMessage) {
               assistantText = slotRejectedMessage;
             } else if (!assistantText) {
-              // Check next missing required field before booking (never fabricate any value)
-              if (!bookingState.dateStr) {
-                bookingState.awaitingDate = true;
-                bookingState.bookingStatus = 'COLLECTING';
-                assistantText = `I would be happy to help you book an appointment. What date would you prefer?`;
-              } else if (!bookingState.startTimeIso && bookingState.availableSlots) {
-                bookingState.awaitingSlotSelection = true;
-                bookingState.bookingStatus = 'AWAITING_SLOT';
-                const displayTimes = bookingState.availableSlots.slice(0, 3).map((s) => s.displayTime).join(', ');
-                assistantText = `We have openings on ${bookingState.displayDate || bookingState.dateStr} at ${displayTimes}. Which time works best for you?`;
-              } else if (!bookingState.serviceName) {
+              // Strictly establish service BEFORE clarifying dates, checking availability, or offering time slots
+              if (!bookingState.serviceName || !bookingState.serviceId) {
                 if (availableServiceNames.length > 0) {
                   bookingState.awaitingServiceSelection = true;
+                  bookingState.awaitingDate = false;
+                  bookingState.awaitingDateClarification = false;
+                  bookingState.pendingIntent = bookingState.pendingIntent || 'BOOKING';
+                  bookingState.missingField = 'SERVICE';
                   bookingState.bookingStatus = 'COLLECTING';
-                  assistantText = `Which service would you like to book for ${bookingState.displayDate || bookingState.dateStr} at ${bookingState.timeStr}? We offer ${availableServiceNames.join(', ')}.`;
+                  const retainedDateLabel = bookingState.displayDate || bookingState.pendingDateClarificationDisplay;
+                  if (bookingState.lastPromptKey === 'BOOK_MISSING_SERVICE') {
+                    bookingState.clarificationCount = (bookingState.clarificationCount || 1) + 1;
+                    assistantText = `Sorry, I didn't catch a specific service yet${retainedDateLabel ? ` for ${retainedDateLabel}` : ''} — which of our services would you like to book? We offer ${availableServiceNames.slice(0, 4).join(', ')}.`;
+                  } else {
+                    bookingState.lastPromptKey = 'BOOK_MISSING_SERVICE';
+                    bookingState.clarificationCount = 1;
+                    assistantText = retainedDateLabel
+                      ? `Which service would you like to book for ${retainedDateLabel}? We offer ${availableServiceNames.slice(0, 4).join(', ')}.`
+                      : `Of course! Which service would you like?`;
+                  }
                 } else {
                   assistantText = `I cannot complete the booking because ${businessName} has not configured its bookable services yet.`;
                   bookingState = {};
                 }
+              } else if (!bookingState.dateStr) {
+                if (bookingState.pendingDateClarificationTarget && bookingState.pendingDateClarificationDisplay) {
+                  bookingState.awaitingDateClarification = true;
+                  bookingState.awaitingServiceSelection = false;
+                  bookingState.missingField = 'DATE';
+                  bookingState.bookingStatus = 'COLLECTING';
+                  assistantText = `Would that be ${bookingState.pendingDateClarificationDisplay} for ${bookingState.serviceName}?`;
+                } else {
+                  bookingState.awaitingDate = true;
+                  bookingState.awaitingServiceSelection = false;
+                  bookingState.pendingIntent = bookingState.pendingIntent || 'BOOKING';
+                  bookingState.missingField = 'DATE';
+                  bookingState.bookingStatus = 'COLLECTING';
+                  if (bookingState.lastPromptKey === 'BOOK_MISSING_DATE' || bookingState.lastPromptKey === 'AVAIL_MISSING_DATE') {
+                    bookingState.clarificationCount = (bookingState.clarificationCount || 1) + 1;
+                    assistantText = `For ${bookingState.serviceName}, please share the calendar date or day you have in mind so I can check our live schedule.`;
+                  } else {
+                    bookingState.lastPromptKey = 'BOOK_MISSING_DATE';
+                    bookingState.clarificationCount = 1;
+                    assistantText = `Which date would you prefer?`;
+                  }
+                }
+              } else if (!bookingState.startTimeIso && bookingState.availableSlots) {
+                bookingState.awaitingSlotSelection = true;
+                bookingState.missingField = 'TIME';
+                bookingState.bookingStatus = 'AWAITING_SLOT';
+                bookingState.pendingIntent = 'BOOKING';
+                const displayTimes = bookingState.availableSlots.slice(0, 3).map((s) => s.displayTime).join(', ');
+                assistantText = `We have openings for ${bookingState.serviceName} on ${bookingState.displayDate || bookingState.dateStr} at ${displayTimes}. Which time works best for you?`;
               } else if (!bookingState.customerName) {
                 bookingState.awaitingCustomerName = true;
+                bookingState.missingField = 'CUSTOMER_NAME';
                 bookingState.bookingStatus = 'AWAITING_DETAILS';
-                assistantText = `Great, I have ${bookingState.serviceName} on ${bookingState.displayDate || bookingState.dateStr} at ${bookingState.timeStr}. May I have your full name for the appointment, please?`;
+                if (bookingState.lastPromptKey === 'BOOK_MISSING_NAME') {
+                  bookingState.clarificationCount = (bookingState.clarificationCount || 1) + 1;
+                  assistantText = `Sorry, I didn't catch your name — could you please spell or state your full name for ${bookingState.serviceName}?`;
+                } else {
+                  bookingState.lastPromptKey = 'BOOK_MISSING_NAME';
+                  bookingState.clarificationCount = 1;
+                  assistantText = `Great, I have ${bookingState.serviceName} on ${bookingState.displayDate || bookingState.dateStr} at ${bookingState.timeStr}. May I have your full name for the appointment, please?`;
+                }
               } else if (!bookingState.customerPhone && !bookingState.customerEmail) {
                 bookingState.awaitingCustomerContact = true;
+                bookingState.missingField = 'CUSTOMER_CONTACT';
                 bookingState.bookingStatus = 'AWAITING_DETAILS';
-                assistantText = `Thank you, ${bookingState.customerName}. What is the best phone number or email address to reach you at?`;
+                if (bookingState.lastPromptKey === 'BOOK_MISSING_CONTACT') {
+                  bookingState.clarificationCount = (bookingState.clarificationCount || 1) + 1;
+                  assistantText = `Sorry, I still need a phone number or email address for ${bookingState.customerName} to send your confirmation.`;
+                } else {
+                  bookingState.lastPromptKey = 'BOOK_MISSING_CONTACT';
+                  bookingState.clarificationCount = 1;
+                  assistantText = `Thank you, ${bookingState.customerName}. What is the best phone number or email address to reach you at?`;
+                }
               } else {
                 // All details present -> REVALIDATE live availability & exact configured service duration right before insert
                 // whenever availability came from a prior turn.
@@ -1751,6 +2219,7 @@ export class ModularVoiceService {
                     callId,
                     organizationId,
                     dateStr: bookingState.dateStr,
+                    serviceId: bookingState.serviceId,
                     serviceName: bookingState.serviceName,
                     durationMinutes: resolvedDurationMinutes,
                   });
@@ -1783,39 +2252,56 @@ export class ModularVoiceService {
                     assistantText = `I'm sorry, that time is no longer available for ${bookingState.serviceName}. Available times on ${bookingState.displayDate || bookingState.dateStr} now include ${offered}. Which of those times would you prefer?`;
                   }
                 } else {
-                  toolExecuted = 'book_appointment';
-                  try {
-                    const bookingRes = await VoiceService.executeVoiceTool({
-                      callId,
-                      toolName: 'book_appointment',
-                      args: {
-                        serviceName: bookingState.serviceName,
-                        durationMinutes: resolvedDurationMinutes,
-                        customerName: bookingState.customerName,
-                        customerPhone: bookingState.customerPhone,
-                        customerEmail: bookingState.customerEmail,
-                        startTime: bookingState.startTimeIso,
-                        date: bookingState.dateStr,
-                        time: bookingState.timeStr,
-                        staffId: bookingState.staffId,
-                      },
-                      organizationId,
-                    });
-                    toolResult = bookingRes;
+                  const finalServiceValidation = this.validateSelectedServiceInCatalog({
+                    serviceName: bookingState.serviceName,
+                    serviceId: bookingState.serviceId,
+                    serviceIdByName,
+                    activeServiceById,
+                    ambiguousServiceNames,
+                  });
+                  if (!finalServiceValidation.valid) {
+                    const serviceLabel = bookingState.serviceName || 'The selected service';
+                    assistantText =
+                      finalServiceValidation.reason === 'AMBIGUOUS_SERVICE_MATCH'
+                        ? `I'm sorry, there are multiple active catalog entries matching ${serviceLabel} in our booking system, so your appointment has NOT been booked. Please contact ${businessName} directly.`
+                        : `I'm sorry, ${serviceLabel} is missing a valid service configuration in our booking system right now, so your appointment has NOT been booked. Please contact ${businessName} directly.`;
+                    bookingState = {};
+                  } else {
+                    toolExecuted = 'book_appointment';
+                    try {
+                      const bookingRes = await VoiceService.executeVoiceTool({
+                        callId,
+                        toolName: 'book_appointment',
+                        args: {
+                          serviceId: finalServiceValidation.serviceId,
+                          serviceName: finalServiceValidation.serviceName,
+                          durationMinutes: resolvedDurationMinutes,
+                          customerName: bookingState.customerName,
+                          customerPhone: bookingState.customerPhone,
+                          customerEmail: bookingState.customerEmail,
+                          startTime: bookingState.startTimeIso,
+                          date: bookingState.dateStr,
+                          time: bookingState.timeStr,
+                          staffId: bookingState.staffId,
+                        },
+                        organizationId,
+                      });
+                      toolResult = bookingRes;
 
-                    const apptId = bookingRes?.appointmentId || bookingRes?.id;
-                    if (bookingRes && bookingRes.success && apptId) {
-                      bookingState.bookingStatus = 'CONFIRMED';
-                      bookingState.bookingConfirmed = true;
-                      bookingState.appointmentId = apptId;
-                      assistantText = `You are all set, ${bookingState.customerName}! Your appointment for ${bookingState.serviceName} is confirmed for ${bookingState.displayDate || bookingState.dateStr} at ${bookingState.timeStr}. Your confirmation number is ${apptId}.`;
-                    } else {
-                      assistantText = `I'm sorry, your appointment could NOT be booked: ${bookingRes?.error || 'The slot is unavailable'}. Your appointment has NOT been booked.`;
+                      const apptId = bookingRes?.appointmentId || bookingRes?.id;
+                      if (bookingRes && bookingRes.success && apptId) {
+                        bookingState.bookingStatus = 'CONFIRMED';
+                        bookingState.bookingConfirmed = true;
+                        bookingState.appointmentId = apptId;
+                        assistantText = `You are all set, ${bookingState.customerName}! Your appointment for ${finalServiceValidation.serviceName} is confirmed for ${bookingState.displayDate || bookingState.dateStr} at ${bookingState.timeStr}. Your confirmation number is ${apptId}.`;
+                      } else {
+                        assistantText = `I'm sorry, your appointment could NOT be booked: ${bookingRes?.error || 'The slot is unavailable'}. Your appointment has NOT been booked.`;
+                      }
+                    } catch {
+                      assistantText = `I'm sorry, an error occurred while scheduling. Your appointment has NOT been booked. Please contact ${businessName} directly.`;
                     }
-                  } catch {
-                    assistantText = `I'm sorry, an error occurred while scheduling. Your appointment has NOT been booked. Please contact ${businessName} directly.`;
+                    bookingState = {};
                   }
-                  bookingState = {};
                 }
               }
             }
@@ -1916,10 +2402,23 @@ export class ModularVoiceService {
               if (/\b(thanks|thank you|appreciate it)\b/i.test(lower)) {
                 return `You're very welcome! Is there anything else I can help you with?`;
               }
-              if (knowledgeChunks.length > 0) {
-                return knowledgeChunks[0].chunkContent;
+              const kbStopWords = new Set(['what', 'when', 'where', 'which', 'would', 'could', 'should', 'there', 'their', 'about', 'have', 'does', 'your', 'with', 'that', 'this', 'from', 'they', 'here', 'tell', 'know', 'just', 'like', 'please']);
+              const kbQueryWords = lower.split(/\W+/).filter((w) => w.length >= 3 && !kbStopWords.has(w));
+              if (kbQueryWords.length > 0) {
+                const matchingChunk = knowledgeChunks.find((c) =>
+                  kbQueryWords.some((qw) => c.chunkContent.toLowerCase().includes(qw))
+                );
+                if (matchingChunk) {
+                  return matchingChunk.chunkContent;
+                }
               }
-              return `That information has not been provided by ${businessName} yet. How else may I help you?`;
+              const looksLikeGenuineQuestion =
+                cleanTranscript.includes('?') ||
+                /^(what|when|where|who|why|how|do|does|did|can|could|would|will|are|is|tell|explain|show)\b/i.test(lower);
+              if (looksLikeGenuineQuestion) {
+                return `That information has not been provided by ${businessName} yet. How else may I help you?`;
+              }
+              return `Sorry, I didn't quite catch that. Could you please repeat?`;
             };
 
             const promptMessages: ChatMessageParam[] = [
@@ -1954,7 +2453,7 @@ CRITICAL RESPONSE RULES:
 3. STRICT TENANT GROUNDING: Answer ONLY from ${businessName}'s profile, configured services, hours, policies, and verified knowledge above. NEVER invent hours, addresses, prices, services, or policies.
 4. MISSING INFORMATION: If requested information (hours, address, pricing, policies, or specific service details) is marked NOT PROVIDED or absent from verified knowledge, explicitly say that ${businessName} has not provided those details yet.
 5. UNKNOWN SERVICES: If a customer asks about an unoffered service, politely state that ${businessName} does not offer that service.
-6. CONCISE SCOPE: Answer the caller's question directly without repeating unsolicited booking offers when they only asked a general question.
+6. CONCISE SCOPE: Answer the caller's question directly and stop. NEVER repeat previous booking questions or append unsolicited booking invitations ("Would you like to book?", "What date would you prefer?") when the caller asked an informational or service-catalog question.
 7. MEDICAL & PRIVACY SAFETY (CLINICS / MED SPAS): NEVER diagnose medical conditions, recommend treatment dosages, determine clinical candidacy/eligibility, or guarantee clinical outcomes. NEVER request sensitive personal health information (PHI), medical history, SSNs, or insurance numbers. Direct clinical questions or adverse-reaction concerns to qualified clinical staff.`,
               },
               ...history.slice(-8),
@@ -1974,7 +2473,17 @@ CRITICAL RESPONSE RULES:
                   temperature: 0.2,
                   maxTokens: 150,
                 });
-                const aiText = aiRes?.content?.trim();
+                let aiText = aiRes?.content?.trim() || '';
+                if (aiText && !hasExplicitBookingVerb) {
+                  // Never allow an LLM informational response to tack on an unsolicited booking/date prompt
+                  const stripped = aiText
+                    .replace(
+                      /(?:^|\s)[^.?!]*(?:what date would you prefer|which date would you prefer|would you like (?:me )?to book|would you like to schedule|want to book an appointment|shall i schedule)[^.?!]*[.?!]?\s*$/i,
+                      ''
+                    )
+                    .trim();
+                  aiText = stripped;
+                }
                 assistantText = aiText || buildGroundedFallback();
               } catch {
                 assistantText = buildGroundedFallback();

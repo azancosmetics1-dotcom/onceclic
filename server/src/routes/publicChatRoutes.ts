@@ -476,16 +476,26 @@ router.get('/slots', async (req: Request, res: Response, next) => {
     }
 
     let resolvedDuration = 30;
-    const serviceMeta = await AppointmentService.resolveServiceMetadata(org.id, serviceName, serviceId);
     if (serviceId || serviceName) {
-      if (!serviceMeta.matchedConfigured) {
+      try {
+        const serviceMeta = await AppointmentService.validateServiceForBookingOrAvailability({
+          organizationId: org.id,
+          serviceName,
+          serviceId,
+        });
+        resolvedDuration = serviceMeta.durationMinutes;
+      } catch (svcErr: any) {
         return res.status(400).json({
           success: false,
-          error: 'Requested service was not found for this organization.',
+          error: svcErr?.message || 'Requested service was not found for this organization.',
         });
       }
-      resolvedDuration = serviceMeta.durationMinutes;
-    } else if (serviceMeta.hasConfiguredServices) {
+    } else {
+      const serviceMeta = await AppointmentService.resolveServiceMetadata(org.id, undefined, undefined);
+      if (serviceMeta.catalogError) {
+        return res.status(400).json({ success: false, error: serviceMeta.catalogError });
+      }
+      if (serviceMeta.hasConfiguredServices) {
       // Do not allow client-supplied ?duration to override organization's configured services
       const settingsRow = await db.getOne<{ services: any }>(
         'SELECT services FROM business_settings WHERE organization_id = $1',
@@ -513,6 +523,7 @@ router.get('/slots', async (req: Request, res: Response, next) => {
         } catch {}
       }
       resolvedDuration = firstConfiguredDuration ?? 30;
+      }
     }
 
     const slots = await AppointmentService.getAvailableSlots(org.id, date, resolvedDuration, parsedPartySize);

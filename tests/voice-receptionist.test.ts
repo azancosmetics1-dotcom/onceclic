@@ -389,7 +389,8 @@ export async function runVoiceReceptionistTests() {
   // Book an appointment under Org B
   const apptOrgB = await AppointmentService.bookAppointment({
     organizationId: orgBId,
-    serviceName: 'Legal Consultation',
+    serviceId: 'srv_b1',
+    serviceName: 'Litigation Retainer Consultation',
     customerName: 'Secret Client',
     customerEmail: 'client@example.com',
     startTime: `${targetDateStr}T14:00:00.000Z`,

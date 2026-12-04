@@ -54,14 +54,19 @@ router.get('/slots', requirePermission('appointments:read'), async (req: Request
     }
 
     if (serviceId || serviceName) {
-      const meta = await AppointmentService.resolveServiceMetadata(req.organizationId!, serviceName, serviceId);
-      if (meta.hasConfiguredServices && !meta.matchedConfigured) {
+      try {
+        const meta = await AppointmentService.validateServiceForBookingOrAvailability({
+          organizationId: req.organizationId!,
+          serviceName,
+          serviceId,
+        });
+        duration = meta.durationMinutes;
+      } catch (svcErr: any) {
         return res.status(400).json({
           success: false,
-          error: 'Requested service is not configured for this organization.',
+          error: svcErr?.message || 'Requested service is not configured for this organization.',
         });
       }
-      duration = meta.durationMinutes;
     }
 
     const slots = await AppointmentService.getAvailableSlots(req.organizationId!, date, duration, parsedPartySize);

@@ -37,7 +37,7 @@ import { VoicePromptBuilder } from './VoicePromptBuilder';
 import { VoiceAssistantProvisioningService } from './VoiceAssistantProvisioningService';
 import { DeepgramVoiceAgentService } from './DeepgramVoiceAgentService';
 import { GeminiLiveBridgeService } from './GeminiLiveBridgeService';
-import { AppointmentService } from '../AppointmentService';
+import { AppointmentService, isGenuineServiceId } from '../AppointmentService';
 import { SalonService } from '../SalonService';
 import { AuditService } from '../AuditService';
 import { PhoneNumberPricingService } from './PhoneNumberPricingService';
@@ -3012,12 +3012,35 @@ export class VoiceService {
           };
         }
 
-        const serviceMeta = await AppointmentService.resolveServiceMetadata(
-          orgId,
-          args.serviceName,
-          args.serviceId,
-          args.durationMinutes || args.duration
-        );
+        const cleanServiceId = typeof args.serviceId === 'string' ? args.serviceId.trim() : '';
+        const hasProvidedServiceId = cleanServiceId.length > 0;
+        const cleanServiceName = typeof args.serviceName === 'string' ? args.serviceName.trim() : '';
+        let serviceMeta;
+        if (hasProvidedServiceId || cleanServiceName) {
+          try {
+            serviceMeta = await AppointmentService.validateServiceForBookingOrAvailability({
+              organizationId: orgId,
+              serviceName: cleanServiceName || undefined,
+              serviceId: hasProvidedServiceId ? cleanServiceId : undefined,
+              explicitDurationMinutes: args.durationMinutes || args.duration,
+            });
+          } catch (svcErr: any) {
+            return {
+              success: false,
+              error: svcErr?.message || 'The selected service is invalid or not configured for this organization.',
+            };
+          }
+        } else {
+          serviceMeta = await AppointmentService.resolveServiceMetadata(
+            orgId,
+            undefined,
+            undefined,
+            args.durationMinutes || args.duration
+          );
+          if (serviceMeta.catalogError) {
+            return { success: false, error: serviceMeta.catalogError };
+          }
+        }
         const duration = serviceMeta.durationMinutes;
 
         let slots;
@@ -3042,6 +3065,7 @@ export class VoiceService {
           return {
             date: dateStr,
             timezone: orgTimezone,
+            serviceId: serviceMeta.serviceId || undefined,
             serviceName: serviceMeta.serviceName || args.serviceName || undefined,
             durationMinutes: duration,
             hasAvailableSlots: false,
@@ -3052,6 +3076,7 @@ export class VoiceService {
         return {
           date: dateStr,
           timezone: orgTimezone,
+          serviceId: serviceMeta.serviceId || undefined,
           serviceName: serviceMeta.serviceName || args.serviceName || undefined,
           durationMinutes: duration,
           hasAvailableSlots: true,
@@ -3135,21 +3160,35 @@ export class VoiceService {
           };
         }
 
-        // Resolve configured service duration so overlap check & insertion use exact service duration
-        const serviceMeta = await AppointmentService.resolveServiceMetadata(
-          orgId,
-          serviceName,
-          serviceId,
-          durationMinutes
-        );
+        const cleanServiceId = typeof serviceId === 'string' ? serviceId.trim() : '';
+        const hasProvidedServiceId = cleanServiceId.length > 0;
+
+        // Resolve configured service duration & genuine persisted service ID before conflict check & insertion
+        let serviceMeta;
+        try {
+          serviceMeta = await AppointmentService.validateServiceForBookingOrAvailability({
+            organizationId: orgId,
+            serviceName,
+            serviceId: hasProvidedServiceId ? cleanServiceId : undefined,
+            explicitDurationMinutes: durationMinutes,
+          });
+        } catch (svcErr: any) {
+          return {
+            success: false,
+            error: svcErr?.message || 'The selected service is invalid or not configured for this organization.',
+          };
+        }
+        const resolvedPersistedServiceId = isGenuineServiceId(serviceMeta.serviceId)
+          ? serviceMeta.serviceId
+          : undefined;
 
         // Idempotent duplicate check: ONLY within the SAME organization + SAME conversationId
-        // AND matching intended booking details (customerName, serviceName, startTime).
+        // AND matching intended booking details (customerName, serviceId, serviceName, startTime).
         // Never match across callers by customer_name!
         const normalizedCallId = typeof params.callId === 'string' ? params.callId.trim() : '';
         if (normalizedCallId) {
           const existingSameConv = await db.getOne<any>(
-            `SELECT id, service_name as "serviceName", customer_name as "customerName",
+            `SELECT id, service_id as "serviceId", service_name as "serviceName", customer_name as "customerName",
                     customer_email as "customerEmail", customer_phone as "customerPhone",
                     start_time as "startTime", status
              FROM appointments
@@ -3168,8 +3207,11 @@ export class VoiceService {
             const sameService =
               String(existingSameConv.serviceName || '').trim().toLowerCase() ===
               String(serviceMeta.serviceName || serviceName).trim().toLowerCase();
+            const existingServiceId =
+              typeof existingSameConv.serviceId === 'string' ? existingSameConv.serviceId.trim() : '';
+            const sameServiceId = existingServiceId === (resolvedPersistedServiceId || '');
 
-            if (!sameCustomer || !sameService) {
+            if (!sameCustomer || !sameService || !sameServiceId) {
               return {
                 error: 'This appointment slot has already been booked. Please choose another time.',
               };
@@ -3184,6 +3226,7 @@ export class VoiceService {
               success: true,
               idempotent: true,
               appointmentId: existingSameConv.id,
+              serviceId: existingSameConv.serviceId || undefined,
               serviceName: existingSameConv.serviceName,
               customerName: existingSameConv.customerName,
               startTime: existingSameConv.startTime,
@@ -3204,6 +3247,7 @@ export class VoiceService {
           const appt = await SalonService.bookSalonAppointment({
             organizationId: orgId,
             staffId,
+            serviceId: resolvedPersistedServiceId,
             serviceName: serviceMeta.serviceName || serviceName,
             customerName,
             customerPhone: customerPhone || undefined,
@@ -3211,6 +3255,7 @@ export class VoiceService {
             startTime: normalizedEffectiveStartTime,
             durationMinutes: serviceMeta.durationMinutes,
             verifyAvailabilityBeforeInsert: true,
+            requireConfiguredService: true,
             source: 'AI',
             notes: notes ? `Voice Booking. Notes: ${notes}` : 'Booked via ONCEClic AI Voice Receptionist',
             conversationId: normalizedCallId || undefined,
@@ -3223,6 +3268,7 @@ export class VoiceService {
           return {
             success: true,
             appointmentId: appt.id,
+            serviceId: appt.service_id || resolvedPersistedServiceId,
             serviceName: serviceMeta.serviceName || serviceName,
             customerName,
             startTime: bookedStart,
@@ -3234,7 +3280,7 @@ export class VoiceService {
         // Standard clinic/default booking path with atomic PostgreSQL advisory lock + live availability recheck
         const appointment = await AppointmentService.bookAppointment({
           organizationId: orgId,
-          serviceId: serviceMeta.serviceId || serviceId,
+          serviceId: resolvedPersistedServiceId,
           serviceName: serviceMeta.serviceName || serviceName,
           customerName,
           customerPhone: customerPhone || undefined,
@@ -3242,6 +3288,7 @@ export class VoiceService {
           startTime: normalizedEffectiveStartTime,
           durationMinutes: serviceMeta.durationMinutes,
           verifyAvailabilityBeforeInsert: true,
+          requireConfiguredService: true,
           source: 'AI',
           notes: notes ? `Voice Booking. Notes: ${notes}` : 'Booked via ONCEClic AI Voice Receptionist',
           conversationId: normalizedCallId || undefined,
@@ -3253,6 +3300,7 @@ export class VoiceService {
         return {
           success: true,
           appointmentId: appointment.id,
+          serviceId: appointment.serviceId || resolvedPersistedServiceId,
           serviceName: appointment.serviceName,
           customerName: appointment.customerName,
           startTime: appointment.startTime,
@@ -3660,7 +3708,7 @@ export class VoiceService {
           };
         }
 
-        // Book via SalonService.bookSalonAppointment which enforces atomic capacity under advisory lock
+        // Book via SalonService.bookSalonAppointment (explicit restaurant table-reservation flow)
         const appointment = await SalonService.bookSalonAppointment({
           organizationId: orgId,
           serviceName: `Reservation (Party of ${partySizeNum})`,
@@ -3672,6 +3720,7 @@ export class VoiceService {
           seatingPreference: seatingPreference || null,
           notes: notes ? `Voice Reservation. Notes: ${notes}` : 'Reserved via AI Phone Receptionist',
           durationMinutes: 90,
+          allowUnconfiguredTableReservation: true,
           conversationId: params.callId,
         });
 

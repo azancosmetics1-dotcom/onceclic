@@ -1387,6 +1387,7 @@ export class DeepgramVoiceClient {
       this.activeSources = [];
       for (const source of sourcesToStop) {
         try {
+          source.onended = null;
           source.stop();
           source.disconnect();
         } catch { }
@@ -1459,7 +1460,7 @@ export class DeepgramVoiceClient {
     const cleanTranscript = transcript.trim();
     if (
       !cleanTranscript ||
-      this.isSubmittingTurn ||
+      !/[a-z0-9]/i.test(cleanTranscript) ||
       this.isCallEnded ||
       this.pendingCallEnd ||
       (this.responseState as VoiceResponseState) === 'TERMINATED'
@@ -1495,6 +1496,12 @@ export class DeepgramVoiceClient {
       return null;
     }
 
+    // If a distinct newer finalized utterance arrives while the prior HTTP turn is still in-flight
+    // (e.g. customer spoke again before STT emitted StartOfTurn), supersede the obsolete request.
+    if (this.isSubmittingTurn) {
+      this.handleBargeIn('NEWER_FINAL_UTTERANCE');
+    }
+
     this.newSpeechDetected = false;
     this.lastSubmittedTranscript = cleanTranscript;
     this.lastSubmittedTime = now;
@@ -1511,7 +1518,13 @@ export class DeepgramVoiceClient {
    */
   public async submitFinalTranscript(transcript: string): Promise<any> {
     const cleanText = transcript.trim();
-    if (!cleanText || this.isCallEnded || this.pendingCallEnd || (this.responseState as VoiceResponseState) === 'TERMINATED') {
+    if (
+      !cleanText ||
+      !/[a-z0-9]/i.test(cleanText) ||
+      this.isCallEnded ||
+      this.pendingCallEnd ||
+      (this.responseState as VoiceResponseState) === 'TERMINATED'
+    ) {
       return null;
     }
     if (this.isSubmittingTurn) {
@@ -1649,7 +1662,11 @@ export class DeepgramVoiceClient {
         this.isInterrupted = false;
         this.suppressAudio = false;
         this.responseState = 'IDLE';
-        this.setStatus('listening');
+        const recoveryMsg =
+          err?.name !== 'AbortError'
+            ? 'Brief connection issue; ready to listen again.'
+            : undefined;
+        this.setStatus('listening', recoveryMsg);
       }
       return null;
     } finally {

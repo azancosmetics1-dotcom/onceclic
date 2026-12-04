@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { AppointmentService } from './AppointmentService';
+import { AppointmentService, isGenuineServiceId } from './AppointmentService';
 import { AuditService } from './AuditService';
 import { IntegrationService } from './IntegrationService';
 import { AuditAction } from '@onceclic/shared';
@@ -463,6 +463,7 @@ export class SalonService {
     durationMinutes?: number;
     verifyAvailabilityBeforeInsert?: boolean;
     requireConfiguredService?: boolean;
+    allowUnconfiguredTableReservation?: boolean;
     dispatchPostBookingSideEffects?: boolean;
     userId?: string;
     conversationId?: string;
@@ -496,23 +497,22 @@ export class SalonService {
     );
     const timezone = normalizeTimezone(org?.timezone);
 
-    const meta = await AppointmentService.resolveServiceMetadata(
+    const meta = await AppointmentService.validateServiceForBookingOrAvailability({
       organizationId,
       serviceName,
       serviceId,
-      params.requireConfiguredService ? undefined : params.durationMinutes
-    );
-    if (params.requireConfiguredService && meta.hasConfiguredServices && !meta.matchedConfigured) {
-      throw new Error(`Requested service "${serviceName}" is not configured for this organization.`);
-    }
+      explicitDurationMinutes: params.requireConfiguredService ? undefined : params.durationMinutes,
+      allowUnconfiguredTableReservation: params.allowUnconfiguredTableReservation,
+      partySize,
+    });
 
     const effectiveServiceName = meta.matchedConfigured && meta.serviceName ? meta.serviceName : serviceName;
     const resolvedDuration =
-      params.durationMinutes !== undefined && Number.isFinite(params.durationMinutes) && params.durationMinutes > 0 && !(params.requireConfiguredService && meta.matchedConfigured)
+      params.durationMinutes !== undefined && Number.isFinite(params.durationMinutes) && params.durationMinutes > 0 && !(meta.hasConfiguredServices && meta.matchedConfigured)
         ? params.durationMinutes
         : meta.durationMinutes;
     const endTime =
-      params.endTime && !(params.requireConfiguredService && meta.matchedConfigured)
+      params.endTime && !(meta.hasConfiguredServices && meta.matchedConfigured)
         ? new Date(params.endTime).toISOString()
         : new Date(startMs + Math.round(resolvedDuration) * 60000).toISOString();
 
@@ -621,6 +621,11 @@ export class SalonService {
 
         // Insert appointment
         const id = uuidv4();
+        const persistedServiceId = isGenuineServiceId(meta.serviceId)
+          ? meta.serviceId
+          : isGenuineServiceId(serviceId)
+            ? serviceId.trim()
+            : null;
         const row = await tx.getOne(
           `INSERT INTO appointments
              (id, organization_id, service_id, service_name, customer_name, customer_email, customer_phone,
@@ -632,7 +637,7 @@ export class SalonService {
           [
             id,
             organizationId,
-            meta.serviceId || serviceId || null,
+            persistedServiceId,
             effectiveServiceName,
             customerName,
             customerEmail,

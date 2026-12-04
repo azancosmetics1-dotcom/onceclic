@@ -1,3 +1,4 @@
+import { db } from '../server/src/db';
 import { AuthService } from '../server/src/services/AuthService';
 import { AppointmentService } from '../server/src/services/AppointmentService';
 
@@ -12,6 +13,18 @@ export async function runAppointmentTests() {
   });
 
   const orgId = auth.organization!.id;
+
+  await db.execute(
+    `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+    [
+      JSON.stringify([
+        { id: 'srv_appt_clean', name: 'Teeth Cleaning', durationMinutes: 30, price: 80 },
+        { id: 'srv_appt_check', name: 'Dental Checkup', durationMinutes: 30, price: 75 },
+        { id: 'srv_appt_cons', name: 'Consultation', durationMinutes: 30, price: 50 },
+      ]),
+      orgId,
+    ]
+  );
 
   // 1. Check slots for a future Tuesday (e.g. 2026-09-01)
   const dateStr = '2026-09-01'; // Tuesday
