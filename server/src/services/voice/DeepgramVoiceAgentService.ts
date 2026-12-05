@@ -101,6 +101,12 @@ export class DeepgramVoiceAgentService {
 
     // Check if real Deepgram credentials exist in environment
     if (!apiKey || apiKey.includes('placeholder')) {
+      if (config.nodeEnv === 'production') {
+        this.logDiagnostic('TOKEN_PRODUCTION_CREDENTIALS_MISSING', {
+          reason: 'DEEPGRAM_API_KEY is missing or invalid in production',
+        });
+        throw new Error('DEEPGRAM_API_KEY is not configured in production environment.');
+      }
       this.logDiagnostic('TOKEN_MOCK_FALLBACK', {
         reason: 'DEEPGRAM_API_KEY is not configured in local environment; generating test token',
       });

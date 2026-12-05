@@ -6798,7 +6798,7 @@ export async function runDeepgramVoiceAgentTests() {
     });
     assert.strictEqual(t1.success, true);
     assert.strictEqual(t1.toolExecuted, undefined, 'Must not call calendar tool before service/date exist');
-    assert.strictEqual(t1.assistantText, 'Of course! Which service would you like?');
+    assert.strictEqual(t1.assistantText, 'Which service would you like to book?');
     assert.strictEqual(t1.assistantText!.toLowerCase().includes('what date would you prefer'), false);
 
     // Duplicate delivery of the exact same utterance/clientTurnId produces only one response
@@ -6823,10 +6823,12 @@ export async function runDeepgramVoiceAgentTests() {
     });
     assert.strictEqual(t2.success, true);
     assert.strictEqual(t2.toolExecuted, undefined, 'Availability check without service/date must NOT call calendar tool');
-    assert.strictEqual(
-      t2.assistantText,
-      'Which service would you like to book? I can check available times once I know the service.'
+    assert.ok(
+      t2.assistantText!.includes('Modern Hairstyle') &&
+        t2.assistantText!.toLowerCase().includes('open appointment slots'),
+      `Follow-up availability check without service must guide caller with real options once without repeating t1, got: ${t2.assistantText}`
     );
+    assert.notStrictEqual(t2.assistantText, t1.assistantText);
     assert.notStrictEqual(t2.responseId, t1.responseId);
 
     // 3. Bare "Services." interruption routes to KB/catalog, preserves pending booking/availability state, no name mis-capture
@@ -6857,7 +6859,10 @@ export async function runDeepgramVoiceAgentTests() {
     assert.strictEqual(t4.toolExecuted, undefined);
     assert.notStrictEqual(t4.assistantText, t2.assistantText, 'Repeated availability question must not emit identical stale clarification');
     assert.strictEqual(t4.assistantText!.toLowerCase().includes('what date would you prefer'), false);
-    assert.ok(t4.assistantText!.includes('Modern Hairstyle'), 'Clarification must guide caller with real configured service options');
+    assert.ok(
+      t4.assistantText!.toLowerCase().includes('which service'),
+      `Subsequent clarification must remain concise without repeating full catalog list, got: ${t4.assistantText}`
+    );
 
     // 5. Caller supplies service -> preserves service metadata & asks for date (since service is now known)
     const t5 = await ModularVoiceService.handleVoiceTurn({
@@ -7050,7 +7055,7 @@ export async function runDeepgramVoiceAgentTests() {
       userTranscript: 'I want to book an appointment.',
       clientTurnId: 'nat_avail_1',
     });
-    assert.strictEqual(r1.assistantText, 'Of course! Which service would you like?');
+    assert.strictEqual(r1.assistantText, 'Which service would you like to book?');
 
     const r2 = await ModularVoiceService.handleVoiceTurn({
       sessionTicket: sess.sessionTicket!,
@@ -7059,10 +7064,12 @@ export async function runDeepgramVoiceAgentTests() {
     });
     assert.strictEqual(r2.success, true);
     assert.strictEqual(r2.toolExecuted, undefined, '"Which load is free?" without service must not call calendar');
-    assert.strictEqual(
-      r2.assistantText,
-      'Which service would you like to book? I can check available times once I know the service.'
+    assert.ok(
+      r2.assistantText!.includes('Modern Hairstyle') &&
+        r2.assistantText!.toLowerCase().includes('open appointment slots'),
+      `Second turn asking availability without service must progress without repeating r1, got: ${r2.assistantText}`
     );
+    assert.notStrictEqual(r2.assistantText, r1.assistantText);
     assert.strictEqual(
       ModularVoiceService.getCallBookingState(contOrgId, sess.callId!)?.customerName,
       undefined,
@@ -8787,6 +8794,809 @@ export async function runDeepgramVoiceAgentTests() {
     console.log('  -> PASS: ModularVoiceService rejects multi-service ambiguity & corrupt catalog JSON safely');
   }
 
+  // Test 178: Natural-language service recognition, catalog ordinal selection, non-repeating clarification,
+  // metadata-only haircut matching, ambiguous clarification, and state preservation across turns
+  console.log('Test 178 (Natural Voice Service Recognition & Clarification State): Resolves natural/ordinal variants & stops repeated filler/catalog loops');
+  {
+    const email178 = `hair_recog_${Date.now()}@test.com`;
+    const reg178 = await AuthService.register({
+      email: email178,
+      password: 'Password123!',
+      fullName: 'Hair Recognition Owner',
+      businessName: 'Studio Duo',
+    });
+    const org178Id = reg178.organization!.id;
+    await TrialService.redeemTrial({ userId: reg178.user.id, organizationId: org178Id, email: email178 });
+
+    const srvDentalId = uuidv4();
+    const srvHairId = uuidv4();
+    await db.execute(
+      `INSERT INTO salon_services (id, organization_id, name, description, price, duration_minutes, is_active, created_at)
+       VALUES
+         ($1, $2, 'Dental Cleaning & Consultation', 'Routine dental exam', 49, 45, TRUE, CURRENT_TIMESTAMP),
+         ($3, $2, 'Simple Hair Styles', 'Everyday hair styling', 49, 30, TRUE, CURRENT_TIMESTAMP + INTERVAL '1 second')`,
+      [srvDentalId, org178Id, srvHairId]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: srvDentalId, name: 'Dental Cleaning & Consultation', price: 49, durationMinutes: 45, isActive: true },
+          { id: srvHairId, name: 'Simple Hair Styles', price: 49, durationMinutes: 30, isActive: true },
+        ]),
+        org178Id,
+      ]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [org178Id]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), org178Id]
+    );
+
+    // 1. Repro production flow: "Tell me your services." -> "Book a slot for me. Simple haircut." -> "Simple hairstyles."
+    const s1 = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org178Id });
+    const tList = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s1.sessionTicket!,
+      userTranscript: 'Tell me your services.',
+      clientTurnId: 't178_1',
+    });
+    assert.ok(tList.assistantText!.includes('Dental Cleaning & Consultation'));
+    assert.ok(tList.assistantText!.includes('Simple Hair Styles'));
+    assert.strictEqual(tList.toolExecuted, undefined);
+
+    // "Simple haircut" must NOT match Simple Hair Styles when description/category does not support "haircut"
+    const tHaircut = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s1.sessionTicket!,
+      userTranscript: 'Book a slot for me. Simple haircut.',
+      clientTurnId: 't178_2',
+    });
+    assert.strictEqual(tHaircut.toolExecuted, undefined, 'Unsupported "Simple haircut" must NOT invoke availability');
+    assert.strictEqual(
+      ModularVoiceService.getCallBookingState(org178Id, s1.callId!)?.serviceId,
+      undefined,
+      'Unsupported "Simple haircut" must NOT resolve to Simple Hair Styles ID without metadata'
+    );
+    assert.ok(tHaircut.assistantText!.toLowerCase().includes('which service'));
+
+    // "Simple hairstyles." resolves immediately to persisted Simple Hair Styles ID (no "Of course!" filler!)
+    const tHairstyles = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s1.sessionTicket!,
+      userTranscript: 'Simple hairstyles.',
+      clientTurnId: 't178_3',
+    });
+    assert.strictEqual(tHairstyles.toolExecuted, undefined, 'Must not call availability before date is selected');
+    assert.strictEqual(
+      /of course!/i.test(tHairstyles.assistantText!),
+      false,
+      'Must NOT emit generic filler "Of course!"'
+    );
+    const st178 = ModularVoiceService.getCallBookingState(org178Id, s1.callId!);
+    assert.strictEqual(st178?.serviceName, 'Simple Hair Styles');
+    assert.strictEqual(st178?.serviceId, srvHairId, 'Must resolve exact persisted Simple Hair Styles ID');
+    assert.ok(tHairstyles.assistantText!.toLowerCase().includes('which date'));
+
+    // Selected service remains selected across KB interruption & date turns
+    const tKb = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s1.sessionTicket!,
+      userTranscript: 'What are your business hours?',
+      clientTurnId: 't178_kb',
+    });
+    assert.strictEqual(tKb.toolExecuted, undefined);
+    const stAfterKb = ModularVoiceService.getCallBookingState(org178Id, s1.callId!);
+    assert.strictEqual(stAfterKb?.serviceId, srvHairId, 'Selected service ID must persist across KB question');
+    assert.strictEqual(stAfterKb?.serviceName, 'Simple Hair Styles');
+
+    const tDate = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s1.sessionTicket!,
+      userTranscript: '2027-03-10',
+      clientTurnId: 't178_date',
+    });
+    assert.strictEqual(tDate.toolExecuted, 'check_calendar_availability', 'Availability executes once both persisted service and date exist');
+
+    // 2. Variant: "I like simple hairstyles"
+    const s2 = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org178Id });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s2.sessionTicket!,
+      userTranscript: 'I want to book an appointment.',
+      clientTurnId: 't178_v2_1',
+    });
+    const tLike = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s2.sessionTicket!,
+      userTranscript: 'I like simple hairstyles.',
+      clientTurnId: 't178_v2_2',
+    });
+    assert.strictEqual(tLike.toolExecuted, undefined);
+    assert.strictEqual(ModularVoiceService.getCallBookingState(org178Id, s2.callId!)?.serviceId, srvHairId);
+
+    // 3. Variant: "I want the simple hairstyle service"
+    const s3 = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org178Id });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s3.sessionTicket!,
+      userTranscript: 'I want to book an appointment.',
+      clientTurnId: 't178_v3_1',
+    });
+    const tWant = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s3.sessionTicket!,
+      userTranscript: 'I want the simple hairstyle service',
+      clientTurnId: 't178_v3_2',
+    });
+    assert.strictEqual(tWant.toolExecuted, undefined);
+    assert.strictEqual(ModularVoiceService.getCallBookingState(org178Id, s3.callId!)?.serviceId, srvHairId);
+
+    // 4. Variant: "The second service" (and combined "second service you are providing") uses displayed catalog order
+    const s4 = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org178Id });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s4.sessionTicket!,
+      userTranscript: 'Tell me your services.',
+      clientTurnId: 't178_v4_1',
+    });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s4.sessionTicket!,
+      userTranscript: 'Book a slot for me.',
+      clientTurnId: 't178_v4_2',
+    });
+    const tSecond = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: s4.sessionTicket!,
+      userTranscript: 'The second service',
+      clientTurnId: 't178_v4_3',
+    });
+    assert.strictEqual(tSecond.toolExecuted, undefined);
+    assert.strictEqual(ModularVoiceService.getCallBookingState(org178Id, s4.callId!)?.serviceId, srvHairId);
+    assert.strictEqual(ModularVoiceService.getCallBookingState(org178Id, s4.callId!)?.serviceName, 'Simple Hair Styles');
+
+    // 5. Supporting catalog metadata allows "Simple haircut" ONLY when description/category explicitly supports it
+    await db.execute(
+      `UPDATE salon_services SET description = 'Includes simple haircut and everyday trim' WHERE id = $1`,
+      [srvHairId]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: srvDentalId, name: 'Dental Cleaning & Consultation', price: 49, durationMinutes: 45, isActive: true },
+          { id: srvHairId, name: 'Simple Hair Styles', description: 'Includes simple haircut and everyday trim', price: 49, durationMinutes: 30, isActive: true },
+        ]),
+        org178Id,
+      ]
+    );
+    const sMeta = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org178Id });
+    const tMetaHaircut = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sMeta.sessionTicket!,
+      userTranscript: 'Book a slot for me. Simple haircut.',
+      clientTurnId: 't178_meta_1',
+    });
+    assert.strictEqual(tMetaHaircut.toolExecuted, undefined);
+    assert.strictEqual(ModularVoiceService.getCallBookingState(org178Id, sMeta.callId!)?.serviceId, srvHairId);
+
+    // 6. Repeated unrecognized responses do NOT emit "Of course!", do NOT repeat verbatim clarifications, and do NOT re-list catalog endlessly
+    const sNoRepeat = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org178Id });
+    const c1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sNoRepeat.sessionTicket!,
+      userTranscript: 'Book a slot for me.',
+      clientTurnId: 't178_nr_1',
+    });
+    const c2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sNoRepeat.sessionTicket!,
+      userTranscript: 'Something relaxing please.',
+      clientTurnId: 't178_nr_2',
+    });
+    const c3 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sNoRepeat.sessionTicket!,
+      userTranscript: 'Maybe a makeover.',
+      clientTurnId: 't178_nr_3',
+    });
+    const c4 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sNoRepeat.sessionTicket!,
+      userTranscript: 'Not sure yet.',
+      clientTurnId: 't178_nr_4',
+    });
+    for (const resp of [c1, c2, c3, c4]) {
+      assert.strictEqual(resp.toolExecuted, undefined);
+      assert.strictEqual(/of course!/i.test(resp.assistantText!), false, `Must not emit "Of course!" filler: ${resp.assistantText}`);
+    }
+    assert.notStrictEqual(c2.assistantText, c1.assistantText, 'Clarification 2 must differ from 1');
+    assert.notStrictEqual(c3.assistantText, c2.assistantText, 'Clarification 3 must differ from 2 and not repeat catalog verbatim');
+    assert.notStrictEqual(c4.assistantText, c3.assistantText, 'Clarification 4 must differ from 3');
+    assert.strictEqual(
+      c3.assistantText!.includes('Dental Cleaning & Consultation'),
+      false,
+      'Must NOT list the entire service catalog repeatedly on subsequent clarification turns'
+    );
+
+    // 7. Ambiguous partial reference when two active services share "Hair Styles" produces one concise clarification
+    const srvBridalId = uuidv4();
+    await db.execute(
+      `INSERT INTO salon_services (id, organization_id, name, description, price, duration_minutes, is_active, created_at)
+       VALUES ($1, $2, 'Bridal Hair Styles', 'Formal bridal styling', 120, 60, TRUE, CURRENT_TIMESTAMP + INTERVAL '2 seconds')`,
+      [srvBridalId, org178Id]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: srvDentalId, name: 'Dental Cleaning & Consultation', price: 49, durationMinutes: 45, isActive: true },
+          { id: srvHairId, name: 'Simple Hair Styles', price: 49, durationMinutes: 30, isActive: true },
+          { id: srvBridalId, name: 'Bridal Hair Styles', price: 120, durationMinutes: 60, isActive: true },
+        ]),
+        org178Id,
+      ]
+    );
+    const sAmb = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org178Id });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sAmb.sessionTicket!,
+      userTranscript: 'I want to book an appointment.',
+      clientTurnId: 't178_amb_1',
+    });
+    const ambReply = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sAmb.sessionTicket!,
+      userTranscript: 'hairstyles',
+      clientTurnId: 't178_amb_2',
+    });
+    assert.strictEqual(ambReply.toolExecuted, undefined);
+    assert.strictEqual(ModularVoiceService.getCallBookingState(org178Id, sAmb.callId!)?.serviceId, undefined);
+    assert.ok(
+      ambReply.assistantText!.includes('Simple Hair Styles') && ambReply.assistantText!.includes('Bridal Hair Styles'),
+      `Ambiguous reference must ask one concise clarification naming matching options, got: ${ambReply.assistantText}`
+    );
+
+    console.log('  -> PASS: Natural/ordinal service recognition, metadata guard, non-repeating clarification, and ambiguity checks passed');
+  }
+
+  // Test 179: Combined sentence + ordinal ("I like simple hairstyle service. Second service you are providing.")
+  // and strict displayed-order "last" ordinal on >4 service catalogs
+  console.log('Test 179 (Combined Ordinal & >4 Service Catalog "last" Bound): Resolves combined phrase and never guesses unshown #5 for "last"');
+  {
+    const email179 = `comb_ord_${Date.now()}@test.com`;
+    const reg179 = await AuthService.register({
+      email: email179,
+      password: 'Password123!',
+      fullName: 'Ordinal Owner',
+      businessName: 'Studio Five',
+    });
+    const org179Id = reg179.organization!.id;
+    await TrialService.redeemTrial({ userId: reg179.user.id, organizationId: org179Id, email: email179 });
+
+    const s1Id = uuidv4();
+    const s2Id = uuidv4();
+    const s3Id = uuidv4();
+    const s4Id = uuidv4();
+    const s5Id = uuidv4();
+    const servicesFive = [
+      { id: s1Id, name: 'Dental Cleaning & Consultation', price: 49, durationMinutes: 45, isActive: true },
+      { id: s2Id, name: 'Simple Hair Styles', price: 49, durationMinutes: 30, isActive: true },
+      { id: s3Id, name: 'Beard Trim', price: 30, durationMinutes: 20, isActive: true },
+      { id: s4Id, name: 'Scalp Spa', price: 75, durationMinutes: 40, isActive: true },
+      { id: s5Id, name: 'Keratin Polish', price: 150, durationMinutes: 60, isActive: true },
+    ];
+    for (let idx = 0; idx < servicesFive.length; idx++) {
+      const sv = servicesFive[idx];
+      await db.execute(
+        `INSERT INTO salon_services (id, organization_id, name, price, duration_minutes, is_active, created_at)
+         VALUES ($1, $2, $3, $4, $5, TRUE, CURRENT_TIMESTAMP + ($6 || ' seconds')::interval)`,
+        [sv.id, org179Id, sv.name, sv.price, sv.durationMinutes, String(idx)]
+      );
+    }
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [JSON.stringify(servicesFive), org179Id]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [org179Id]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), org179Id]
+    );
+
+    // A: Combined sentence after listing services
+    const sessA = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org179Id });
+    const listA = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessA.sessionTicket!,
+      userTranscript: 'Tell me your services.',
+      clientTurnId: 't179_a1',
+    });
+    assert.ok(listA.assistantText!.includes('Keratin Polish'), 'Full service query shows all 5 services');
+    const combRes = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessA.sessionTicket!,
+      userTranscript: 'I like simple hairstyle service. Second service you are providing.',
+      clientTurnId: 't179_a2',
+    });
+    assert.strictEqual(combRes.toolExecuted, undefined);
+    const stA = ModularVoiceService.getCallBookingState(org179Id, sessA.callId!);
+    assert.strictEqual(stA?.serviceName, 'Simple Hair Styles');
+    assert.strictEqual(stA?.serviceId, s2Id);
+
+    // After full list ("Tell me your services"), "last service" resolves #5 (Keratin Polish)
+    const sessLastFull = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org179Id });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessLastFull.sessionTicket!,
+      userTranscript: 'Tell me your services.',
+      clientTurnId: 't179_lf1',
+    });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessLastFull.sessionTicket!,
+      userTranscript: 'Book a slot for me.',
+      clientTurnId: 't179_lf2',
+    });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessLastFull.sessionTicket!,
+      userTranscript: 'The last service',
+      clientTurnId: 't179_lf3',
+    });
+    assert.strictEqual(
+      ModularVoiceService.getCallBookingState(org179Id, sessLastFull.callId!)?.serviceId,
+      s5Id,
+      '"last" must match #5 when all 5 were spoken'
+    );
+
+    // B: During clarification on >4 catalog (which speaks only first 4), "last" MUST resolve #4 (Scalp Spa), NOT unshown #5!
+    const sessClarLast = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org179Id });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessClarLast.sessionTicket!,
+      userTranscript: 'Book for 2027-03-10.',
+      clientTurnId: 't179_cl1',
+    });
+    const stBeforeLast = ModularVoiceService.getCallBookingState(org179Id, sessClarLast.callId!);
+    assert.strictEqual(stBeforeLast?.presentedServiceOrder?.length, 4, 'presentedServiceOrder must track only the 4 spoken services');
+    assert.strictEqual(stBeforeLast?.presentedServiceOrder?.[3], 'Scalp Spa');
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessClarLast.sessionTicket!,
+      userTranscript: 'The last service',
+      clientTurnId: 't179_cl2',
+    });
+    const stAfterClarLast = ModularVoiceService.getCallBookingState(org179Id, sessClarLast.callId!);
+    assert.strictEqual(
+      stAfterClarLast?.serviceId,
+      s4Id,
+      '"last" after 4-service clarification must select the 4th (last spoken) service, not unshown #5'
+    );
+    console.log('  -> PASS: Combined phrase and exact spoken-subset ordinal bounds verified');
+  }
+
+  // Test 180: Mid-conversation service deactivation preserves presented ordinal positions and clears stale selected service
+  console.log('Test 180 (Mid-Call Service Deactivation): Non-shifting ordinals and clear recovery when active service is deactivated');
+  {
+    const email180 = `deact_${Date.now()}@test.com`;
+    const reg180 = await AuthService.register({
+      email: email180,
+      password: 'Password123!',
+      fullName: 'Deact Owner',
+      businessName: 'Dynamic Catalog Studio',
+    });
+    const org180Id = reg180.organization!.id;
+    await TrialService.redeemTrial({ userId: reg180.user.id, organizationId: org180Id, email: email180 });
+
+    const d1Id = uuidv4();
+    const d2Id = uuidv4();
+    const d3Id = uuidv4();
+    const trio = [
+      { id: d1Id, name: 'Dental Cleaning', price: 80, durationMinutes: 30, isActive: true },
+      { id: d2Id, name: 'Facial Spa', price: 110, durationMinutes: 45, isActive: true },
+      { id: d3Id, name: 'Simple Hair Styles', price: 49, durationMinutes: 30, isActive: true },
+    ];
+    for (let idx = 0; idx < trio.length; idx++) {
+      await db.execute(
+        `INSERT INTO salon_services (id, organization_id, name, price, duration_minutes, is_active, created_at)
+         VALUES ($1, $2, $3, $4, $5, TRUE, CURRENT_TIMESTAMP + ($6 || ' seconds')::interval)`,
+        [trio[idx].id, org180Id, trio[idx].name, trio[idx].price, trio[idx].durationMinutes, String(idx)]
+      );
+    }
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [JSON.stringify(trio), org180Id]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [org180Id]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), org180Id]
+    );
+
+    // Case A: Presented [Dental Cleaning, Facial Spa, Simple Hair Styles]; deactivate #1 mid-call -> "second service" STILL picks Facial Spa (not #3!)
+    const sess180a = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org180Id });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess180a.sessionTicket!,
+      userTranscript: 'Tell me your services.',
+      clientTurnId: 't180_a1',
+    });
+    // Deactivate Dental Cleaning in DB mid-call
+    await db.execute(`UPDATE salon_services SET is_active = FALSE WHERE id = $1`, [d1Id]);
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: d1Id, name: 'Dental Cleaning', price: 80, durationMinutes: 30, isActive: false },
+          { id: d2Id, name: 'Facial Spa', price: 110, durationMinutes: 45, isActive: true },
+          { id: d3Id, name: 'Simple Hair Styles', price: 49, durationMinutes: 30, isActive: true },
+        ]),
+        org180Id,
+      ]
+    );
+
+    // Saying "The first service" must explain Dental Cleaning is no longer available and refresh presented order
+    const pickFirstDead = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess180a.sessionTicket!,
+      userTranscript: 'Book the first service.',
+      clientTurnId: 't180_a2',
+    });
+    assert.strictEqual(pickFirstDead.toolExecuted, undefined);
+    assert.ok(
+      pickFirstDead.assistantText!.toLowerCase().includes('no longer available') &&
+        pickFirstDead.assistantText!.includes('Dental Cleaning'),
+      `Must notify that Dental Cleaning is no longer available, got: ${pickFirstDead.assistantText}`
+    );
+
+    // Fresh session checking non-shifting ordinal ("second service" after #1 deactivated without intermediate refresh)
+    await db.execute(`UPDATE salon_services SET is_active = TRUE WHERE id = $1`, [d1Id]);
+    await db.execute(`UPDATE business_settings SET services = $1 WHERE organization_id = $2`, [JSON.stringify(trio), org180Id]);
+    const sess180b = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org180Id });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess180b.sessionTicket!,
+      userTranscript: 'Tell me your services.',
+      clientTurnId: 't180_b1',
+    });
+    await db.execute(`UPDATE salon_services SET is_active = FALSE WHERE id = $1`, [d1Id]);
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: d1Id, name: 'Dental Cleaning', price: 80, durationMinutes: 30, isActive: false },
+          { id: d2Id, name: 'Facial Spa', price: 110, durationMinutes: 45, isActive: true },
+          { id: d3Id, name: 'Simple Hair Styles', price: 49, durationMinutes: 30, isActive: true },
+        ]),
+        org180Id,
+      ]
+    );
+    const pickSecondStill2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess180b.sessionTicket!,
+      userTranscript: 'Book the second service.',
+      clientTurnId: 't180_b2',
+    });
+    assert.strictEqual(pickSecondStill2.toolExecuted, undefined);
+    assert.strictEqual(
+      ModularVoiceService.getCallBookingState(org180Id, sess180b.callId!)?.serviceId,
+      d2Id,
+      '"second service" must NOT shift to #3 when #1 is deactivated'
+    );
+
+    // Case B: Already-selected active service (Facial Spa) is deactivated mid-call -> next turn explains & asks customer to pick another active service
+    await db.execute(`UPDATE salon_services SET is_active = FALSE WHERE id = $1`, [d2Id]);
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: d1Id, name: 'Dental Cleaning', price: 80, durationMinutes: 30, isActive: false },
+          { id: d2Id, name: 'Facial Spa', price: 110, durationMinutes: 45, isActive: false },
+          { id: d3Id, name: 'Simple Hair Styles', price: 49, durationMinutes: 30, isActive: true },
+        ]),
+        org180Id,
+      ]
+    );
+    const midDeactTurn = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess180b.sessionTicket!,
+      userTranscript: '2027-03-10',
+      clientTurnId: 't180_b3',
+    });
+    assert.strictEqual(midDeactTurn.toolExecuted, undefined, 'Must not run availability for newly deactivated service');
+    assert.ok(
+      midDeactTurn.assistantText!.toLowerCase().includes('no longer available') &&
+        midDeactTurn.assistantText!.includes('Simple Hair Styles'),
+      `Must explain deactivated service and offer remaining active services, got: ${midDeactTurn.assistantText}`
+    );
+    const stateAfterMidDeact = ModularVoiceService.getCallBookingState(org180Id, sess180b.callId!);
+    assert.strictEqual(stateAfterMidDeact?.serviceId, undefined, 'Stale deactivated serviceId must be cleared');
+    assert.strictEqual(stateAfterMidDeact?.dateStr, '2027-03-10', 'Valid selected date should be preserved');
+    console.log('  -> PASS: Deactivation preserves ordinal positions and safely re-prompts from remaining active catalog');
+  }
+
+  // Test 181: Explicit service switching updates ID/duration/price, clears stale time/slots, and re-fetches availability
+  console.log('Test 181 (Service Switching): Handles "Actually, switch to...", "Change my service...", and "the other service instead"');
+  {
+    const email181 = `switch_${Date.now()}@test.com`;
+    const reg181 = await AuthService.register({
+      email: email181,
+      password: 'Password123!',
+      fullName: 'Switch Owner',
+      businessName: 'Switch Studio',
+    });
+    const org181Id = reg181.organization!.id;
+    await TrialService.redeemTrial({ userId: reg181.user.id, organizationId: org181Id, email: email181 });
+
+    const swDentalId = uuidv4();
+    const swHairId = uuidv4();
+    await db.execute(
+      `INSERT INTO salon_services (id, organization_id, name, price, duration_minutes, is_active, created_at)
+       VALUES
+         ($1, $2, 'Dental Cleaning & Consultation', 90, 45, TRUE, CURRENT_TIMESTAMP),
+         ($3, $2, 'Simple Hair Styles', 49, 30, TRUE, CURRENT_TIMESTAMP + INTERVAL '1 second')`,
+      [swDentalId, org181Id, swHairId]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1, cancellation_policy = '24 hours advance notice required for changes.' WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: swDentalId, name: 'Dental Cleaning & Consultation', price: 90, durationMinutes: 45, isActive: true },
+          { id: swHairId, name: 'Simple Hair Styles', price: 49, durationMinutes: 30, isActive: true },
+        ]),
+        org181Id,
+      ]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [org181Id]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), org181Id]
+    );
+
+    // 1. Pick Simple Hair Styles (30 min) on 2027-03-10 at 4:30 PM (16:30 -> valid for 30m until 17:00, INVALID for 45m Dental Cleaning!)
+    const sSw1 = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org181Id });
+    const tPickHair = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sSw1.sessionTicket!,
+      userTranscript: 'Book Simple Hair Styles on 2027-03-10 at 4:30 PM',
+      clientTurnId: 't181_1',
+    });
+    assert.strictEqual(tPickHair.toolExecuted, 'check_calendar_availability');
+    let stSw1 = ModularVoiceService.getCallBookingState(org181Id, sSw1.callId!);
+    assert.strictEqual(stSw1?.serviceId, swHairId);
+    assert.strictEqual(stSw1?.durationMinutes, 30);
+    assert.strictEqual(stSw1?.timeStr, '4:30 PM');
+
+    // KB policy question mentioning "changes" must NOT falsely trigger a service switch and must preserve state
+    const tKbPolicy = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sSw1.sessionTicket!,
+      userTranscript: 'What is your cancellation or change policy?',
+      clientTurnId: 't181_kb',
+    });
+    assert.ok(tKbPolicy.assistantText!.includes('24 hours'), `Expected policy answer, got: ${tKbPolicy.assistantText}`);
+    assert.strictEqual(ModularVoiceService.getCallBookingState(org181Id, sSw1.callId!)?.serviceId, swHairId);
+
+    // Switch via "Actually, switch to Dental Cleaning instead" -> date 2027-03-10 preserved, duration 45m, 4:30 PM cleared as unavailable!
+    const tSwitch1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sSw1.sessionTicket!,
+      userTranscript: 'Actually, switch to Dental Cleaning instead',
+      clientTurnId: 't181_2',
+    });
+    assert.strictEqual(tSwitch1.toolExecuted, 'check_calendar_availability', 'Must re-fetch availability for newly selected service');
+    assert.strictEqual((tSwitch1.toolResult as any)?.serviceId, swDentalId, 'Availability lookup must use new persisted serviceId');
+    assert.strictEqual((tSwitch1.toolResult as any)?.durationMinutes, 45, 'Availability lookup must use new 45-min duration');
+    stSw1 = ModularVoiceService.getCallBookingState(org181Id, sSw1.callId!);
+    assert.strictEqual(stSw1?.serviceId, swDentalId);
+    assert.strictEqual(stSw1?.serviceName, 'Dental Cleaning & Consultation');
+    assert.strictEqual(stSw1?.durationMinutes, 45);
+    assert.strictEqual(stSw1?.servicePrice, 90);
+    assert.strictEqual(stSw1?.dateStr, '2027-03-10', 'Selected date must be preserved across service switch');
+    assert.strictEqual(stSw1?.startTimeIso, undefined, 'Invalid 4:30 PM slot must be cleared for 45-min service');
+    assert.strictEqual(stSw1?.timeStr, undefined, 'Stale timeStr must be cleared');
+
+    // Switch via "I want the other service instead" on 2-service catalog -> resolves back to Simple Hair Styles cleanly
+    const tSwitchOther = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sSw1.sessionTicket!,
+      userTranscript: 'I want the other service instead',
+      clientTurnId: 't181_3',
+    });
+    assert.strictEqual(tSwitchOther.toolExecuted, 'check_calendar_availability');
+    assert.strictEqual((tSwitchOther.toolResult as any)?.serviceId, swHairId);
+    assert.strictEqual(ModularVoiceService.getCallBookingState(org181Id, sSw1.callId!)?.serviceId, swHairId);
+
+    // Switch via "Change my service to Dental Cleaning"
+    const tSwitchChange = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sSw1.sessionTicket!,
+      userTranscript: 'Change my service to Dental Cleaning',
+      clientTurnId: 't181_4',
+    });
+    assert.strictEqual(tSwitchChange.toolExecuted, 'check_calendar_availability');
+    assert.strictEqual(ModularVoiceService.getCallBookingState(org181Id, sSw1.callId!)?.serviceId, swDentalId);
+
+    // With >2 active services, "I want the other service instead" must ask clarification instead of guessing
+    const swExtraId = uuidv4();
+    await db.execute(
+      `INSERT INTO salon_services (id, organization_id, name, price, duration_minutes, is_active, created_at)
+       VALUES ($1, $2, 'Teeth Whitening', 180, 60, TRUE, CURRENT_TIMESTAMP + INTERVAL '2 seconds')`,
+      [swExtraId, org181Id]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: swDentalId, name: 'Dental Cleaning & Consultation', price: 90, durationMinutes: 45, isActive: true },
+          { id: swHairId, name: 'Simple Hair Styles', price: 49, durationMinutes: 30, isActive: true },
+          { id: swExtraId, name: 'Teeth Whitening', price: 180, durationMinutes: 60, isActive: true },
+        ]),
+        org181Id,
+      ]
+    );
+    const tSwitchAmbOther = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sSw1.sessionTicket!,
+      userTranscript: 'I want the other service instead',
+      clientTurnId: 't181_5',
+    });
+    assert.strictEqual(tSwitchAmbOther.toolExecuted, undefined, 'Must not guess between multiple other services');
+    assert.ok(
+      tSwitchAmbOther.assistantText!.includes('Simple Hair Styles') &&
+        tSwitchAmbOther.assistantText!.includes('Teeth Whitening'),
+      `Must ask clarification listing the other services, got: ${tSwitchAmbOther.assistantText}`
+    );
+    console.log('  -> PASS: All service switch flows update metadata, clear stale times, and re-fetch availability cleanly');
+  }
+
+  // Test 182: Date-first retained-date multi-turn clarification never repeats consecutively and never suppresses clarification
+  console.log('Test 182 (Date-First Clarification Progression): Preserves date and produces distinct prompts with zero repeats');
+  {
+    const email182 = `date_first_${Date.now()}@test.com`;
+    const reg182 = await AuthService.register({
+      email: email182,
+      password: 'Password123!',
+      fullName: 'Date First Owner',
+      businessName: 'Progression Salon',
+    });
+    const org182Id = reg182.organization!.id;
+    await TrialService.redeemTrial({ userId: reg182.user.id, organizationId: org182Id, email: email182 });
+
+    const df1Id = uuidv4();
+    const df2Id = uuidv4();
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: df1Id, name: 'Dental Cleaning & Consultation', price: 49, durationMinutes: 45, isActive: true },
+          { id: df2Id, name: 'Simple Hair Styles', price: 49, durationMinutes: 30, isActive: true },
+        ]),
+        org182Id,
+      ]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [org182Id]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), org182Id]
+    );
+
+    const sDf = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org182Id });
+    const d1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sDf.sessionTicket!,
+      userTranscript: 'Book an appointment for 2027-03-10.',
+      clientTurnId: 't182_1',
+    });
+    const d2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sDf.sessionTicket!,
+      userTranscript: 'Something relaxing please.',
+      clientTurnId: 't182_2',
+    });
+    const d3 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sDf.sessionTicket!,
+      userTranscript: 'Maybe a makeover.',
+      clientTurnId: 't182_3',
+    });
+    const d4 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sDf.sessionTicket!,
+      userTranscript: 'Still not sure.',
+      clientTurnId: 't182_4',
+    });
+
+    assert.notStrictEqual(d2.assistantText, d1.assistantText, 'Date-first Turn 2 must differ from Turn 1');
+    assert.notStrictEqual(d3.assistantText, d2.assistantText, 'Date-first Turn 3 must differ from Turn 2 (no duplicate loop!)');
+    assert.notStrictEqual(d4.assistantText, d3.assistantText, 'Date-first Turn 4 must differ from Turn 3');
+    // Context change (new date while service still missing) must STILL ask for service
+    const dNewDate = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sDf.sessionTicket!,
+      userTranscript: 'How about 2027-03-17 instead?',
+      clientTurnId: 't182_5',
+    });
+    assert.ok(
+      dNewDate.assistantText!.toLowerCase().includes('which service'),
+      `Context change to new date must never suppress missing-service question, got: ${dNewDate.assistantText}`
+    );
+    assert.strictEqual(ModularVoiceService.getCallBookingState(org182Id, sDf.callId!)?.dateStr, '2027-03-17');
+    console.log('  -> PASS: Date-first clarification progression has zero consecutive duplicates and retains updated date');
+  }
+
+  // Test 183: Customer name extraction protection against ordinals, services, and switch phrases + full E2E Studio Duo booking
+  console.log('Test 183 (Name Guard & Full Studio Duo E2E Booking): Rejects non-names while accepting genuine customer names');
+  {
+    const extractFn = (ModularVoiceService as any).extractCustomerName.bind(ModularVoiceService);
+    const catalogNames = ['Dental Cleaning & Consultation', 'Simple Hair Styles'];
+
+    const rejectedPhrases = [
+      '1st', '2nd', '3rd', '4th', '5th', '6th',
+      'first service', 'second service', 'sixth service', 'last service',
+      'Simple hairstyles', 'Dental Cleaning & Consultation',
+      'I like simple hairstyle service. Second service you are providing.',
+      'Actually switch to Dental Cleaning instead',
+    ];
+    for (const phrase of rejectedPhrases) {
+      assert.strictEqual(extractFn(phrase, true, catalogNames), null, `Must reject "${phrase}" as customer name`);
+    }
+
+    for (const validName of ['Maria Garcia', 'Elena Cho', 'John Doe']) {
+      assert.strictEqual(extractFn(validName, true, catalogNames), validName, `Must accept genuine name "${validName}"`);
+    }
+
+    // Complete end-to-end voice booking flow for Studio Duo
+    const email183 = `e2e_duo_${Date.now()}@test.com`;
+    const reg183 = await AuthService.register({
+      email: email183,
+      password: 'Password123!',
+      fullName: 'E2E Duo Owner',
+      businessName: 'Studio Duo E2E',
+    });
+    const org183Id = reg183.organization!.id;
+    await TrialService.redeemTrial({ userId: reg183.user.id, organizationId: org183Id, email: email183 });
+    const e2eDentalId = uuidv4();
+    const e2eHairId = uuidv4();
+    await db.execute(
+      `INSERT INTO salon_services (id, organization_id, name, price, duration_minutes, is_active, created_at)
+       VALUES
+         ($1, $2, 'Dental Cleaning & Consultation', 49, 45, TRUE, CURRENT_TIMESTAMP),
+         ($3, $2, 'Simple Hair Styles', 49, 30, TRUE, CURRENT_TIMESTAMP + INTERVAL '1 second')`,
+      [e2eDentalId, org183Id, e2eHairId]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: e2eDentalId, name: 'Dental Cleaning & Consultation', price: 49, durationMinutes: 45, isActive: true },
+          { id: e2eHairId, name: 'Simple Hair Styles', price: 49, durationMinutes: 30, isActive: true },
+        ]),
+        org183Id,
+      ]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [org183Id]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 3, '09:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), org183Id]
+    );
+
+    const s183 = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: org183Id });
+    await ModularVoiceService.handleVoiceTurn({ sessionTicket: s183.sessionTicket!, userTranscript: 'Tell me your services.', clientTurnId: 't183_1' });
+    await ModularVoiceService.handleVoiceTurn({ sessionTicket: s183.sessionTicket!, userTranscript: 'I like simple hairstyle service. Second service you are providing.', clientTurnId: 't183_2' });
+    await ModularVoiceService.handleVoiceTurn({ sessionTicket: s183.sessionTicket!, userTranscript: '2027-03-10 at 10:00 AM', clientTurnId: 't183_3' });
+    const nameTurn183 = await ModularVoiceService.handleVoiceTurn({ sessionTicket: s183.sessionTicket!, userTranscript: 'Maria Garcia', clientTurnId: 't183_4' });
+    assert.ok(nameTurn183.assistantText!.includes('Maria Garcia'));
+    const bookTurn183 = await ModularVoiceService.handleVoiceTurn({ sessionTicket: s183.sessionTicket!, userTranscript: 'maria.garcia@example.com', clientTurnId: 't183_5' });
+    assert.strictEqual(bookTurn183.toolExecuted, 'book_appointment');
+    assert.strictEqual((bookTurn183.toolResult as any)?.success, true);
+    const apptId183 = (bookTurn183.toolResult as any)?.appointmentId;
+    const savedAppt = await db.getOne<{ id: string; service_id: string; service_name: string; customer_name: string }>(
+      'SELECT id, service_id, service_name, customer_name FROM appointments WHERE id = $1 AND organization_id = $2',
+      [apptId183, org183Id]
+    );
+    assert.strictEqual(savedAppt?.service_id, e2eHairId);
+    assert.strictEqual(savedAppt?.service_name, 'Simple Hair Styles');
+    assert.strictEqual(savedAppt?.customer_name, 'Maria Garcia');
+    console.log('  -> PASS: Customer name guard & complete E2E Studio Duo voice booking verified');
+  }
+
+  // Test 184: Production environment refuses silent mock Deepgram credentials or synthetic TTS audio fallback
+  console.log('Test 184 (Production Credential Guard): Missing DEEPGRAM_API_KEY fails explicitly in production mode');
+  {
+    const prevNodeEnv = config.nodeEnv;
+    const prevDgKey = config.deepgram.apiKey;
+    try {
+      (config as any).nodeEnv = 'production';
+      (config.deepgram as any).apiKey = '';
+      let tokenThrew = false;
+      try {
+        await DeepgramVoiceAgentService.generateTemporaryToken();
+      } catch (e: any) {
+        tokenThrew = String(e?.message || '').includes('DEEPGRAM_API_KEY');
+      }
+      assert.strictEqual(tokenThrew, true, 'Production generateTemporaryToken must throw instead of minting mock token');
+
+      let ttsThrew = false;
+      try {
+        await ModularVoiceService.synthesizeSpeech('Hello production check');
+      } catch (e: any) {
+        ttsThrew = String(e?.message || '').includes('DEEPGRAM_API_KEY');
+      }
+      assert.strictEqual(ttsThrew, true, 'Production synthesizeSpeech must throw instead of synthesizing mock tone');
+      console.log('  -> PASS: Production Deepgram credential guard rejects missing keys with explicit errors');
+    } finally {
+      (config as any).nodeEnv = prevNodeEnv;
+      (config.deepgram as any).apiKey = prevDgKey;
+    }
+  }
+
   // Restore global mocks
   (globalThis as any).window = origWindow;
   (globalThis as any).AudioContext = origAudioContext;
@@ -8797,7 +9607,7 @@ export async function runDeepgramVoiceAgentTests() {
   global.fetch = origFetch;
 
   console.log('\n========================================================================');
-  console.log('  ALL 177 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
+  console.log('  ALL 184 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
   console.log('========================================================================\n');
 }
 
