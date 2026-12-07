@@ -3043,9 +3043,19 @@ export class VoiceService {
         }
         const duration = serviceMeta.durationMinutes;
 
+        const cleanStaffId = typeof args.staffId === 'string' ? args.staffId.trim() : '';
+        const parsedPartySize =
+          args.partySize !== undefined && args.partySize !== null && Number(args.partySize) >= 1
+            ? Math.round(Number(args.partySize))
+            : undefined;
+
         let slots;
         try {
-          slots = await AppointmentService.getAvailableSlots(orgId, dateStr, duration);
+          if (cleanStaffId) {
+            slots = await SalonService.getStaffAvailableSlots(orgId, cleanStaffId, dateStr, duration);
+          } else {
+            slots = await AppointmentService.getAvailableSlots(orgId, dateStr, duration, parsedPartySize);
+          }
         } catch (calErr: any) {
           console.error(`[VoiceService] Calendar availability check failed for org ${orgId}:`, calErr.message || calErr);
           return {
@@ -3623,8 +3633,8 @@ export class VoiceService {
           };
         }
 
-        // Check general availability for the date
-        const slots = await AppointmentService.getAvailableSlots(orgId, dateStr, 90);
+        // Check general availability for the date using requested party size
+        const slots = await AppointmentService.getAvailableSlots(orgId, dateStr, 90, partySizeNum);
         const available = slots.filter((s) => s.available);
 
         return {
@@ -3720,6 +3730,7 @@ export class VoiceService {
           seatingPreference: seatingPreference || null,
           notes: notes ? `Voice Reservation. Notes: ${notes}` : 'Reserved via AI Phone Receptionist',
           durationMinutes: 90,
+          verifyAvailabilityBeforeInsert: true,
           allowUnconfiguredTableReservation: true,
           conversationId: params.callId,
         });

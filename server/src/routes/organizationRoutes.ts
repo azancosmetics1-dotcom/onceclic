@@ -4,6 +4,8 @@ import { tenantIsolationMiddleware } from '../middleware/tenantIsolationMiddlewa
 import { requirePermission } from '../middleware/rbacMiddleware';
 import { db } from '../db';
 import { UserRole } from '@onceclic/shared';
+import { AppointmentService } from '../services/AppointmentService';
+import { isValidIanaTimezone } from '../utils/timezone';
 import { validateAndNormalizeWidgetSettings } from '../utils/widgetSettings';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -86,6 +88,16 @@ const updateOrgHandler = async (req: Request, res: Response, next: any) => {
       reservationSettings,
     } = req.body;
 
+    const normalizedTimezone =
+      typeof timezone === 'string' && timezone.trim()
+        ? isValidIanaTimezone(timezone)
+          ? timezone.trim()
+          : undefined
+        : undefined;
+    if (typeof timezone === 'string' && timezone.trim() && !normalizedTimezone) {
+      return res.status(400).json({ success: false, error: `Invalid IANA timezone "${timezone}".` });
+    }
+
     // Update organization
     await db.execute(
       `UPDATE organizations
@@ -98,7 +110,7 @@ const updateOrgHandler = async (req: Request, res: Response, next: any) => {
            timezone = COALESCE($7, timezone),
            updated_at = CURRENT_TIMESTAMP
        WHERE id = $8`,
-      [name, businessType, phone, email, website, address, timezone, req.organizationId]
+      [name, businessType, phone, email, website, address, normalizedTimezone ?? null, req.organizationId]
     );
 
     // Update settings
@@ -124,6 +136,12 @@ const updateOrgHandler = async (req: Request, res: Response, next: any) => {
         req.organizationId,
       ]
     );
+
+    if (Array.isArray(businessHours) && businessHours.length > 0) {
+      await AppointmentService.syncAvailabilityAndBusinessHours(req.organizationId!, {
+        businessHours,
+      });
+    }
 
     res.json({ success: true, message: 'Business profile updated successfully.' });
   } catch (err) {
@@ -275,8 +293,10 @@ const completeOnboardingHandler = async (req: Request, res: Response, next: any)
       businessKnowledge,
       businessName,
       address,
+      timezone,
       services,
       reservationSettings,
+      businessHours,
       openingHoursStr,
     } = req.body;
 
@@ -287,8 +307,10 @@ const completeOnboardingHandler = async (req: Request, res: Response, next: any)
       businessKnowledge,
       businessName,
       address,
+      timezone,
       services,
       reservationSettings,
+      businessHours,
       openingHoursStr,
     });
 

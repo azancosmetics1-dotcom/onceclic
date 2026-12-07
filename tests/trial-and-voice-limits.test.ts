@@ -297,7 +297,10 @@ export async function runTrialAndVoiceLimitsTests() {
   // -------------------------------------------------------------------------
   const freshToolCallId = `active_tool_${Date.now()}`;
   const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  // Advance to a Mon-Fri business day so default availability rules accept 14:00Z
+  if (tomorrow.getUTCDay() === 0) tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  if (tomorrow.getUTCDay() === 6) tomorrow.setUTCDate(tomorrow.getUTCDate() + 2);
   const tomorrowStr = tomorrow.toISOString().split('T')[0];
   const availabilityRes = await VoiceService.executeVoiceTool({
     callId: freshToolCallId,

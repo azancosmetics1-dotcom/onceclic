@@ -10,7 +10,7 @@ interface AuthContextType {
   organizations: Array<{ organization: Organization; membership: OrganizationMembership }>;
   loading: boolean;
   login: (email: string, pass: string) => Promise<void>;
-  register: (email: string, pass: string, fullName: string, businessName?: string) => Promise<void>;
+  register: (email: string, pass: string, fullName: string, businessName?: string, timezone?: string) => Promise<void>;
   logout: () => void;
   switchOrganization: (orgId: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -74,8 +74,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await refreshProfile();
   };
 
-  const register = async (email: string, pass: string, fullName: string, businessName?: string) => {
-    const res = await api.register({ email, password: pass, fullName, businessName });
+  const register = async (email: string, pass: string, fullName: string, businessName?: string, timezone?: string) => {
+    const res = await api.register({ email, password: pass, fullName, businessName, timezone });
     setUser(res.user);
     if (res.organization && res.membership) {
       setOrganization(res.organization);

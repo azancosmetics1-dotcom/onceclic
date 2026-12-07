@@ -470,9 +470,26 @@ export interface AvailabilityRule {
 
 export type AppointmentSource = 'AI' | 'MANUAL' | 'UNKNOWN';
 
+export type CalendarBlockType = 'BUSINESS_BLOCK' | 'HOLIDAY' | 'STAFF_TIME_OFF';
+
+export interface CalendarBlock {
+  id: string;
+  organizationId: string;
+  staffId?: string | null;
+  blockType: CalendarBlockType;
+  title: string;
+  notes?: string;
+  startTime: string; // ISO String
+  endTime: string; // ISO String
+  isAllDay: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Appointment {
   id: string;
   organizationId: string;
+  staffId?: string;
   serviceId?: string;
   serviceName: string;
   customerName: string;
@@ -589,6 +606,7 @@ export interface RegisterRequest {
   businessName?: string;
   industry?: string;
   businessKnowledge?: string;
+  timezone?: string;
 }
 
 export interface LoginRequest {
@@ -610,6 +628,7 @@ export interface CompleteOnboardingRequest {
   businessName?: string;
   businessKnowledge: string;
   address?: string;
+  timezone?: string;
   services?: ServiceItem[];
   reservationSettings?: RestaurantReservationSettings;
   businessHours?: DayBusinessHours[];

@@ -208,6 +208,8 @@ class EmbeddedDatabase implements IDatabase {
       'salon_services',
       'salon_staff',
       'salon_staff_services',
+      // Migration 036: Native calendar blocks
+      'calendar_blocks',
     ];
     for (const t of tableNames) {
       if (!this.tables.has(t)) {

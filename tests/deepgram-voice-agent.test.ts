@@ -4789,8 +4789,8 @@ export async function runDeepgramVoiceAgentTests() {
     console.log('  -> PASS: Stale multi-turn cached slot rechecked live and conflict handled truthfully');
   }
 
-  // Test 126 (Audit G): Connected external calendar API failure fails closed (never empty [])
-  console.log('Test 126 (Audit G): Connected Google Calendar API failure fails closed cleanly');
+  // Test 126 (Audit G -> Native Calendar): Connected external calendar API/token failure is non-blocking
+  console.log('Test 126 (Native Calendar): Connected Google Calendar token error does not block native availability');
   {
     const calEmail = `cal_fail_${Date.now()}@test.com`;
     const calReg = await AuthService.register({
@@ -4827,10 +4827,14 @@ export async function runDeepgramVoiceAgentTests() {
     });
     assert.strictEqual(failRes.success, true);
     assert.ok(
-      failRes.assistantText!.toLowerCase().includes('unable to check our calendar availability'),
-      `Expected fail-closed calendar message, got: ${failRes.assistantText}`
+      !failRes.assistantText!.toLowerCase().includes('unable to check our calendar availability'),
+      `Native availability must succeed even when Google token is expired, got: ${failRes.assistantText}`
     );
-    console.log('  -> PASS: Active external calendar error failed closed cleanly');
+    assert.ok(
+      /9:00|available|open/i.test(failRes.assistantText || ''),
+      `Expected native slots offered cleanly, got: ${failRes.assistantText}`
+    );
+    console.log('  -> PASS: Broken external Google token did not block native availability');
   }
 
   // Test 127 (Audit H): Non-UTC business timezone (America/New_York) end-to-end
@@ -5279,7 +5283,7 @@ export async function runDeepgramVoiceAgentTests() {
     });
     assert.strictEqual(conflictMove.success, false);
 
-    // Connect broken active Google Calendar -> reschedule must fail closed and keep 10:00Z
+    // Connect broken active Google Calendar -> native conflict still rejects, while broken Google token allows non-conflicting native reschedule!
     await db.execute(
       `INSERT INTO calendar_connections (id, organization_id, provider, is_active, access_token, refresh_token, token_expiry, updated_at)
        VALUES ($1, $2, 'google', TRUE, NULL, NULL, NULL, CURRENT_TIMESTAMP)`,
@@ -5291,15 +5295,15 @@ export async function runDeepgramVoiceAgentTests() {
       organizationId: unavailOrgId,
       args: { appointmentId: a1.id, newStartTime: '2027-02-02T14:00:00.000Z' },
     });
-    assert.strictEqual(calErrMove.success, false);
+    assert.strictEqual(calErrMove.success, true, 'Broken Google Calendar token must not block native reschedule');
 
-    const preserved = await AppointmentService.getAppointmentById(unavailOrgId, a1.id);
-    assert.strictEqual(new Date(preserved!.startTime).toISOString(), '2027-02-02T10:00:00.000Z');
-    console.log('  -> PASS: Conflict and external calendar errors fail closed while preserving original appointment');
+    const moved = await AppointmentService.getAppointmentById(unavailOrgId, a1.id);
+    assert.strictEqual(new Date(moved!.startTime).toISOString(), '2027-02-02T14:00:00.000Z');
+    console.log('  -> PASS: Native slot conflicts reject cleanly and broken Google credentials do not block native rescheduling');
   }
 
-  // Test 136 (Final F): Failed Google Calendar synchronization reverts DB and prevents misleading confirmation
-  console.log('Test 136 (Final F): Failed Google Calendar sync reverts reschedule & avoids confirmation email');
+  // Test 136 (Native Calendar): Failed Google Calendar sync preserves committed native reschedule and records FAILED status
+  console.log('Test 136 (Native Calendar): Failed Google Calendar sync preserves native reschedule & records FAILED status');
   {
     const syncEmail = `sync_fail_${Date.now()}@test.com`;
     const syncReg = await AuthService.register({
@@ -5347,17 +5351,17 @@ export async function runDeepgramVoiceAgentTests() {
         organizationId: syncOrgId,
         args: { appointmentId: syncedAppt.id, newStartTime: '2027-02-03T14:00:00.000Z' },
       });
-      assert.strictEqual(failSyncRes.success, false, 'Sync failure must not return success confirmation');
-      assert.strictEqual(emailSentCount, 0, 'Must NOT send misleading confirmation email on failed calendar sync');
+      assert.strictEqual(failSyncRes.success, true, 'Native reschedule must succeed despite external sync failure');
+      assert.strictEqual(emailSentCount, 1, 'Confirmation email should still be sent after native reschedule succeeds');
 
-      const reverted = await AppointmentService.getAppointmentById(syncOrgId, syncedAppt.id);
-      assert.strictEqual(new Date(reverted!.startTime).toISOString(), '2027-02-03T10:00:00.000Z', 'Must revert DB start_time');
-      assert.strictEqual(reverted!.calendarSyncStatus, 'FAILED');
+      const updatedAppt = await AppointmentService.getAppointmentById(syncOrgId, syncedAppt.id);
+      assert.strictEqual(new Date(updatedAppt!.startTime).toISOString(), '2027-02-03T14:00:00.000Z', 'Native reschedule must remain committed');
+      assert.strictEqual(updatedAppt!.calendarSyncStatus, 'FAILED');
     } finally {
       (IntegrationService as any).updateGoogleCalendarEvent = origUpdateGcal;
       (ResendEmailService as any).sendBookingRescheduled = origSendReschedule;
     }
-    console.log('  -> PASS: Failed Google Calendar sync reverts DB, records FAILED status, and suppresses confirmation');
+    console.log('  -> PASS: Failed Google Calendar sync preserves native reschedule & records FAILED status');
   }
 
   // Test 137 (Final G, H, I, J): Salon concurrency (unassigned & staff), restaurant capacity, and non-UTC salon timezone
@@ -5588,7 +5592,7 @@ export async function runDeepgramVoiceAgentTests() {
     });
     assert.strictEqual(wrongTenantResched.status, 404, 'Wrong tenant reschedule must return 404');
 
-    // L: Manual booking fails closed (503) when active Google Calendar errors
+    // L: Broken Google Calendar connection must NOT block manual native dashboard booking (returns 201)
     await db.execute(
       `INSERT INTO calendar_connections (id, organization_id, provider, is_active, access_token, refresh_token, token_expiry, updated_at)
        VALUES ($1, $2, 'google', TRUE, NULL, NULL, NULL, CURRENT_TIMESTAMP)`,
@@ -5603,8 +5607,8 @@ export async function runDeepgramVoiceAgentTests() {
         startTime: '2027-01-19T13:00:00.000Z',
       },
     });
-    assert.strictEqual(failCalManual.status, 503, `Active calendar verification failure must fail closed 503, got ${failCalManual.status}`);
-    console.log('  -> PASS: Manual dashboard booking enforces operating hours, configured duration, fail-closed calendar, and tenant isolation');
+    assert.strictEqual(failCalManual.status, 201, `Broken external Google connection must not block native booking, got ${failCalManual.status}`);
+    console.log('  -> PASS: Manual dashboard booking enforces operating hours, configured duration, Google independence, and tenant isolation');
   }
 
   // Test 139 (Final N): All six ambiguous vs unambiguous time parsing expressions
@@ -6516,7 +6520,7 @@ export async function runDeepgramVoiceAgentTests() {
   // Compute dynamic spoken future date AND also test December fifth when in future
   const dec5Str = '2026-12-05';
   const todayUtcStr = new Date().toISOString().split('T')[0];
-  const canUseDec5 = todayUtcStr <= dec5Str;
+  const canUseDec5 = todayUtcStr < dec5Str;
   const spokenDatePhrase = canUseDec5 ? 'December fifth' : futureWeekdayStr;
   const spokenDateWithYearPhrase = canUseDec5 ? 'December fifth, twenty twenty-six' : futureWeekdayStr;
   const expectedDateStr = canUseDec5 ? dec5Str : futureWeekdayStr;

@@ -173,7 +173,7 @@ router.post('/', requirePermission('appointments:manage'), async (req: Request, 
     res.status(201).json({ success: true, data: appointment });
   } catch (err: any) {
     const msg = String(err?.message || '');
-    if (/already been booked|conflicts with an external calendar|staff member is already booked|not available|don't have capacity|seats reserved/i.test(msg)) {
+    if (/already been booked|conflicts with a calendar block|conflicts with an external calendar|staff member is already booked|not available|don't have capacity|seats reserved/i.test(msg)) {
       return res.status(409).json({ success: false, error: msg });
     }
     if (/unable to verify|calendar.*failed|access token could not be refreshed/i.test(msg)) {
@@ -181,6 +181,61 @@ router.post('/', requirePermission('appointments:manage'), async (req: Request, 
     }
     if (/outside business|outside staff|in the past|not configured|invalid|after start time|required|maximum party size/i.test(msg)) {
       return res.status(400).json({ success: false, error: msg });
+    }
+    next(err);
+  }
+});
+
+// List calendar blocks / holidays / staff time off
+router.get('/blocks', requirePermission('appointments:read'), async (req: Request, res: Response, next) => {
+  try {
+    const startDate = typeof req.query.startDate === 'string' ? req.query.startDate : undefined;
+    const endDate = typeof req.query.endDate === 'string' ? req.query.endDate : undefined;
+    const staffId = typeof req.query.staffId === 'string' ? req.query.staffId : undefined;
+    const blocks = await AppointmentService.listCalendarBlocks({
+      organizationId: req.organizationId!,
+      startDate,
+      endDate,
+      staffId,
+    });
+    res.json({ success: true, data: blocks });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Create calendar block / holiday / staff time off
+router.post('/blocks', requirePermission('appointments:manage'), async (req: Request, res: Response, next) => {
+  try {
+    const { title, blockType, startTime, endTime, staffId, isAllDay, notes } = req.body;
+    const created = await AppointmentService.createCalendarBlock({
+      organizationId: req.organizationId!,
+      title,
+      blockType,
+      startTime,
+      endTime,
+      staffId,
+      isAllDay,
+      notes,
+    });
+    res.status(201).json({ success: true, data: created });
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    if (/required|must be after|not found/i.test(msg)) {
+      return res.status(400).json({ success: false, error: msg });
+    }
+    next(err);
+  }
+});
+
+// Delete calendar block
+router.delete('/blocks/:id', requirePermission('appointments:manage'), async (req: Request, res: Response, next) => {
+  try {
+    await AppointmentService.deleteCalendarBlock(req.organizationId!, req.params.id);
+    res.json({ success: true, message: 'Calendar block deleted successfully.' });
+  } catch (err: any) {
+    if (/not found/i.test(String(err?.message || ''))) {
+      return res.status(404).json({ success: false, error: err.message });
     }
     next(err);
   }
@@ -229,7 +284,7 @@ router.patch('/:id/reschedule', requirePermission('appointments:manage'), async 
     if (/Appointment not found/i.test(msg)) {
       return res.status(404).json({ success: false, error: msg });
     }
-    if (/already been booked|not available|conflicts with an external calendar|already booked/i.test(msg)) {
+    if (/already been booked|not available|conflicts with a calendar block|conflicts with an external calendar|already booked/i.test(msg)) {
       return res.status(409).json({ success: false, error: msg });
     }
     if (/unable to verify|calendar.*failed|unable to synchronize|access token could not be refreshed/i.test(msg)) {
@@ -277,7 +332,7 @@ router.get('/rules', requirePermission('appointments:read'), async (req: Request
   }
 });
 
-// Update availability rules
+// Update availability rules (and synchronize business_settings.business_hours)
 router.put('/rules', requirePermission('appointments:manage'), async (req: Request, res: Response, next) => {
   try {
     const { rules } = req.body as { rules: AvailabilityRule[] };
@@ -285,38 +340,7 @@ router.put('/rules', requirePermission('appointments:manage'), async (req: Reque
       return res.status(400).json({ success: false, error: 'Rules array is required.' });
     }
 
-    for (const r of rules) {
-      const existing = await db.getOne(
-        'SELECT id FROM availability_rules WHERE organization_id = $1 AND day_of_week = $2',
-        [req.organizationId, r.dayOfWeek]
-      );
-
-      if (existing) {
-        await db.execute(
-          `UPDATE availability_rules
-           SET start_time = $1, end_time = $2, slot_duration_minutes = $3,
-               buffer_minutes = $4, is_available = $5, updated_at = CURRENT_TIMESTAMP
-           WHERE id = $6`,
-          [r.startTime, r.endTime, r.slotDurationMinutes || 30, r.bufferMinutes || 0, r.isAvailable, existing.id]
-        );
-      } else {
-        await db.execute(
-          `INSERT INTO availability_rules (
-             id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available, created_at, updated_at
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-          [
-            uuidv4(),
-            req.organizationId,
-            r.dayOfWeek,
-            r.startTime,
-            r.endTime,
-            r.slotDurationMinutes || 30,
-            r.bufferMinutes || 0,
-            r.isAvailable,
-          ]
-        );
-      }
-    }
+    await AppointmentService.syncAvailabilityAndBusinessHours(req.organizationId!, { rules });
 
     res.json({ success: true, message: 'Availability rules updated successfully.' });
   } catch (err) {

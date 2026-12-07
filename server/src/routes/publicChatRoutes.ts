@@ -633,7 +633,7 @@ router.post('/book', async (req: Request, res: Response, next) => {
     res.status(201).json({ success: true, data: appointment });
   } catch (err: any) {
     const msg = String(err?.message || '');
-    if (/already been booked|conflicts with an external calendar|staff member is already booked|not available|don't have capacity|seats reserved/i.test(msg)) {
+    if (/already been booked|conflicts with a calendar block|conflicts with an external calendar|staff member is already booked|not available|don't have capacity|seats reserved/i.test(msg)) {
       return res.status(409).json({ success: false, error: msg });
     }
     if (/unable to verify|calendar.*failed|access token could not be refreshed/i.test(msg)) {

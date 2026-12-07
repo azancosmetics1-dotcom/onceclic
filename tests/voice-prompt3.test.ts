@@ -760,8 +760,14 @@ export async function runVoicePrompt3Tests() {
     [JSON.stringify({ maxPartySize: 8 }), restaurantOrgId]
   );
 
-  // Add availability rules for the restaurant
+  // Add dinner-compatible availability rules for the restaurant (Mon-Fri 11:00 - 22:00)
   for (let d = 1; d <= 5; d++) {
+    await db.execute(
+      `UPDATE availability_rules
+       SET start_time = '11:00', end_time = '22:00', buffer_minutes = 0, is_available = TRUE, updated_at = CURRENT_TIMESTAMP
+       WHERE organization_id = $1 AND day_of_week = $2`,
+      [restaurantOrgId, d]
+    );
     await insertAvailabilityRule(restaurantOrgId, d);
   }
 

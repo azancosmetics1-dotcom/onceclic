@@ -1268,6 +1268,7 @@ export class ModularVoiceService {
     dateStr: string;
     serviceId?: string;
     serviceName?: string;
+    staffId?: string;
     durationMinutes?: number;
   }): Promise<{
     ok: boolean;
@@ -1296,6 +1297,7 @@ export class ModularVoiceService {
           date: params.dateStr,
           serviceId: cleanServiceId,
           serviceName: cleanServiceName,
+          staffId: params.staffId,
           durationMinutes: params.durationMinutes,
           includeAllSlots: true,
         },
@@ -2290,6 +2292,7 @@ export class ModularVoiceService {
               dateStr: effectiveDateStr,
               serviceId: availServiceId,
               serviceName: availService,
+              staffId: bookingState.staffId,
               durationMinutes: availDuration,
             });
             toolResult = avail.raw || { error: avail.error };
@@ -2686,6 +2689,7 @@ export class ModularVoiceService {
                 dateStr: bookingState.dateStr,
                 serviceId: bookingServiceValidation.serviceId,
                 serviceName: bookingServiceValidation.serviceName,
+                staffId: bookingState.staffId,
                 durationMinutes: targetDuration,
               });
               toolResult = avail.raw || { error: avail.error };
@@ -2855,6 +2859,7 @@ export class ModularVoiceService {
                     dateStr: bookingState.dateStr,
                     serviceId: bookingState.serviceId,
                     serviceName: bookingState.serviceName,
+                    staffId: bookingState.staffId,
                     durationMinutes: resolvedDurationMinutes,
                   });
                 }

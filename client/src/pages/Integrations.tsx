@@ -237,7 +237,7 @@ export const IntegrationsPage: React.FC = () => {
                 </span>
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Automatically block busy periods and synchronize confirmed appointments directly to your Google Calendar.
+                Optional two-way synchronization with your external Google Calendar. Your ONCEClic native calendar remains active even when Google Calendar is disconnected.
               </p>
             </div>
           </div>
@@ -261,9 +261,9 @@ export const IntegrationsPage: React.FC = () => {
         ) : (
           <div className="bg-slate-950 p-4 sm:p-5 rounded-xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
             <div className="min-w-0">
-              <span className="text-sm font-semibold text-white block">Sync Bookings with Google Calendar</span>
+              <span className="text-sm font-semibold text-white block">Optional Google Calendar Sync</span>
               <span className="text-xs text-slate-400 mt-1 block">
-                Connect your Google account with 1 click so appointments booked by your AI receptionist appear in your calendar instantly without requiring Google Cloud Console setup.
+                Your built-in ONCEClic calendar already powers all AI and web bookings automatically. Connect Google Calendar optionally to mirror events two-way.
               </span>
             </div>
             <button

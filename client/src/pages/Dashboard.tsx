@@ -57,8 +57,24 @@ export const Dashboard: React.FC = () => {
     loadDashboardData();
   }, []);
 
-  const todayStr = new Date().toISOString().split('T')[0];
-  const apptsToday = appointments.filter((a) => a.startTime.startsWith(todayStr));
+  const orgTimezone = organization?.timezone || 'UTC';
+  const formatYmdInOrgTz = (date: Date) => {
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: orgTimezone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(date);
+    } catch {
+      return date.toISOString().split('T')[0];
+    }
+  };
+  const todayStr = formatYmdInOrgTz(new Date());
+  const apptsToday = appointments.filter((a) => {
+    const d = new Date(a.startTime);
+    return !isNaN(d.getTime()) && formatYmdInOrgTz(d) === todayStr;
+  });
   const openConvs = conversations.filter((c) => c.status === 'OPEN' || c.status === 'HUMAN_HANDOFF');
 
   return (

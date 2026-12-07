@@ -1000,10 +1000,14 @@ export class IntegrationService {
       'SELECT is_active FROM calendar_connections WHERE organization_id = $1',
       [organizationId]
     );
-    const hasActiveDirectCalendar = Boolean(conn?.is_active);
+    const hasActiveCalendar = Boolean(conn?.is_active);
 
-    // 1. Primary: Composio Managed OAuth
-    let composioConnected = false;
+    // Native calendar is authoritative: disconnected organizations never hit Composio or Google APIs
+    if (!hasActiveCalendar) {
+      return [];
+    }
+
+    // 1. Best-effort Primary: Composio Managed OAuth
     if (ComposioService.isAvailable()) {
       try {
         const busyPeriods = await ComposioService.getCalendarBusyPeriods(organizationId, timeMin, timeMax);
@@ -1011,57 +1015,57 @@ export class IntegrationService {
           return busyPeriods;
         }
       } catch (composioErr) {
-        console.warn('[IntegrationService] Composio free-busy check notice:', composioErr);
-        try {
-          const acc = await ComposioService.getConnectedAccount(organizationId, 'googlecalendar');
-          composioConnected = Boolean(acc?.isConnected);
-        } catch {
-          composioConnected = false;
-        }
-        if (composioConnected && !hasActiveDirectCalendar) {
-          throw new Error('Unable to verify external calendar availability via Composio.');
-        }
+        console.warn('[IntegrationService] Composio free-busy check failed (non-blocking):', composioErr);
       }
     }
 
-    // 2. Secondary: Direct Google OAuth token fallback
-    if (!hasActiveDirectCalendar) {
+    // 2. Best-effort Secondary: Direct Google OAuth token fallback (never fail closed on expired/invalid tokens)
+    let accessToken: string | null = null;
+    try {
+      accessToken = await this.getValidAccessToken(organizationId);
+    } catch (tokenErr) {
+      console.warn('[IntegrationService] Google token resolution error (non-blocking):', tokenErr);
       return [];
     }
 
-    const accessToken = await this.getValidAccessToken(organizationId);
     if (!accessToken) {
-      throw new Error('Google Calendar is connected for this organization, but the access token could not be refreshed.');
+      console.warn(`[IntegrationService] Google Calendar token unavailable for org ${organizationId}; continuing with native availability.`);
+      return [];
     }
 
-    const body = {
-      timeMin,
-      timeMax,
-      items: [{ id: 'primary' }],
-    };
+    try {
+      const body = {
+        timeMin,
+        timeMax,
+        items: [{ id: 'primary' }],
+      };
 
-    const res = await fetch('https://www.googleapis.com/calendar/v3/freeBusy', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    });
+      const res = await fetch('https://www.googleapis.com/calendar/v3/freeBusy', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
 
-    if (!res.ok) {
-      const errorData = await res.json().catch(() => ({}));
-      console.warn('[Google Calendar FreeBusy Error]', errorData);
-      throw new Error(`Google Calendar freeBusy check failed with status ${res.status}.`);
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        console.warn('[Google Calendar FreeBusy Error] (non-blocking):', errorData);
+        return [];
+      }
+
+      const data = (await res.json()) as any;
+      const busyList = data?.calendars?.primary?.busy || [];
+
+      return busyList.map((item: any) => ({
+        start: new Date(item.start).getTime(),
+        end: new Date(item.end).getTime(),
+      }));
+    } catch (err) {
+      console.warn('[IntegrationService] Google Calendar FreeBusy request failed (non-blocking):', err);
+      return [];
     }
-
-    const data = (await res.json()) as any;
-    const busyList = data?.calendars?.primary?.busy || [];
-
-    return busyList.map((item: any) => ({
-      start: new Date(item.start).getTime(),
-      end: new Date(item.end).getTime(),
-    }));
   }
 
   /**
@@ -1129,6 +1133,15 @@ export class IntegrationService {
       endTime = param1.endTime;
       notes = param1.notes || '';
       timezone = param1.timezone || 'UTC';
+    }
+
+    // Only attempt external sync if Google Calendar is connected
+    const conn = await db.getOne<{ is_active: boolean }>(
+      'SELECT is_active FROM calendar_connections WHERE organization_id = $1',
+      [organizationId]
+    );
+    if (!conn?.is_active) {
+      return { success: false, error: 'Google Calendar is not connected.' };
     }
 
     // 1. Primary: Composio Managed OAuth
@@ -1294,6 +1307,15 @@ export class IntegrationService {
       endTime = param1.endTime;
     }
 
+    // Only attempt external update if Google Calendar is connected
+    const conn = await db.getOne<{ is_active: boolean }>(
+      'SELECT is_active FROM calendar_connections WHERE organization_id = $1',
+      [organizationId]
+    );
+    if (!conn?.is_active) {
+      return { success: false, error: 'Google Calendar is not connected.' };
+    }
+
     // 1. Primary: Composio Managed OAuth
     if (ComposioService.isAvailable() && googleCalendarEventId) {
       try {
@@ -1355,6 +1377,15 @@ export class IntegrationService {
     appointmentId: string,
     googleCalendarEventId: string
   ): Promise<{ success: boolean; error?: string }> {
+    // Only attempt external deletion if Google Calendar is connected
+    const conn = await db.getOne<{ is_active: boolean }>(
+      'SELECT is_active FROM calendar_connections WHERE organization_id = $1',
+      [organizationId]
+    );
+    if (!conn?.is_active) {
+      return { success: false, error: 'Google Calendar is not connected.' };
+    }
+
     // 1. Primary: Composio Managed OAuth
     if (ComposioService.isAvailable() && googleCalendarEventId) {
       try {

@@ -62,9 +62,15 @@ export const Signup: React.FC = () => {
     const cleanEmail = email.trim();
     const cleanFullName = fullName.trim();
     const cleanBusinessName = businessName.trim();
+    let detectedTimezone = 'UTC';
+    try {
+      detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch {
+      detectedTimezone = 'UTC';
+    }
 
     try {
-      await register(cleanEmail, password, cleanFullName, cleanBusinessName);
+      await register(cleanEmail, password, cleanFullName, cleanBusinessName, detectedTimezone);
       navigate(`/verify-email?email=${encodeURIComponent(cleanEmail)}`);
     } catch (err: any) {
       const msg = err?.message || 'Registration failed. Please try again.';

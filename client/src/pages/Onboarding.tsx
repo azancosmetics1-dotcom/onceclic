@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
+import { DayBusinessHours } from '@onceclic/shared';
 import {
   Building2,
   Stethoscope,
@@ -101,12 +102,28 @@ export const Onboarding: React.FC = () => {
   const [knowledgeError, setKnowledgeError] = useState<string | null>(null);
 
   // Industry-specific optional fields
+  const detectedBrowserTz = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    } catch {
+      return 'UTC';
+    }
+  })();
+  const initialTz =
+    organization?.timezone && organization.timezone !== 'UTC'
+      ? organization.timezone
+      : detectedBrowserTz;
+
   const [businessName, setBusinessName] = useState<string>(organization?.name || '');
   const [address, setAddress] = useState<string>('');
+  const [timezone, setTimezone] = useState<string>(initialTz);
   const [serviceName, setServiceName] = useState<string>('');
   const [servicePrice, setServicePrice] = useState<number | ''>('');
   const [serviceDuration, setServiceDuration] = useState<number>(30);
   const [openingHoursStr, setOpeningHoursStr] = useState<string>('Monday to Saturday, 10:00 AM - 7:00 PM');
+  const [openDays, setOpenDays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
+  const [openTime, setOpenTime] = useState<string>('10:00');
+  const [closeTime, setCloseTime] = useState<string>('19:00');
   const [maxPartySize, setMaxPartySize] = useState<number>(8);
   const [reservationFee, setReservationFee] = useState<number | ''>('');
   const [additionalNotes, setAdditionalNotes] = useState<string>('');
@@ -144,6 +161,22 @@ export const Onboarding: React.FC = () => {
     if (!serviceName) setServiceName(ind.defaultServiceName);
     if (servicePrice === '') setServicePrice(ind.defaultServicePrice);
     if (serviceDuration === 30) setServiceDuration(ind.defaultServiceDuration);
+    if (type === 'SALON') {
+      setOpenDays([2, 3, 4, 5, 6, 0]);
+      setOpenTime('10:00');
+      setCloseTime('20:00');
+      setOpeningHoursStr('Tuesday to Sunday, 10:00 AM - 8:00 PM');
+    } else if (type === 'RESTAURANT') {
+      setOpenDays([0, 1, 2, 3, 4, 5, 6]);
+      setOpenTime('12:00');
+      setCloseTime('23:00');
+      setOpeningHoursStr('Monday to Sunday, 12:00 PM - 11:00 PM');
+    } else {
+      setOpenDays([1, 2, 3, 4, 5, 6]);
+      setOpenTime('10:00');
+      setCloseTime('19:00');
+      setOpeningHoursStr('Monday to Saturday, 10:00 AM - 7:00 PM');
+    }
   };
 
   const handleKnowledgeChange = (val: string) => {
@@ -230,14 +263,24 @@ export const Onboarding: React.FC = () => {
 
       const comprehensiveKnowledge = `${businessKnowledge.trim()}\n\nAddress: ${address.trim() || 'Not specified'}\nOpening Hours: ${openingHoursStr}\nServices: ${serviceName || ind.defaultServiceName} (${parsedPrice > 0 ? `$${parsedPrice}` : 'Free'})\nAdditional Details: ${additionalNotes.trim() || 'None'}`;
 
-      // 3. Atomically complete onboarding: validates industry + knowledge, indexes knowledge chunks, starts 14-day free trial
+      // 3. Build structured 7-day businessHours synced with onboarding days & times
+      const structuredBusinessHours: DayBusinessHours[] = [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+        dayOfWeek: d,
+        openTime,
+        closeTime,
+        isClosed: !openDays.includes(d),
+      }));
+
+      // 4. Atomically complete onboarding: validates industry + knowledge, configures native calendar, indexes knowledge chunks, starts 14-day free trial
       await api.completeOnboarding({
         industry: ind.title,
         businessKnowledge: comprehensiveKnowledge,
         businessName: finalName,
         address: address.trim() || undefined,
+        timezone: timezone.trim() || 'UTC',
         services: initialServices,
         reservationSettings: reservationSettings || undefined,
+        businessHours: structuredBusinessHours,
         openingHoursStr,
       });
 
@@ -510,7 +553,7 @@ export const Onboarding: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Opening Hours</label>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Opening Hours Summary</label>
                   <input
                     type="text"
                     value={openingHoursStr}
@@ -518,6 +561,96 @@ export const Onboarding: React.FC = () => {
                     placeholder="Mon-Sat, 10:00 AM - 7:00 PM"
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
                   />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Business Timezone (IANA)</label>
+                  <select
+                    value={
+                      [
+                        'America/New_York',
+                        'America/Chicago',
+                        'America/Denver',
+                        'America/Phoenix',
+                        'America/Los_Angeles',
+                        'America/Toronto',
+                        'Europe/London',
+                        'Asia/Karachi',
+                        'Asia/Dubai',
+                        'UTC',
+                      ].includes(timezone)
+                        ? timezone
+                        : '__CUSTOM__'
+                    }
+                    onChange={(e) => {
+                      if (e.target.value !== '__CUSTOM__') setTimezone(e.target.value);
+                    }}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  >
+                    <option value="America/New_York">Eastern Time (America/New_York)</option>
+                    <option value="America/Chicago">Central Time (America/Chicago)</option>
+                    <option value="America/Denver">Mountain Time (America/Denver)</option>
+                    <option value="America/Phoenix">Arizona (America/Phoenix)</option>
+                    <option value="America/Los_Angeles">Pacific Time (America/Los_Angeles)</option>
+                    <option value="America/Toronto">Toronto (America/Toronto)</option>
+                    <option value="Europe/London">London (Europe/London)</option>
+                    <option value="Asia/Karachi">Pakistan (Asia/Karachi)</option>
+                    <option value="Asia/Dubai">Dubai (Asia/Dubai)</option>
+                    <option value="UTC">UTC</option>
+                    <option value="__CUSTOM__">Custom ({timezone})</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2 bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-300">Open Days &amp; Calendar Hours</span>
+                    <div className="flex items-center space-x-2 text-xs">
+                      <input
+                        type="time"
+                        value={openTime}
+                        onChange={(e) => setOpenTime(e.target.value)}
+                        className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"
+                      />
+                      <span className="text-slate-500">to</span>
+                      <input
+                        type="time"
+                        value={closeTime}
+                        onChange={(e) => setCloseTime(e.target.value)}
+                        className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { d: 1, label: 'Mon' },
+                      { d: 2, label: 'Tue' },
+                      { d: 3, label: 'Wed' },
+                      { d: 4, label: 'Thu' },
+                      { d: 5, label: 'Fri' },
+                      { d: 6, label: 'Sat' },
+                      { d: 0, label: 'Sun' },
+                    ].map(({ d, label }) => {
+                      const active = openDays.includes(d);
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() =>
+                            setOpenDays((prev) =>
+                              prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                            active
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                              : 'bg-slate-900 border-slate-800 text-slate-500'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {selectedIndustry === 'RESTAURANT' ? (

@@ -648,7 +648,7 @@ async function runCustomerReadinessTests() {
     });
     assert.strictEqual(pubConflict.status, 409, `R: Conflict must return 409, got ${pubConflict.status}`);
 
-    // External Google Calendar failure -> 503 fail-closed
+    // External Google Calendar failure must NOT block native public booking
     const origGcalBusy = IntegrationService.getGoogleCalendarBusyPeriods;
     IntegrationService.getGoogleCalendarBusyPeriods = async () => {
       throw new Error('Unable to verify external calendar availability: token expired');
@@ -661,7 +661,7 @@ async function runCustomerReadinessTests() {
         customerEmail: 'v6@example.com',
         startTime: '2027-03-11T15:00:00.000Z',
       });
-      assert.strictEqual(pubGcalErr.status, 503, `R: External calendar error must return 503, got ${pubGcalErr.status}`);
+      assert.strictEqual(pubGcalErr.status, 201, `R: Native public booking must succeed despite external calendar error, got ${pubGcalErr.status}: ${JSON.stringify(pubGcalErr.body)}`);
     } finally {
       IntegrationService.getGoogleCalendarBusyPeriods = origGcalBusy;
     }

@@ -13,8 +13,11 @@ import {
   LoginRequest,
   AuditAction,
   KnowledgeSourceType,
+  DayBusinessHours,
 } from '@onceclic/shared';
 import { PaddleBillingService } from './PaddleBillingService';
+import { AppointmentService, isGenuineServiceId } from './AppointmentService';
+import { isValidIanaTimezone, normalizeTimezone } from '../utils/timezone';
 import { KnowledgeService } from './KnowledgeService';
 import { AuditService } from './AuditService';
 import { ResendEmailService } from './ResendEmailService';
@@ -88,7 +91,8 @@ export class AuthService {
           params.industry,
           params.businessKnowledge,
           tx,
-          true
+          true,
+          params.timezone
         );
 
         await tx.execute(
@@ -259,26 +263,32 @@ export class AuthService {
     businessKnowledge: string;
     businessName?: string;
     address?: string;
+    timezone?: string;
     services?: any[];
     reservationSettings?: any;
+    businessHours?: DayBusinessHours[];
     openingHoursStr?: string;
   }): Promise<{ organization: Organization; trial: any }> {
     const normalizedIndustry = this.normalizeIndustry(params.industry);
+    const industrySlug = normalizedIndustry.toLowerCase();
     const validKnowledge = this.validateBusinessKnowledge(params.businessKnowledge);
+    const validTimezone =
+      params.timezone && isValidIanaTimezone(params.timezone) ? params.timezone.trim() : null;
 
     const userRecord = await db.getOne('SELECT email FROM users WHERE id = $1', [params.userId]);
     const email = userRecord?.email;
 
     // 1. Update organization details
-    if (params.businessName || params.address) {
+    if (params.businessName || params.address || validTimezone) {
       await db.execute(
         `UPDATE organizations
          SET business_type = $1,
              name = COALESCE($2, name),
              address = COALESCE($3, address),
+             timezone = COALESCE($4, timezone),
              updated_at = CURRENT_TIMESTAMP
-         WHERE id = $4`,
-        [normalizedIndustry, params.businessName || null, params.address || null, params.organizationId]
+         WHERE id = $5`,
+        [normalizedIndustry, params.businessName || null, params.address || null, validTimezone, params.organizationId]
       );
     } else {
       await db.execute(
@@ -290,20 +300,80 @@ export class AuthService {
       );
     }
 
-    // 2. Update business settings
-    if (params.services || params.reservationSettings) {
-      await db.execute(
-        `UPDATE business_settings
-         SET services = COALESCE($1, services),
-             reservation_settings = COALESCE($2, reservation_settings),
-             updated_at = CURRENT_TIMESTAMP
-         WHERE organization_id = $3`,
-        [
-          params.services ? JSON.stringify(params.services) : null,
-          params.reservationSettings ? (typeof params.reservationSettings === 'string' ? params.reservationSettings : JSON.stringify(params.reservationSettings)) : null,
-          params.organizationId,
-        ]
-      );
+    // 2. Normalize onboarding services & update business settings
+    const normalizedServices = Array.isArray(params.services)
+      ? params.services
+          .filter((s) => s && typeof s.name === 'string' && s.name.trim())
+          .map((s) => ({
+            ...s,
+            id: isGenuineServiceId(s.id) ? String(s.id).trim() : `srv_${uuidv4().slice(0, 8)}`,
+            name: String(s.name).trim(),
+            durationMinutes:
+              typeof s.durationMinutes === 'number' && Number.isFinite(s.durationMinutes) && s.durationMinutes > 0
+                ? Math.round(s.durationMinutes)
+                : 30,
+            price: typeof s.price === 'number' && Number.isFinite(s.price) ? s.price : Number(s.price) || 0,
+            isActive: s.isActive !== false,
+          }))
+      : null;
+
+    await db.execute(
+      `UPDATE business_settings
+       SET industry_type = $1,
+           services = COALESCE($2, services),
+           reservation_settings = COALESCE($3, reservation_settings),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE organization_id = $4`,
+      [
+        industrySlug,
+        normalizedServices && normalizedServices.length > 0 ? JSON.stringify(normalizedServices) : null,
+        params.reservationSettings ? (typeof params.reservationSettings === 'string' ? params.reservationSettings : JSON.stringify(params.reservationSettings)) : null,
+        params.organizationId,
+      ]
+    );
+
+    // Sync onboarding services into salon_services for Salon organizations so IDs always align
+    if (industrySlug === 'salon' && normalizedServices && normalizedServices.length > 0) {
+      for (const srv of normalizedServices) {
+        const existingSalonSrv = await db.getOne<{ id: string }>(
+          'SELECT id FROM salon_services WHERE organization_id = $1 AND id = $2',
+          [params.organizationId, srv.id]
+        );
+        if (!existingSalonSrv) {
+          await db.execute(
+            `INSERT INTO salon_services (
+               id, organization_id, name, description, price, duration_minutes, is_active, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+            [
+              srv.id,
+              params.organizationId,
+              srv.name,
+              srv.description || null,
+              srv.price,
+              srv.durationMinutes,
+              srv.isActive,
+            ]
+          );
+        }
+      }
+    }
+
+    // 2b. Synchronize structured businessHours / openingHoursStr -> availability_rules + business_settings.business_hours
+    if (Array.isArray(params.businessHours) && params.businessHours.length > 0) {
+      await AppointmentService.syncAvailabilityAndBusinessHours(params.organizationId, {
+        businessHours: params.businessHours,
+        seedMissingDays: true,
+      });
+    } else if (typeof params.openingHoursStr === 'string' && params.openingHoursStr.trim()) {
+      const parsedHours = AppointmentService.parseOpeningHoursToBusinessHours(params.openingHoursStr);
+      await AppointmentService.syncAvailabilityAndBusinessHours(params.organizationId, {
+        businessHours: parsedHours,
+        seedMissingDays: true,
+      });
+    } else {
+      await AppointmentService.syncAvailabilityAndBusinessHours(params.organizationId, {
+        seedMissingDays: true,
+      });
     }
 
     // 3. Update AI Employee instructions
@@ -420,7 +490,8 @@ export class AuthService {
     industryParam?: string,
     businessKnowledgeParam?: string,
     txDb: { query: typeof db.query; getOne: typeof db.getOne; execute: typeof db.execute } = db,
-    skipPostOnboardingSync: boolean = false
+    skipPostOnboardingSync: boolean = false,
+    timezoneParam?: string
   ): Promise<{ organization: Organization; membership: OrganizationMembership }> {
     const orgId = uuidv4();
     const businessName = businessNameParam || `${fullName || 'My'} Business`;
@@ -433,12 +504,13 @@ export class AuthService {
 
     const hasOnboardingData = industryParam && businessKnowledgeParam && businessKnowledgeParam.trim().length >= 15;
     const initialBusinessType = hasOnboardingData ? this.normalizeIndustry(industryParam) : 'ONBOARDING_REQUIRED';
+    const initialTimezone = normalizeTimezone(timezoneParam);
 
     // 1. Create Organization
     await txDb.execute(
       `INSERT INTO organizations (id, name, slug, business_type, timezone, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, 'UTC', TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      [orgId, businessName, slug, initialBusinessType]
+       VALUES ($1, $2, $3, $4, $5, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [orgId, businessName, slug, initialBusinessType, initialTimezone]
     );
 
     // 2. Create Membership (Owner)
@@ -502,13 +574,13 @@ export class AuthService {
       ]
     );
 
-    // 5. Create Default Availability Rules (Mon-Fri)
-    for (let day = 1; day <= 5; day++) {
+    // 5. Create Explicit 7-Day Availability Rules (Mon-Fri open 09:00-17:00, Sun/Sat closed)
+    for (const dayRule of defaultHours) {
       await txDb.execute(
         `INSERT INTO availability_rules (
            id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available, created_at, updated_at
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-        [uuidv4(), orgId, day, '09:00', '17:00', 30, 10, true]
+        [uuidv4(), orgId, dayRule.dayOfWeek, dayRule.openTime, dayRule.closeTime, 30, 10, !dayRule.isClosed]
       );
     }
 
@@ -533,7 +605,7 @@ export class AuthService {
       name: businessName,
       slug,
       businessType: initialBusinessType,
-      timezone: 'UTC',
+      timezone: initialTimezone,
       isActive: true,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),

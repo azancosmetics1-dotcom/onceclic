@@ -11,6 +11,9 @@ import {
   Appointment,
   AvailableSlot,
   AvailabilityRule,
+  CalendarBlock,
+  CalendarBlockType,
+  DayBusinessHours,
   Conversation,
   ConversationMessage,
   EmailConnection,
@@ -240,8 +243,10 @@ class ApiClient {
     businessKnowledge: string;
     businessName?: string;
     address?: string;
+    timezone?: string;
     services?: any[];
     reservationSettings?: any;
+    businessHours?: DayBusinessHours[];
     openingHoursStr?: string;
   }): Promise<{ organization: Organization; trial: any }> {
     return this.request('/orgs/onboarding', {
@@ -306,8 +311,12 @@ class ApiClient {
   }
 
   // Appointments
-  async getAppointments(status?: string): Promise<Appointment[]> {
-    const query = status ? `?status=${status}` : '';
+  async getAppointments(status?: string, startDate?: string, endDate?: string): Promise<Appointment[]> {
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (startDate) params.set('startDate', startDate);
+    if (endDate) params.set('endDate', endDate);
+    const query = params.toString() ? `?${params.toString()}` : '';
     return this.request(`/appointments${query}`);
   }
 
@@ -361,6 +370,36 @@ class ApiClient {
     return this.request('/appointments/rules', {
       method: 'PUT',
       body: JSON.stringify({ rules }),
+    });
+  }
+
+  async getCalendarBlocks(params?: { startDate?: string; endDate?: string; staffId?: string }): Promise<CalendarBlock[]> {
+    const qs = new URLSearchParams();
+    if (params?.startDate) qs.set('startDate', params.startDate);
+    if (params?.endDate) qs.set('endDate', params.endDate);
+    if (params?.staffId) qs.set('staffId', params.staffId);
+    const query = qs.toString() ? `?${qs.toString()}` : '';
+    return this.request(`/appointments/blocks${query}`);
+  }
+
+  async createCalendarBlock(data: {
+    title: string;
+    blockType?: CalendarBlockType;
+    startTime: string;
+    endTime: string;
+    staffId?: string;
+    isAllDay?: boolean;
+    notes?: string;
+  }): Promise<CalendarBlock> {
+    return this.request('/appointments/blocks', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteCalendarBlock(id: string): Promise<any> {
+    return this.request(`/appointments/blocks/${id}`, {
+      method: 'DELETE',
     });
   }
 

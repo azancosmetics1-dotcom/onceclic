@@ -400,15 +400,30 @@ export class SalonService {
       [orgId, staffId, dayStartISO, dayEndISO]
     );
 
-    const bookedIntervals = existingAppts.rows.map((a: any) => ({
+    const bookedIntervals: Array<{ start: number; end: number }> = existingAppts.rows.map((a: any) => ({
       start: new Date(a.start_time).getTime(),
       end: new Date(a.end_time).getTime(),
     }));
 
-    // Check external calendar busy periods (fails closed if active calendar errors)
-    const gcalBusy = await IntegrationService.getGoogleCalendarBusyPeriods(orgId, dayStartISO, dayEndISO);
-    if (gcalBusy && gcalBusy.length > 0) {
-      bookedIntervals.push(...gcalBusy);
+    // Include native org-wide and staff-specific calendar blocks / holidays
+    const nativeBlocks = await AppointmentService.getBlockingCalendarIntervals(
+      orgId,
+      dayStartISO,
+      dayEndISO,
+      staffId
+    );
+    if (nativeBlocks.length > 0) {
+      bookedIntervals.push(...nativeBlocks);
+    }
+
+    // Optional external calendar busy periods (non-blocking best-effort)
+    try {
+      const gcalBusy = await IntegrationService.getGoogleCalendarBusyPeriods(orgId, dayStartISO, dayEndISO);
+      if (gcalBusy && gcalBusy.length > 0) {
+        bookedIntervals.push(...gcalBusy);
+      }
+    } catch (err) {
+      console.warn('[SalonService] Non-blocking external calendar check failed during staff availability:', err);
     }
 
     // Generate slots in org's timezone -> UTC instants
@@ -532,16 +547,31 @@ export class SalonService {
     }
 
     let bookedRow: any;
+    const lockScopeKey = staffId
+      ? `appt_staff:${organizationId}:${staffId}`
+      : partySize !== undefined && partySize !== null
+      ? `appt_rest:${organizationId}`
+      : `appt_org:${organizationId}`;
+
     try {
       bookedRow = await db.withTransaction(async (tx) => {
+        // Acquire advisory lock FIRST so calendar block & overlap reads serialize atomically
+        await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [lockScopeKey]);
+
+        // Atomic native calendar block & holiday check (org-wide + staff-specific if staffId provided)
+        await AppointmentService.assertNoCalendarBlockConflict(
+          organizationId,
+          normalizedStartTime,
+          endTime,
+          staffId || null,
+          tx
+        );
+
         // BOOKING MODEL:
-        //   1. Staff-assigned (staffId provided): Serialize on staff lock & check staff overlap.
-        //   2. Restaurant (partySize provided, staffId null): Serialize on restaurant lock & check total party capacity.
-        //   3. Unassigned (both null): Serialize on same org-level lock & overlap check as AppointmentService.
+        //   1. Staff-assigned (staffId provided): Check staff overlap under staff lock.
+        //   2. Restaurant (partySize provided, staffId null): Check total party capacity under restaurant lock.
+        //   3. Unassigned (both null): Check org-level overlap + buffer under org lock.
         if (staffId) {
-          await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-            `appt_staff:${organizationId}:${staffId}`,
-          ]);
           const staffConflict = await tx.getOne(
             `SELECT id FROM appointments
              WHERE organization_id = $1
@@ -560,9 +590,6 @@ export class SalonService {
           if (!Number.isFinite(requestedParty) || requestedParty < 1) {
             throw new Error('Invalid party size.');
           }
-          await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-            `appt_rest:${organizationId}`,
-          ]);
           const bookingSettings = await tx.getOne<{ reservation_settings: any }>(
             'SELECT reservation_settings FROM business_settings WHERE organization_id = $1',
             [organizationId]
@@ -601,10 +628,15 @@ export class SalonService {
             );
           }
         } else {
-          // Unassigned org-level booking shares exact lock & conflict check with AppointmentService
-          await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-            `appt_org:${organizationId}`,
-          ]);
+          // Unassigned org-level booking shares exact lock, buffer & conflict check with AppointmentService
+          const bufferMinutes = await AppointmentService.getRuleBufferMinutes(
+            organizationId,
+            startMs,
+            timezone,
+            tx
+          );
+          const bufferedStart = new Date(startMs - bufferMinutes * 60000).toISOString();
+          const bufferedEnd = new Date(endMs + bufferMinutes * 60000).toISOString();
           const orgConflict = await tx.getOne(
             `SELECT id FROM appointments
              WHERE organization_id = $1
@@ -612,7 +644,7 @@ export class SalonService {
                AND start_time < $2
                AND end_time > $3
              FOR UPDATE`,
-            [organizationId, endTime, normalizedStartTime]
+            [organizationId, bufferedEnd, bufferedStart]
           );
           if (orgConflict) {
             throw new Error('This appointment slot has already been booked. Please choose another time.');

@@ -1,5 +1,15 @@
 import { db } from '../db';
-import { Appointment, AppointmentSource, AppointmentStatus, AvailableSlot, AuditAction } from '@onceclic/shared';
+import {
+  Appointment,
+  AppointmentSource,
+  AppointmentStatus,
+  AvailableSlot,
+  AuditAction,
+  AvailabilityRule,
+  CalendarBlock,
+  CalendarBlockType,
+  DayBusinessHours,
+} from '@onceclic/shared';
 import { AuditService } from './AuditService';
 import { IntegrationService } from './IntegrationService';
 import { ResendEmailService } from './ResendEmailService';
@@ -454,9 +464,587 @@ export class AppointmentService {
     return meta;
   }
 
+  private static formatCalendarBlock(row: any): CalendarBlock {
+    return {
+      id: row.id,
+      organizationId: row.organizationId ?? row.organization_id,
+      staffId: row.staffId ?? row.staff_id ?? null,
+      blockType: (row.blockType ?? row.block_type ?? 'BUSINESS_BLOCK') as CalendarBlockType,
+      title: row.title,
+      notes: row.notes ?? undefined,
+      startTime: row.startTime instanceof Date ? row.startTime.toISOString() : String(row.startTime ?? row.start_time),
+      endTime: row.endTime instanceof Date ? row.endTime.toISOString() : String(row.endTime ?? row.end_time),
+      isAllDay: Boolean(row.isAllDay ?? row.is_all_day),
+      createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt ?? row.created_at),
+      updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : String(row.updatedAt ?? row.updated_at),
+    };
+  }
+
+  static async listCalendarBlocks(params: {
+    organizationId: string;
+    startDate?: string;
+    endDate?: string;
+    staffId?: string;
+  }): Promise<CalendarBlock[]> {
+    const org = await db.getOne<{ timezone?: string }>('SELECT timezone FROM organizations WHERE id = $1', [
+      params.organizationId,
+    ]);
+    const tz = normalizeTimezone(org?.timezone);
+
+    let sql = `
+      SELECT id, organization_id as "organizationId", staff_id as "staffId", block_type as "blockType",
+             title, notes, start_time as "startTime", end_time as "endTime",
+             is_all_day as "isAllDay", created_at as "createdAt", updated_at as "updatedAt"
+      FROM calendar_blocks
+      WHERE organization_id = $1
+    `;
+    const queryParams: any[] = [params.organizationId];
+
+    if (params.staffId) {
+      queryParams.push(params.staffId);
+      sql += ` AND staff_id = $${queryParams.length}`;
+    }
+
+    if (params.startDate) {
+      let startIso: string | undefined;
+      if (isValidDateStr(params.startDate)) {
+        startIso = getLocalDayUtcBounds(params.startDate, tz)?.dayStartISO;
+      } else {
+        const ms = new Date(params.startDate).getTime();
+        if (!isNaN(ms)) startIso = new Date(ms).toISOString();
+      }
+      if (startIso) {
+        queryParams.push(startIso);
+        sql += ` AND end_time > $${queryParams.length}`;
+      }
+    }
+
+    if (params.endDate) {
+      let endIso: string | undefined;
+      if (isValidDateStr(params.endDate)) {
+        endIso = getLocalDayUtcBounds(params.endDate, tz)?.dayEndISO;
+      } else {
+        const ms = new Date(params.endDate).getTime();
+        if (!isNaN(ms)) endIso = new Date(ms).toISOString();
+      }
+      if (endIso) {
+        queryParams.push(endIso);
+        sql += ` AND start_time <= $${queryParams.length}`;
+      }
+    }
+
+    sql += ' ORDER BY start_time ASC';
+    const res = await db.query(sql, queryParams);
+    return (res.rows || []).map((r) => this.formatCalendarBlock(r));
+  }
+
+  static async createCalendarBlock(params: {
+    organizationId: string;
+    staffId?: string | null;
+    blockType?: CalendarBlockType;
+    title: string;
+    notes?: string;
+    startTime: string;
+    endTime: string;
+    isAllDay?: boolean;
+  }): Promise<CalendarBlock> {
+    const title = typeof params.title === 'string' ? params.title.trim() : '';
+    if (!title) {
+      throw new Error('Calendar block title is required.');
+    }
+
+    const startMs = new Date(params.startTime).getTime();
+    const endMs = new Date(params.endTime).getTime();
+    if (isNaN(startMs) || isNaN(endMs)) {
+      throw new Error('Valid startTime and endTime are required.');
+    }
+    if (endMs <= startMs) {
+      throw new Error('Calendar block endTime must be after startTime.');
+    }
+
+    const cleanStaffId = typeof params.staffId === 'string' && params.staffId.trim() ? params.staffId.trim() : null;
+    if (cleanStaffId) {
+      const staff = await db.getOne<{ id: string }>(
+        'SELECT id FROM salon_staff WHERE organization_id = $1 AND id = $2',
+        [params.organizationId, cleanStaffId]
+      );
+      if (!staff) {
+        throw new Error('Selected staff member was not found for this organization.');
+      }
+    }
+
+    const allowedTypes: CalendarBlockType[] = ['BUSINESS_BLOCK', 'HOLIDAY', 'STAFF_TIME_OFF'];
+    const blockType: CalendarBlockType =
+      params.blockType && allowedTypes.includes(params.blockType)
+        ? params.blockType
+        : cleanStaffId
+        ? 'STAFF_TIME_OFF'
+        : 'BUSINESS_BLOCK';
+
+    const id = uuidv4();
+    const startIso = new Date(startMs).toISOString();
+    const endIso = new Date(endMs).toISOString();
+    const isAllDay = Boolean(params.isAllDay);
+
+    // Serialize block creation with active booking locks in canonical sorted key order
+    // (single-lock booking transactions + canonically ordered multi-lock org block creation prevents deadlocks).
+    const lockKeys: string[] = [];
+    if (cleanStaffId) {
+      lockKeys.push(`appt_staff:${params.organizationId}:${cleanStaffId}`);
+    } else {
+      lockKeys.push(`appt_org:${params.organizationId}`);
+      lockKeys.push(`appt_rest:${params.organizationId}`);
+      try {
+        const staffRows = await db.query<{ id: string }>(
+          'SELECT id FROM salon_staff WHERE organization_id = $1',
+          [params.organizationId]
+        );
+        for (const row of staffRows.rows || []) {
+          if (row?.id) lockKeys.push(`appt_staff:${params.organizationId}:${row.id}`);
+        }
+      } catch (err: any) {
+        const msg = String(err?.message || '');
+        if (!(err?.code === '42P01' || /relation\s+.*salon_staff.*\s+does not exist|no such table/i.test(msg))) {
+          throw err;
+        }
+      }
+      lockKeys.sort();
+    }
+
+    await db.withTransaction(async (tx) => {
+      for (const key of lockKeys) {
+        await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
+      }
+
+      await tx.execute(
+        `INSERT INTO calendar_blocks (
+           id, organization_id, staff_id, block_type, title, notes,
+           start_time, end_time, is_all_day, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+        [
+          id,
+          params.organizationId,
+          cleanStaffId,
+          blockType,
+          title,
+          params.notes?.trim() || null,
+          startIso,
+          endIso,
+          isAllDay,
+        ]
+      );
+    });
+
+    const created = await db.getOne(
+      `SELECT id, organization_id as "organizationId", staff_id as "staffId", block_type as "blockType",
+              title, notes, start_time as "startTime", end_time as "endTime",
+              is_all_day as "isAllDay", created_at as "createdAt", updated_at as "updatedAt"
+       FROM calendar_blocks WHERE organization_id = $1 AND id = $2`,
+      [params.organizationId, id]
+    );
+    return this.formatCalendarBlock(created!);
+  }
+
+  static async deleteCalendarBlock(organizationId: string, blockId: string): Promise<void> {
+    const existing = await db.getOne<{ id: string }>(
+      'SELECT id FROM calendar_blocks WHERE organization_id = $1 AND id = $2',
+      [organizationId, blockId]
+    );
+    if (!existing) {
+      throw new Error('Calendar block not found.');
+    }
+    await db.execute('DELETE FROM calendar_blocks WHERE organization_id = $1 AND id = $2', [
+      organizationId,
+      blockId,
+    ]);
+  }
+
+  static async getBlockingCalendarIntervals(
+    organizationId: string,
+    windowStartIso: string,
+    windowEndIso: string,
+    staffId?: string | null,
+    executor: { query: typeof db.query } = db
+  ): Promise<Array<{ start: number; end: number; title: string; blockType: string; staffId?: string | null }>> {
+    const res = await executor.query<{
+      id: string;
+      staff_id?: string | null;
+      block_type: string;
+      title: string;
+      start_time: any;
+      end_time: any;
+    }>(
+      `SELECT id, staff_id, block_type, title, start_time, end_time
+       FROM calendar_blocks
+       WHERE organization_id = $1
+         AND start_time < $2
+         AND end_time > $3`,
+      [organizationId, windowEndIso, windowStartIso]
+    );
+
+    const blocks = res.rows || [];
+    return blocks
+      .filter((b) => {
+        if (!b.staff_id) return true; // org-wide block / holiday applies to all bookings
+        return Boolean(staffId && b.staff_id === staffId);
+      })
+      .map((b) => ({
+        start: new Date(b.start_time).getTime(),
+        end: new Date(b.end_time).getTime(),
+        title: b.title || 'Blocked',
+        blockType: b.block_type || 'BUSINESS_BLOCK',
+        staffId: b.staff_id ?? null,
+      }));
+  }
+
+  static async assertNoCalendarBlockConflict(
+    organizationId: string,
+    startIso: string,
+    endIso: string,
+    staffId?: string | null,
+    executor: { query: typeof db.query } = db
+  ): Promise<void> {
+    const blocking = await this.getBlockingCalendarIntervals(
+      organizationId,
+      startIso,
+      endIso,
+      staffId,
+      executor
+    );
+    if (blocking.length > 0) {
+      throw new Error(
+        `This appointment time conflicts with a calendar block (${blocking[0].title}) and is not available.`
+      );
+    }
+  }
+
+  static async getRuleBufferMinutes(
+    organizationId: string,
+    startMs: number,
+    timezone: string,
+    executor: { getOne: typeof db.getOne } = db
+  ): Promise<number> {
+    const localDateStr = getLocalDateString(new Date(startMs), timezone);
+    const localDayOfWeek = getDateStrWeekday(localDateStr);
+    const rule = await executor.getOne<{ buffer_minutes?: number }>(
+      'SELECT buffer_minutes FROM availability_rules WHERE organization_id = $1 AND day_of_week = $2',
+      [organizationId, localDayOfWeek]
+    );
+    const buf = Number(rule?.buffer_minutes);
+    return Number.isFinite(buf) && buf > 0 ? Math.round(buf) : 0;
+  }
+
+  static getDefaultBusinessHours(): DayBusinessHours[] {
+    return [
+      { dayOfWeek: 0, openTime: '09:00', closeTime: '17:00', isClosed: true },
+      { dayOfWeek: 1, openTime: '09:00', closeTime: '17:00', isClosed: false },
+      { dayOfWeek: 2, openTime: '09:00', closeTime: '17:00', isClosed: false },
+      { dayOfWeek: 3, openTime: '09:00', closeTime: '17:00', isClosed: false },
+      { dayOfWeek: 4, openTime: '09:00', closeTime: '17:00', isClosed: false },
+      { dayOfWeek: 5, openTime: '09:00', closeTime: '17:00', isClosed: false },
+      { dayOfWeek: 6, openTime: '09:00', closeTime: '17:00', isClosed: true },
+    ];
+  }
+
+  static normalizeDayBusinessHours(
+    input: Array<Partial<DayBusinessHours> & { isOpen?: boolean }> | undefined | null,
+    fallback: DayBusinessHours[] = this.getDefaultBusinessHours()
+  ): DayBusinessHours[] {
+    const byDay = new Map<number, DayBusinessHours>();
+    for (const def of fallback) {
+      byDay.set(def.dayOfWeek, { ...def });
+    }
+    if (Array.isArray(input)) {
+      for (const item of input) {
+        const d = Number(item?.dayOfWeek);
+        if (!Number.isInteger(d) || d < 0 || d > 6) continue;
+        const base = byDay.get(d) || { dayOfWeek: d, openTime: '09:00', closeTime: '17:00', isClosed: d === 0 || d === 6 };
+        const openTime =
+          typeof item.openTime === 'string' && /^\d{2}:\d{2}$/.test(item.openTime.trim())
+            ? item.openTime.trim()
+            : base.openTime;
+        const closeTime =
+          typeof item.closeTime === 'string' && /^\d{2}:\d{2}$/.test(item.closeTime.trim())
+            ? item.closeTime.trim()
+            : base.closeTime;
+        const isClosed =
+          item.isClosed !== undefined
+            ? Boolean(item.isClosed)
+            : item.isOpen !== undefined
+            ? !Boolean(item.isOpen)
+            : base.isClosed;
+        byDay.set(d, { dayOfWeek: d, openTime, closeTime, isClosed });
+      }
+    }
+    return [0, 1, 2, 3, 4, 5, 6].map((d) => byDay.get(d)!);
+  }
+
+  static parseOpeningHoursToBusinessHours(
+    openingHoursStr?: string,
+    defaultHours: DayBusinessHours[] = this.getDefaultBusinessHours()
+  ): DayBusinessHours[] {
+    if (!openingHoursStr || typeof openingHoursStr !== 'string' || !openingHoursStr.trim()) {
+      return this.normalizeDayBusinessHours(defaultHours);
+    }
+    const text = openingHoursStr.trim();
+    const dayLookup: Array<[RegExp, number]> = [
+      [/\bsun(?:day)?s?\b/i, 0],
+      [/\bmon(?:day)?s?\b/i, 1],
+      [/\btue(?:sday)?s?\b/i, 2],
+      [/\bwed(?:nesday)?s?\b/i, 3],
+      [/\bthu(?:rsday)?s?\b/i, 4],
+      [/\bfri(?:day)?s?\b/i, 5],
+      [/\bsat(?:urday)?s?\b/i, 6],
+    ];
+
+    const resolveDayIdx = (token: string): number | null => {
+      for (const [re, idx] of dayLookup) {
+        if (re.test(token)) return idx;
+      }
+      return null;
+    };
+
+    const parseTime24 = (raw: string): string | null => {
+      const m = raw.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i);
+      if (!m) return null;
+      let h = parseInt(m[1], 10);
+      const min = m[2] ? parseInt(m[2], 10) : 0;
+      const meridiem = m[3]?.toLowerCase();
+      if (min < 0 || min > 59) return null;
+      if (meridiem) {
+        if (h < 1 || h > 12) return null;
+        if (meridiem === 'pm' && h !== 12) h += 12;
+        if (meridiem === 'am' && h === 12) h = 0;
+      } else if (h < 0 || h > 23) {
+        return null;
+      }
+      return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+    };
+
+    // Determine open days
+    let openDays: Set<number> | null = null;
+    const rangeMatch = text.match(
+      /\b(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\s*(?:to|through|thru|-|–)\s*(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i
+    );
+    if (rangeMatch) {
+      const startDay = resolveDayIdx(rangeMatch[1]);
+      const endDay = resolveDayIdx(rangeMatch[2]);
+      if (startDay !== null && endDay !== null) {
+        openDays = new Set<number>();
+        let d = startDay;
+        for (let i = 0; i < 7; i++) {
+          openDays.add(d);
+          if (d === endDay) break;
+          d = (d + 1) % 7;
+        }
+      }
+    } else if (/\b(?:daily|every\s*day|7\s*days)\b/i.test(text)) {
+      openDays = new Set<number>([0, 1, 2, 3, 4, 5, 6]);
+    } else {
+      const mentioned = new Set<number>();
+      for (const [re, idx] of dayLookup) {
+        if (re.test(text)) mentioned.add(idx);
+      }
+      if (mentioned.size > 0) openDays = mentioned;
+    }
+
+    // Determine open/close hours
+    let openTime = '09:00';
+    let closeTime = '17:00';
+    const timeRangeMatch = text.match(
+      /(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*(?:-|–|to|until)\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i
+    );
+    if (timeRangeMatch) {
+      const t1 = parseTime24(timeRangeMatch[1]);
+      const t2 = parseTime24(timeRangeMatch[2]);
+      if (t1 && t2 && t1 < t2) {
+        openTime = t1;
+        closeTime = t2;
+      }
+    }
+
+    if (!openDays) {
+      openDays = new Set<number>([1, 2, 3, 4, 5]);
+    }
+
+    return [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+      dayOfWeek: d,
+      openTime,
+      closeTime,
+      isClosed: !openDays!.has(d),
+    }));
+  }
+
+  static async syncAvailabilityAndBusinessHours(
+    organizationId: string,
+    params: {
+      rules?: Array<Partial<AvailabilityRule>>;
+      businessHours?: Array<Partial<DayBusinessHours> & { isOpen?: boolean }>;
+      slotDurationMinutes?: number;
+      bufferMinutes?: number;
+      seedMissingDays?: boolean;
+    },
+    executor: { query: typeof db.query; getOne: typeof db.getOne; execute: typeof db.execute } = db
+  ): Promise<void> {
+    const existingRulesRes = await executor.query<any>(
+      'SELECT id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available FROM availability_rules WHERE organization_id = $1',
+      [organizationId]
+    );
+    const existingByDay = new Map<number, any>();
+    for (const row of existingRulesRes.rows || []) {
+      existingByDay.set(Number(row.day_of_week), row);
+    }
+
+    if (Array.isArray(params.rules) && params.rules.length > 0) {
+      for (const r of params.rules) {
+        const d = Number(r.dayOfWeek);
+        if (!Number.isInteger(d) || d < 0 || d > 6) continue;
+        const existing = existingByDay.get(d);
+        const startTime =
+          typeof r.startTime === 'string' && /^\d{2}:\d{2}$/.test(r.startTime.trim())
+            ? r.startTime.trim()
+            : existing?.start_time || '09:00';
+        const endTime =
+          typeof r.endTime === 'string' && /^\d{2}:\d{2}$/.test(r.endTime.trim())
+            ? r.endTime.trim()
+            : existing?.end_time || '17:00';
+        const slotDur =
+          typeof r.slotDurationMinutes === 'number' && Number.isFinite(r.slotDurationMinutes) && r.slotDurationMinutes > 0
+            ? Math.round(r.slotDurationMinutes)
+            : existing?.slot_duration_minutes || params.slotDurationMinutes || 30;
+        const bufMin =
+          typeof r.bufferMinutes === 'number' && Number.isFinite(r.bufferMinutes) && r.bufferMinutes >= 0
+            ? Math.round(r.bufferMinutes)
+            : existing?.buffer_minutes ?? params.bufferMinutes ?? 10;
+        const isAvailable = r.isAvailable !== undefined ? Boolean(r.isAvailable) : Boolean(existing?.is_available ?? true);
+
+        if (existing) {
+          await executor.execute(
+            `UPDATE availability_rules
+             SET start_time = $1, end_time = $2, slot_duration_minutes = $3,
+                 buffer_minutes = $4, is_available = $5, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $6`,
+            [startTime, endTime, slotDur, bufMin, isAvailable, existing.id]
+          );
+        } else {
+          await executor.execute(
+            `INSERT INTO availability_rules (
+               id, organization_id, day_of_week, start_time, end_time,
+               slot_duration_minutes, buffer_minutes, is_available, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+            [uuidv4(), organizationId, d, startTime, endTime, slotDur, bufMin, isAvailable]
+          );
+        }
+        existingByDay.set(d, {
+          day_of_week: d,
+          start_time: startTime,
+          end_time: endTime,
+          slot_duration_minutes: slotDur,
+          buffer_minutes: bufMin,
+          is_available: isAvailable,
+        });
+      }
+    } else if (Array.isArray(params.businessHours) && params.businessHours.length > 0) {
+      const normalized = this.normalizeDayBusinessHours(
+        params.businessHours,
+        [0, 1, 2, 3, 4, 5, 6].map((d) => {
+          const ex = existingByDay.get(d);
+          return {
+            dayOfWeek: d,
+            openTime: ex?.start_time || '09:00',
+            closeTime: ex?.end_time || '17:00',
+            isClosed: ex ? !ex.is_available : d === 0 || d === 6,
+          };
+        })
+      );
+
+      for (const dayEntry of normalized) {
+        const d = dayEntry.dayOfWeek;
+        const existing = existingByDay.get(d);
+        const isAvailable = !dayEntry.isClosed;
+        const slotDur = existing?.slot_duration_minutes || params.slotDurationMinutes || 30;
+        const bufMin = existing?.buffer_minutes ?? params.bufferMinutes ?? 10;
+
+        if (existing) {
+          await executor.execute(
+            `UPDATE availability_rules
+             SET start_time = $1, end_time = $2, is_available = $3, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $4`,
+            [dayEntry.openTime, dayEntry.closeTime, isAvailable, existing.id]
+          );
+        } else {
+          await executor.execute(
+            `INSERT INTO availability_rules (
+               id, organization_id, day_of_week, start_time, end_time,
+               slot_duration_minutes, buffer_minutes, is_available, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+            [uuidv4(), organizationId, d, dayEntry.openTime, dayEntry.closeTime, slotDur, bufMin, isAvailable]
+          );
+        }
+        existingByDay.set(d, {
+          day_of_week: d,
+          start_time: dayEntry.openTime,
+          end_time: dayEntry.closeTime,
+          slot_duration_minutes: slotDur,
+          buffer_minutes: bufMin,
+          is_available: isAvailable,
+        });
+      }
+    }
+
+    if (params.seedMissingDays) {
+      for (const def of this.getDefaultBusinessHours()) {
+        if (!existingByDay.has(def.dayOfWeek)) {
+          await executor.execute(
+            `INSERT INTO availability_rules (
+               id, organization_id, day_of_week, start_time, end_time,
+               slot_duration_minutes, buffer_minutes, is_available, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+            [
+              uuidv4(),
+              organizationId,
+              def.dayOfWeek,
+              def.openTime,
+              def.closeTime,
+              params.slotDurationMinutes || 30,
+              params.bufferMinutes ?? 10,
+              !def.isClosed,
+            ]
+          );
+          existingByDay.set(def.dayOfWeek, {
+            day_of_week: def.dayOfWeek,
+            start_time: def.openTime,
+            end_time: def.closeTime,
+            is_available: !def.isClosed,
+          });
+        }
+      }
+    }
+
+    const synchronizedHours: DayBusinessHours[] = [0, 1, 2, 3, 4, 5, 6].map((d) => {
+      const rule = existingByDay.get(d);
+      if (rule) {
+        return {
+          dayOfWeek: d,
+          openTime: rule.start_time || '09:00',
+          closeTime: rule.end_time || '17:00',
+          isClosed: !rule.is_available,
+        };
+      }
+      return { dayOfWeek: d, openTime: '09:00', closeTime: '17:00', isClosed: d === 0 || d === 6 };
+    });
+
+    await executor.execute(
+      `UPDATE business_settings
+       SET business_hours = $1, updated_at = CURRENT_TIMESTAMP
+       WHERE organization_id = $2`,
+      [JSON.stringify(synchronizedHours), organizationId]
+    );
+  }
+
   /**
    * Verify requested UTC window [startMs, endMs) is in the future, within organization
-   * operating hours (in `timezone`), and free of external Google Calendar conflicts (fail-closed).
+   * operating hours (in `timezone`), free of native calendar blocks, and checked against optional Google Calendar sync.
    */
   static async verifySlotWithinHoursAndExternalCalendar(params: {
     organizationId: string;
@@ -492,24 +1080,25 @@ export class AppointmentService {
         'SELECT is_active, working_days, working_hours_start, working_hours_end FROM salon_staff WHERE organization_id = $1 AND id = $2',
         [params.organizationId, params.staffId]
       );
-      if (staff) {
-        if (!staff.is_active) {
-          throw new Error('The requested staff member is inactive.');
-        }
-        const workingDays: number[] =
-          typeof staff.working_days === 'string'
-            ? JSON.parse(staff.working_days)
-            : Array.isArray(staff.working_days)
-            ? staff.working_days
-            : [];
-        if (!workingDays.includes(localDayOfWeek)) {
-          throw new Error('The requested date is outside staff working days.');
-        }
-        const [openH, openM] = String(staff.working_hours_start || '09:00').split(':').map(Number);
-        const [closeH, closeM] = String(staff.working_hours_end || '18:00').split(':').map(Number);
-        if (startMinLocal < openH * 60 + openM || endMinLocal > closeH * 60 + closeM) {
-          throw new Error('The requested appointment time is outside staff working hours.');
-        }
+      if (!staff) {
+        throw new Error('The requested staff member was not found.');
+      }
+      if (!staff.is_active) {
+        throw new Error('The requested staff member is inactive.');
+      }
+      const workingDays: number[] =
+        typeof staff.working_days === 'string'
+          ? JSON.parse(staff.working_days)
+          : Array.isArray(staff.working_days)
+          ? staff.working_days
+          : [];
+      if (!workingDays.includes(localDayOfWeek)) {
+        throw new Error('The requested date is outside staff working days.');
+      }
+      const [openH, openM] = String(staff.working_hours_start || '09:00').split(':').map(Number);
+      const [closeH, closeM] = String(staff.working_hours_end || '18:00').split(':').map(Number);
+      if (startMinLocal < openH * 60 + openM || endMinLocal > closeH * 60 + closeM) {
+        throw new Error('The requested appointment time is outside staff working hours.');
       }
     } else {
       const rule = await db.getOne<{
@@ -522,28 +1111,41 @@ export class AppointmentService {
         [params.organizationId, localDayOfWeek]
       );
 
-      if (rule) {
-        if (!rule.is_available) {
-          throw new Error('The requested date is outside business operating hours.');
-        }
-        bufferMinutes = rule.buffer_minutes || 0;
-        const [openH, openM] = rule.start_time.split(':').map(Number);
-        const [closeH, closeM] = rule.end_time.split(':').map(Number);
-        if (startMinLocal < openH * 60 + openM || endMinLocal > closeH * 60 + closeM) {
-          throw new Error('The requested appointment time is outside business operating hours.');
-        }
+      // Fail closed when no rule exists for the weekday or day is marked closed
+      if (!rule || !rule.is_available) {
+        throw new Error('The requested date is outside business operating hours.');
+      }
+      bufferMinutes = rule.buffer_minutes || 0;
+      const [openH, openM] = rule.start_time.split(':').map(Number);
+      const [closeH, closeM] = rule.end_time.split(':').map(Number);
+      if (startMinLocal < openH * 60 + openM || endMinLocal > closeH * 60 + closeM) {
+        throw new Error('The requested appointment time is outside business operating hours.');
       }
     }
 
-    // External calendar check (fails closed if connected calendar returns an error)
+    // Native calendar blocks & holidays check (org-wide + staff-specific if staffId provided)
+    await this.assertNoCalendarBlockConflict(
+      params.organizationId,
+      new Date(params.startMs).toISOString(),
+      new Date(params.endMs).toISOString(),
+      params.staffId
+    );
+
+    // Optional external Google Calendar check (best-effort; never blocks native booking on outage/expired token)
     const bufferMs = bufferMinutes * 60000;
     const busyCheckStart = new Date(params.startMs - bufferMs).toISOString();
     const busyCheckEnd = new Date(params.endMs + bufferMs).toISOString();
-    const gcalBusy = await IntegrationService.getGoogleCalendarBusyPeriods(
-      params.organizationId,
-      busyCheckStart,
-      busyCheckEnd
-    );
+    let gcalBusy: Array<{ start: number; end: number }> = [];
+    try {
+      gcalBusy = await IntegrationService.getGoogleCalendarBusyPeriods(
+        params.organizationId,
+        busyCheckStart,
+        busyCheckEnd
+      );
+    } catch (err) {
+      console.warn('[AppointmentService] Non-blocking external calendar check failed:', err);
+      gcalBusy = [];
+    }
     const filteredBusy = params.excludeBusyInterval
       ? gcalBusy.filter(
           (busy) =>
@@ -647,18 +1249,30 @@ export class AppointmentService {
       partySize: Number(a.party_size) > 0 ? Number(a.party_size) : 1,
     }));
 
-    // 3. Fetch Google Calendar busy periods (if connected — fails closed when active calendar errors)
-    const externalBusyIntervals: Array<{ start: number; end: number }> = [];
-    const gcalBusy = await IntegrationService.getGoogleCalendarBusyPeriods(
+    // 3. Fetch native org-wide calendar blocks / holidays
+    const nativeBlockIntervals = await this.getBlockingCalendarIntervals(
       organizationId,
       dayStartISO,
-      dayEndISO
+      dayEndISO,
+      null
     );
-    if (gcalBusy && gcalBusy.length > 0) {
-      externalBusyIntervals.push(...gcalBusy);
+
+    // 4. Fetch optional Google Calendar busy periods (non-blocking best-effort)
+    const externalBusyIntervals: Array<{ start: number; end: number }> = [];
+    try {
+      const gcalBusy = await IntegrationService.getGoogleCalendarBusyPeriods(
+        organizationId,
+        dayStartISO,
+        dayEndISO
+      );
+      if (gcalBusy && gcalBusy.length > 0) {
+        externalBusyIntervals.push(...gcalBusy);
+      }
+    } catch (err) {
+      console.warn('[AppointmentService] Non-blocking external calendar check failed during slot listing:', err);
     }
 
-    // 4. Generate candidate slots in org's timezone -> UTC instants
+    // 5. Generate candidate slots in org's timezone -> UTC instants
     const slots: AvailableSlot[] = [];
     let currentMin = startMinutesOfDay;
     const partyNeeded = requestedPartySize && requestedPartySize >= 1 ? Math.round(requestedPartySize) : 1;
@@ -674,6 +1288,10 @@ export class AppointmentService {
           const slotEndMs = slotStartMs + slotDuration * 60000;
           const slotEndISO = new Date(slotEndMs).toISOString();
 
+          const hasNativeBlockConflict = nativeBlockIntervals.some(
+            (block) => slotStartMs < block.end && slotEndMs > block.start
+          );
+
           const hasExternalConflict = externalBusyIntervals.some((busy) => {
             const busyStart = busy.start - buffer * 60000;
             const busyEnd = busy.end + buffer * 60000;
@@ -686,7 +1304,7 @@ export class AppointmentService {
             return slotStartMs < bookedWithBufferEnd && slotEndMs > bookedWithBufferStart;
           });
 
-          let hasConflict = hasExternalConflict;
+          let hasConflict = hasNativeBlockConflict || hasExternalConflict;
           if (!hasConflict) {
             if (isRestaurant) {
               const occupiedSeats = overlappingInternal.reduce((sum, b) => sum + b.partySize, 0);
@@ -798,13 +1416,26 @@ export class AppointmentService {
           `appt_org:${params.organizationId}`,
         ]);
 
+        // Atomic native calendar block check
+        await this.assertNoCalendarBlockConflict(
+          params.organizationId,
+          normalizedStartTime,
+          calculatedEndTime,
+          null,
+          tx
+        );
+
+        const bufferMinutes = await this.getRuleBufferMinutes(params.organizationId, startMs, timezone, tx);
+        const bufferedStart = new Date(startMs - bufferMinutes * 60000).toISOString();
+        const bufferedEnd = new Date(endMs + bufferMinutes * 60000).toISOString();
+
         const conflicts = await tx.query(
           `SELECT id, customer_name, start_time, end_time FROM appointments
            WHERE organization_id = $1
              AND status IN ('CONFIRMED', 'REQUESTED')
              AND start_time < $2 AND end_time > $3
            FOR UPDATE`,
-          [params.organizationId, calculatedEndTime, normalizedStartTime]
+          [params.organizationId, bufferedEnd, bufferedStart]
         );
 
         if (conflicts.rowCount > 0) {
@@ -840,7 +1471,7 @@ export class AppointmentService {
         );
 
         const appointment = await tx.getOne<Appointment>(
-          `SELECT id, organization_id as "organizationId", service_id as "serviceId", service_name as "serviceName",
+          `SELECT id, organization_id as "organizationId", staff_id as "staffId", service_id as "serviceId", service_name as "serviceName",
                   customer_name as "customerName", customer_email as "customerEmail", customer_phone as "customerPhone",
                   start_time as "startTime", end_time as "endTime", party_size as "partySize", status, notes,
                   conversation_id as "conversationId", source, google_calendar_event_id as "googleCalendarEventId",
@@ -1172,10 +1803,18 @@ export class AppointmentService {
       ? `appt_rest:${params.organizationId}`
       : `appt_org:${params.organizationId}`;
 
-    // Atomic transactional lock + conflict check + update
+    // Atomic transactional lock + native calendar block + conflict check + update
     try {
       await db.withTransaction(async (tx) => {
         await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [lockScopeKey]);
+
+        await this.assertNoCalendarBlockConflict(
+          params.organizationId,
+          normalizedNewStartTime,
+          calculatedEndTime,
+          existing.staffId,
+          tx
+        );
 
         if (existing.staffId) {
           const staffConflicts = await tx.query(
@@ -1224,6 +1863,9 @@ export class AppointmentService {
             throw new Error('The requested new appointment slot is not available. Please choose another time.');
           }
         } else {
+          const bufferMinutes = await this.getRuleBufferMinutes(params.organizationId, startMs, timezone, tx);
+          const bufferedStart = new Date(startMs - bufferMinutes * 60000).toISOString();
+          const bufferedEnd = new Date(endMs + bufferMinutes * 60000).toISOString();
           const conflicts = await tx.query(
             `SELECT id FROM appointments
              WHERE organization_id = $1
@@ -1231,7 +1873,7 @@ export class AppointmentService {
                AND status IN ('CONFIRMED', 'REQUESTED')
                AND start_time < $3 AND end_time > $4
              FOR UPDATE`,
-            [params.organizationId, params.appointmentId, calculatedEndTime, normalizedNewStartTime]
+            [params.organizationId, params.appointmentId, bufferedEnd, bufferedStart]
           );
           if (conflicts.rowCount > 0) {
             throw new Error('The requested new appointment slot is not available. Please choose another time.');
@@ -1259,7 +1901,7 @@ export class AppointmentService {
       throw err;
     }
 
-    // Update Google Calendar event BEFORE declaring success or dispatching confirmation email
+    // Best-effort optional Google Calendar event update — never rolls back native reschedule on failure
     if (existing.googleCalendarEventId) {
       let gcalSyncResult: { success: boolean; error?: string };
       try {
@@ -1279,38 +1921,23 @@ export class AppointmentService {
 
       if (!gcalSyncResult?.success) {
         const syncErrMsg = gcalSyncResult?.error || 'Failed to update external Google Calendar event.';
-        await db.withTransaction(async (tx) => {
-          await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [lockScopeKey]);
-          await tx.execute(
-            `UPDATE appointments
-             SET start_time = $1,
-                 end_time = $2,
-                 status = $3,
-                 calendar_sync_status = 'FAILED',
-                 calendar_sync_error = $4,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE organization_id = $5 AND id = $6`,
-            [
-              oldStartTime,
-              existing.endTime,
-              existing.status,
-              syncErrMsg,
-              params.organizationId,
-              params.appointmentId,
-            ]
-          );
-        });
-        throw new Error(
-          `Unable to synchronize the rescheduled time with Google Calendar (${syncErrMsg}). Your original appointment has been preserved.`
+        console.warn(`[AppointmentService] Non-blocking Google Calendar sync failed on reschedule ${params.appointmentId}: ${syncErrMsg}`);
+        await db.execute(
+          `UPDATE appointments
+           SET calendar_sync_status = 'FAILED',
+               calendar_sync_error = $1,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE organization_id = $2 AND id = $3`,
+          [syncErrMsg, params.organizationId, params.appointmentId]
+        );
+      } else {
+        await db.execute(
+          `UPDATE appointments
+           SET calendar_sync_status = 'SYNCED', calendar_sync_error = NULL, updated_at = CURRENT_TIMESTAMP
+           WHERE organization_id = $1 AND id = $2`,
+          [params.organizationId, params.appointmentId]
         );
       }
-
-      await db.execute(
-        `UPDATE appointments
-         SET calendar_sync_status = 'SYNCED', calendar_sync_error = NULL, updated_at = CURRENT_TIMESTAMP
-         WHERE organization_id = $1 AND id = $2`,
-        [params.organizationId, params.appointmentId]
-      );
     }
 
     await AuditService.log({
@@ -1395,8 +2022,16 @@ export class AppointmentService {
     endDate?: string;
     status?: AppointmentStatus;
   }): Promise<Appointment[]> {
+    let tz = 'UTC';
+    if (params.startDate || params.endDate) {
+      const org = await db.getOne<{ timezone?: string }>('SELECT timezone FROM organizations WHERE id = $1', [
+        params.organizationId,
+      ]);
+      tz = normalizeTimezone(org?.timezone);
+    }
+
     let sql = `
-      SELECT id, organization_id as "organizationId", service_id as "serviceId", service_name as "serviceName",
+      SELECT id, organization_id as "organizationId", staff_id as "staffId", service_id as "serviceId", service_name as "serviceName",
              customer_name as "customerName", customer_email as "customerEmail", customer_phone as "customerPhone",
              start_time as "startTime", end_time as "endTime", party_size as "partySize", status, notes,
              conversation_id as "conversationId", source, google_calendar_event_id as "googleCalendarEventId",
@@ -1410,6 +2045,34 @@ export class AppointmentService {
     if (params.status) {
       queryParams.push(params.status);
       sql += ` AND status = $${queryParams.length}`;
+    }
+
+    if (params.startDate) {
+      let startIso: string | undefined;
+      if (isValidDateStr(params.startDate)) {
+        startIso = getLocalDayUtcBounds(params.startDate, tz)?.dayStartISO;
+      } else {
+        const ms = new Date(params.startDate).getTime();
+        if (!isNaN(ms)) startIso = new Date(ms).toISOString();
+      }
+      if (startIso) {
+        queryParams.push(startIso);
+        sql += ` AND end_time > $${queryParams.length}`;
+      }
+    }
+
+    if (params.endDate) {
+      let endIso: string | undefined;
+      if (isValidDateStr(params.endDate)) {
+        endIso = getLocalDayUtcBounds(params.endDate, tz)?.dayEndISO;
+      } else {
+        const ms = new Date(params.endDate).getTime();
+        if (!isNaN(ms)) endIso = new Date(ms).toISOString();
+      }
+      if (endIso) {
+        queryParams.push(endIso);
+        sql += ` AND start_time <= $${queryParams.length}`;
+      }
     }
 
     sql += ' ORDER BY start_time ASC';
@@ -1426,7 +2089,7 @@ export class AppointmentService {
     appointmentId: string
   ): Promise<Appointment | null> {
     const appt = await db.getOne<Appointment>(
-      `SELECT id, organization_id as "organizationId", service_id as "serviceId", service_name as "serviceName",
+      `SELECT id, organization_id as "organizationId", staff_id as "staffId", service_id as "serviceId", service_name as "serviceName",
               customer_name as "customerName", customer_email as "customerEmail", customer_phone as "customerPhone",
               start_time as "startTime", end_time as "endTime", party_size as "partySize", status, notes, conversation_id as "conversationId",
               source, google_calendar_event_id as "googleCalendarEventId", calendar_sync_status as "calendarSyncStatus",
@@ -1535,8 +2198,8 @@ export class AppointmentService {
         try {
           await IntegrationService.deleteGoogleCalendarEvent(
             organizationId,
-            existing.googleCalendarEventId,
-            appointmentId
+            appointmentId,
+            existing.googleCalendarEventId
           );
         } catch (err) {
           console.error('[AppointmentService] Google Calendar event deletion error:', err);
