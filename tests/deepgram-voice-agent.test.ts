@@ -9601,6 +9601,510 @@ export async function runDeepgramVoiceAgentTests() {
     }
   }
 
+  // Test 185: Spoken & Natural-Language Time Selection, Slot Replacement, "Book any one of them", Invalid/Taken Slots, & Interruption Retention
+  console.log('Test 185 (Spoken Time & Slot Selection): Spoken times, replacements, "book any one of them", ordinals, invalid times, & interruption preservation');
+  {
+    const slotOrgOwnerEmail = `skin_polish_${Date.now()}@test.com`;
+    const slotOrgReg = await AuthService.register({
+      email: slotOrgOwnerEmail,
+      password: 'Password123!',
+      fullName: 'Skin Studio Owner',
+      businessName: 'Glow Skin Studio',
+    });
+    const slotOrgId = slotOrgReg.organization!.id;
+    await db.execute("UPDATE organizations SET timezone = 'UTC' WHERE id = $1", [slotOrgId]);
+    await TrialService.redeemTrial({ userId: slotOrgReg.user.id, organizationId: slotOrgId, email: slotOrgOwnerEmail });
+
+    const skinPolishId = `srv_skin_${uuidv4().slice(0, 8)}`;
+    await db.execute(
+      `INSERT INTO salon_services (id, organization_id, name, description, price, duration_minutes, is_active, created_at)
+       VALUES ($1, $2, 'Skin Polish', '40-minute exfoliating skin polish', 85, 40, TRUE, CURRENT_TIMESTAMP)`,
+      [skinPolishId, slotOrgId]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: skinPolishId, name: 'Skin Polish', description: '40-minute exfoliating skin polish', price: 85, durationMinutes: 40, isActive: true },
+        ]),
+        slotOrgId,
+      ]
+    );
+
+    // Pick a permanent future Thursday so slots on that day stay fixed to 10:00 AM, 10:40 AM, 11:20 AM (40-min intervals 10:00..12:00)
+    const nowProbe = new Date();
+    const targetDec10Year = nowProbe.getUTCMonth() > 11 || (nowProbe.getUTCMonth() === 11 && nowProbe.getUTCDate() >= 10)
+      ? nowProbe.getUTCFullYear() + 1
+      : nowProbe.getUTCFullYear();
+    // Dynamically find next future Thursday (day 4) >= 14 days from now
+    const targetThu = new Date(Date.UTC(targetDec10Year, 11, 10, 12, 0, 0));
+    while (targetThu.getUTCDay() !== 4 || targetThu.getTime() < Date.now() + 7 * 86400000) {
+      targetThu.setUTCDate(targetThu.getUTCDate() + 1);
+    }
+    const targetDateStr = targetThu.toISOString().slice(0, 10);
+
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [slotOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 4, '10:00', '12:00', 40, 0, TRUE)`,
+      [uuidv4(), slotOrgId]
+    );
+
+    // Helper to prime a session after Skin Polish + Thursday availability lookup (returns 10:00 AM, 10:40 AM, 11:20 AM)
+    const primeSkinPolishSession = async (prefix: string) => {
+      const s = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: slotOrgId });
+      const tInit = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: s.sessionTicket!,
+        userTranscript: `I want to book Skin Polish on ${targetDateStr}`,
+        clientTurnId: `${prefix}_init`,
+      });
+      assert.strictEqual(tInit.toolExecuted, 'check_calendar_availability');
+      assert.deepStrictEqual(
+        (tInit.toolResult?.slots || []).map((sl: any) => sl.displayTime),
+        ['10:00 AM', '10:40 AM', '11:20 AM'],
+        'Availability lookup must yield exact [10:00 AM, 10:40 AM, 11:20 AM] slots'
+      );
+      assert.ok(tInit.assistantText!.includes('10:00 AM') && tInit.assistantText!.includes('10:40 AM') && tInit.assistantText!.includes('11:20 AM'));
+      return s;
+    };
+
+    // 1. Exact reported production sequence:
+    //    "Ten forty AM book for me." -> "Eleven twenty AM." -> "Book any one of them." -> details -> book 11:20 AM once
+    const sProd = await primeSkinPolishSession('prod_repro');
+    const tFirst = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sProd.sessionTicket!,
+      userTranscript: 'Ten forty AM book for me.',
+      clientTurnId: 'prod_repro_1',
+    });
+    assert.strictEqual(tFirst.success, true);
+    assert.strictEqual(
+      tFirst.assistantText!.includes('10:00 AM'),
+      false,
+      `First explicit selection "Ten forty AM book for me." must NOT repeat availability list, got: ${tFirst.assistantText}`
+    );
+    const stAfterFirst = ModularVoiceService.getCallBookingState(slotOrgId, sProd.callId!);
+    assert.strictEqual(stAfterFirst?.timeStr, '10:40 AM', 'First spoken time must resolve to 10:40 AM');
+    assert.strictEqual(stAfterFirst?.startTimeIso, `${targetDateStr}T10:40:00.000Z`);
+    assert.strictEqual(stAfterFirst?.customerName, undefined, 'Spoken time must NEVER be mistaken for customerName');
+    assert.ok(tFirst.assistantText!.toLowerCase().includes('full name'), `Must ask for full name after valid selection, got: ${tFirst.assistantText}`);
+
+    const tSecondTime = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sProd.sessionTicket!,
+      userTranscript: 'Eleven twenty AM.',
+      clientTurnId: 'prod_repro_2',
+    });
+    assert.strictEqual(tSecondTime.success, true);
+    assert.strictEqual(
+      tSecondTime.assistantText!.includes('10:00 AM') || tSecondTime.assistantText!.includes('10:40 AM'),
+      false,
+      `Second explicit selection "Eleven twenty AM." must NOT repeat availability list, got: ${tSecondTime.assistantText}`
+    );
+    const stAfterSecond = ModularVoiceService.getCallBookingState(slotOrgId, sProd.callId!);
+    assert.strictEqual(stAfterSecond?.timeStr, '11:20 AM', 'Newer explicit time must replace 10:40 AM with 11:20 AM');
+    assert.strictEqual(stAfterSecond?.startTimeIso, `${targetDateStr}T11:20:00.000Z`);
+    assert.strictEqual(stAfterSecond?.customerName, undefined, '"Eleven twenty AM." must NEVER become customerName');
+    assert.ok(
+      tSecondTime.assistantText!.includes('11:20 AM') && tSecondTime.assistantText!.toLowerCase().includes('full name'),
+      `Must acknowledge updated 11:20 AM and ask for full name, got: ${tSecondTime.assistantText}`
+    );
+
+    const tAnyRetain = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sProd.sessionTicket!,
+      userTranscript: 'Book any one of them.',
+      clientTurnId: 'prod_repro_3',
+    });
+    assert.strictEqual(tAnyRetain.success, true);
+    assert.strictEqual(
+      tAnyRetain.assistantText!.includes('10:00 AM'),
+      false,
+      `"Book any one of them." must NOT repeat availability list or drop 11:20 AM, got: ${tAnyRetain.assistantText}`
+    );
+    const stAfterAnyRetain = ModularVoiceService.getCallBookingState(slotOrgId, sProd.callId!);
+    assert.strictEqual(stAfterAnyRetain?.timeStr, '11:20 AM', '"Book any one of them." must retain existing explicit 11:20 AM selection');
+    assert.strictEqual(stAfterAnyRetain?.startTimeIso, `${targetDateStr}T11:20:00.000Z`);
+    assert.notStrictEqual(tAnyRetain.toolExecuted, 'book_appointment', 'Must not book before collecting required customer details');
+    assert.ok(tAnyRetain.assistantText!.toLowerCase().includes('full name'));
+
+    const tGiveName = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sProd.sessionTicket!,
+      userTranscript: 'Nadia Hassan',
+      clientTurnId: 'prod_repro_4',
+    });
+    assert.ok(tGiveName.assistantText!.toLowerCase().includes('phone') || tGiveName.assistantText!.toLowerCase().includes('email'));
+    assert.notStrictEqual(tGiveName.toolExecuted, 'book_appointment');
+
+    // Also test duplicate clientTurnId suppression for the final booking turn -> strictly 1 booking + 1 confirmation
+    const tBook1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sProd.sessionTicket!,
+      userTranscript: 'nadia.hassan@example.com',
+      clientTurnId: 'prod_repro_5_book',
+    });
+    const tBookDup = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sProd.sessionTicket!,
+      userTranscript: 'nadia.hassan@example.com',
+      clientTurnId: 'prod_repro_5_book',
+    });
+    assert.strictEqual(tBook1.toolExecuted, 'book_appointment');
+    assert.strictEqual((tBook1.toolResult as any)?.success, true);
+    assert.strictEqual(tBook1.responseId, tBookDup.responseId, 'Duplicate clientTurnId must return cached response without re-booking');
+    const apptsProd = await db.query<{ id: string; start_time: string; customer_name: string }>(
+      'SELECT id, start_time, customer_name FROM appointments WHERE organization_id = $1 AND customer_name = $2',
+      [slotOrgId, 'Nadia Hassan']
+    );
+    assert.strictEqual(apptsProd.rowCount, 1, 'Exactly one appointment must be persisted');
+    assert.strictEqual(new Date(apptsProd.rows[0].start_time).toISOString(), `${targetDateStr}T11:20:00.000Z`, 'Booked appointment must retain 11:20 AM');
+
+    // Clean up Nadia's booking so the following scenarios have fresh [10:00, 10:40, 11:20] slots
+    await db.execute('DELETE FROM appointments WHERE organization_id = $1', [slotOrgId]);
+
+    // 2. "Book any one of them." WITHOUT an explicit prior selection -> picks first offered slot (10:00 AM) and skips repeating availability
+    const sAnyFresh = await primeSkinPolishSession('any_fresh');
+    const tAnyFresh = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sAnyFresh.sessionTicket!,
+      userTranscript: 'Book any one of them.',
+      clientTurnId: 'any_fresh_1',
+    });
+    assert.strictEqual(tAnyFresh.success, true);
+    assert.strictEqual(tAnyFresh.assistantText!.includes('10:40 AM'), false, 'Must not repeat availability list after selecting a slot');
+    const stAnyFresh = ModularVoiceService.getCallBookingState(slotOrgId, sAnyFresh.callId!);
+    assert.strictEqual(stAnyFresh?.timeStr, '10:00 AM', 'Without prior selection, "Book any one of them." must select first offered slot (10:00 AM)');
+    assert.ok(tAnyFresh.assistantText!.toLowerCase().includes('full name'));
+
+    // 3. Natural-language variants against offered slots: "11:20", "Book me at ten forty", "That second slot"
+    for (const [label, phrase, expectedTime] of [
+      ['bare_1120', '11:20', '11:20 AM'],
+      ['book_at_ten_forty', 'Book me at ten forty', '10:40 AM'],
+      ['that_second_slot', 'That second slot', '10:40 AM'],
+    ] as const) {
+      const sv = await primeSkinPolishSession(label);
+      const rVar = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: sv.sessionTicket!,
+        userTranscript: phrase,
+        clientTurnId: `${label}_pick`,
+      });
+      assert.strictEqual(rVar.success, true);
+      assert.notStrictEqual(rVar.assistantText!.includes('10:00 AM'), true, `Phrase "${phrase}" must not repeat availability list, got: ${rVar.assistantText}`);
+      const stVar = ModularVoiceService.getCallBookingState(slotOrgId, sv.callId!);
+      assert.strictEqual(stVar?.timeStr, expectedTime, `Phrase "${phrase}" must resolve to ${expectedTime}, got ${stVar?.timeStr}`);
+      assert.ok(rVar.assistantText!.toLowerCase().includes('full name'), `Phrase "${phrase}" must advance to name collection, got: ${rVar.assistantText}`);
+    }
+
+    // 4. Invalid time not present in offered slots (both explicit PM and unoffered hour:min)
+    const sInv = await primeSkinPolishSession('invalid_slot');
+    const rInv = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sInv.sessionTicket!,
+      userTranscript: 'Five thirty PM book for me',
+      clientTurnId: 'invalid_slot_1',
+    });
+    assert.strictEqual(rInv.success, true);
+    assert.notStrictEqual(rInv.toolExecuted, 'book_appointment');
+    assert.strictEqual(rInv.assistantText!.toLowerCase().includes('not available'), true, `Expected unavailability explanation, got: ${rInv.assistantText}`);
+    assert.strictEqual(ModularVoiceService.getCallBookingState(slotOrgId, sInv.callId!)?.startTimeIso, undefined);
+
+    // 5. Slot becomes unavailable mid-flow -> fetches fresh availability and explains issue instead of falsely confirming
+    const sTaken = await primeSkinPolishSession('taken_mid');
+    const rPickBeforeTaken = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sTaken.sessionTicket!,
+      userTranscript: 'Ten forty AM book for me.',
+      clientTurnId: 'taken_mid_1',
+    });
+    assert.strictEqual(ModularVoiceService.getCallBookingState(slotOrgId, sTaken.callId!)?.timeStr, '10:40 AM');
+    assert.ok(rPickBeforeTaken.assistantText!.toLowerCase().includes('full name'));
+
+    // External caller books 10:40 AM while customer is giving details
+    await AppointmentService.bookAppointment({
+      organizationId: slotOrgId,
+      serviceId: skinPolishId,
+      serviceName: 'Skin Polish',
+      customerName: 'Rival Booking',
+      customerEmail: 'rival@example.com',
+      startTime: `${targetDateStr}T10:40:00.000Z`,
+      durationMinutes: 40,
+    });
+
+    const rTakenFinish = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sTaken.sessionTicket!,
+      userTranscript: 'My name is Tariq Ali and email is tariq@example.com',
+      clientTurnId: 'taken_mid_2',
+    });
+    assert.strictEqual(rTakenFinish.toolExecuted, 'check_calendar_availability', 'Must fetch fresh availability when previously chosen slot becomes taken');
+    assert.strictEqual(rTakenFinish.assistantText!.toLowerCase().includes('no longer available'), true, `Must explain slot became unavailable, got: ${rTakenFinish.assistantText}`);
+    assert.strictEqual(rTakenFinish.assistantText!.includes('10:40 AM'), false, `Must not offer taken 10:40 AM in fresh slots, got: ${rTakenFinish.assistantText}`);
+    assert.strictEqual(rTakenFinish.assistantText!.includes('confirmed'), false, 'Must NEVER falsely confirm unavailable slot');
+
+    // Clean up rival appointment before interruption test
+    await db.execute('DELETE FROM appointments WHERE organization_id = $1', [slotOrgId]);
+
+    // 6. Interrupted voice response via DeepgramVoiceClient preserves selected time & completes single booking
+    const sInterrupt = await primeSkinPolishSession('interrupt_case');
+    const spokenAssistantTexts: string[] = [];
+    const savedWindowFetch185 = (globalThis as any).window?.fetch;
+    const savedGlobalFetch185 = global.fetch;
+    const wiredVoiceFetch = async (_url: any, init: any) => {
+      const body = JSON.parse(init?.body || '{}');
+      const result = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: body.sessionTicket,
+        userTranscript: body.userTranscript,
+        clientTurnId: body.clientTurnId,
+      });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => result,
+      };
+    };
+    try {
+      if ((globalThis as any).window) (globalThis as any).window.fetch = wiredVoiceFetch;
+      global.fetch = wiredVoiceFetch as any;
+
+      const voiceClient = new DeepgramVoiceClient({
+        deepgramToken: 'test_token_jwt',
+        sessionTicket: sInterrupt.sessionTicket!,
+        settings: { type: 'Settings' },
+        callbacks: {
+          onTranscript: (role, text) => {
+            if (role === 'assistant') spokenAssistantTexts.push(text);
+          },
+        },
+      });
+      (voiceClient as any).audioContext = new MockAudioContext();
+
+      // Turn 1: "Ten forty AM book for me." starts playing audio -> customer barges in (interrupts playback)
+      await voiceClient.submitFinalTranscript('Ten forty AM book for me.');
+      assert.strictEqual(ModularVoiceService.getCallBookingState(slotOrgId, sInterrupt.callId!)?.timeStr, '10:40 AM');
+      voiceClient.handleBargeIn('USER_BARGE_IN');
+      assert.strictEqual((voiceClient as any).activeSources.length, 0, 'Barge-in must halt active playback');
+      assert.strictEqual(ModularVoiceService.getCallBookingState(slotOrgId, sInterrupt.callId!)?.timeStr, '10:40 AM', 'Interruption must preserve booking state');
+
+      // Turn 2: Customer says "Eleven twenty AM." after interrupting -> replaces 10:40 AM with 11:20 AM
+      await voiceClient.submitFinalTranscript('Eleven twenty AM.');
+      assert.strictEqual(ModularVoiceService.getCallBookingState(slotOrgId, sInterrupt.callId!)?.timeStr, '11:20 AM');
+
+      // Turn 3: Collect details and confirm exactly once
+      await voiceClient.submitFinalTranscript('My name is Layla Karim and my email is layla@example.com');
+      const confirmCount = spokenAssistantTexts.filter((t) => t.toLowerCase().includes('is confirmed for')).length;
+      assert.strictEqual(confirmCount, 1, `Expected exactly 1 spoken confirmation after booking, got ${confirmCount}`);
+      const laylaAppts = await db.query<{ id: string; start_time: string }>(
+        'SELECT id, start_time FROM appointments WHERE organization_id = $1 AND customer_name = $2',
+        [slotOrgId, 'Layla Karim']
+      );
+      assert.strictEqual(laylaAppts.rowCount, 1);
+      assert.strictEqual(new Date(laylaAppts.rows[0].start_time).toISOString(), `${targetDateStr}T11:20:00.000Z`);
+    } finally {
+      if ((globalThis as any).window) (globalThis as any).window.fetch = savedWindowFetch185;
+      global.fetch = savedGlobalFetch185;
+    }
+
+    console.log('  -> PASS: Spoken/natural-language time selections, replacement, "book any one of them", stale/invalid slots, & barge-in state retention verified');
+  }
+
+  // Test 186: Night Time Parsing & Invalid Slot Ordinal Invalidates Stale Selection
+  console.log('Test 186 (Night Time & Invalid Slot Ordinal): "at night" resolves to PM and out-of-range ordinal clears prior slot');
+  {
+    const nightOrgOwnerEmail = `night_ordinal_${Date.now()}@test.com`;
+    const nightReg = await AuthService.register({
+      email: nightOrgOwnerEmail,
+      password: 'Password123!',
+      fullName: 'Evening Studio Owner',
+      businessName: 'Twilight Glow Lounge',
+    });
+    const nightOrgId = nightReg.organization!.id;
+    await db.execute("UPDATE organizations SET timezone = 'UTC' WHERE id = $1", [nightOrgId]);
+    await TrialService.redeemTrial({ userId: nightReg.user.id, organizationId: nightOrgId, email: nightOrgOwnerEmail });
+
+    const nightSvcId = `srv_night_${uuidv4().slice(0, 8)}`;
+    await db.execute(
+      `INSERT INTO salon_services (id, organization_id, name, description, price, duration_minutes, is_active, created_at)
+       VALUES ($1, $2, 'Evening Glow Facial', 'Late evening facial session', 95, 30, TRUE, CURRENT_TIMESTAMP)`,
+      [nightSvcId, nightOrgId]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: nightSvcId, name: 'Evening Glow Facial', description: 'Late evening facial session', price: 95, durationMinutes: 30, isActive: true },
+        ]),
+        nightOrgId,
+      ]
+    );
+
+    const nightDateObj = new Date(Date.now() + 14 * 86400000);
+    while (nightDateObj.getUTCDay() !== 4) {
+      nightDateObj.setUTCDate(nightDateObj.getUTCDate() + 1);
+    }
+    const nightDateStr = nightDateObj.toISOString().slice(0, 10);
+
+    // Availability configured 07:00-22:00 so BOTH 8:00 AM and 8:00 PM / 8:30 AM and 8:30 PM exist;
+    // "at night" must deterministically resolve to PM without falling back to AM/PM clarification!
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [nightOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 4, '07:00', '22:00', 30, 0, TRUE)`,
+      [uuidv4(), nightOrgId]
+    );
+
+    // 1-3. Verify "8 o'clock at night", "At 8 at night", and "8:30 at night" all resolve to PM directly
+    for (const [label, phrase, expectedDisplay, expectedHhmm] of [
+      ['oclock_night', "8 o'clock at night", '8:00 PM', '20:00'],
+      ['at_hour_night', 'At 8 at night', '8:00 PM', '20:00'],
+      ['hhmm_night', '8:30 at night', '8:30 PM', '20:30'],
+    ] as const) {
+      const sNight = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: nightOrgId });
+      const rNight = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: sNight.sessionTicket!,
+        userTranscript: `Book Evening Glow Facial on ${nightDateStr} ${phrase}`,
+        clientTurnId: `night_${label}_1`,
+      });
+      assert.strictEqual(rNight.success, true);
+      const stNight = ModularVoiceService.getCallBookingState(nightOrgId, sNight.callId!);
+      assert.strictEqual(stNight?.requestedTimeHhmm, expectedHhmm, `Phrase "${phrase}" must resolve hhmm to ${expectedHhmm}`);
+      assert.strictEqual(stNight?.timeStr, expectedDisplay, `Phrase "${phrase}" must match slot ${expectedDisplay}`);
+      assert.strictEqual(stNight?.startTimeIso, `${nightDateStr}T${expectedHhmm}:00.000Z`);
+      assert.strictEqual(
+        rNight.assistantText!.toLowerCase().includes('am or'),
+        false,
+        `Phrase "${phrase}" must not fall back to AM/PM clarification, got: ${rNight.assistantText}`
+      );
+      assert.ok(rNight.assistantText!.toLowerCase().includes('full name'));
+    }
+
+    // Also preserve morning/afternoon/evening resolution on hh:mm / o'clock / bare at-hour
+    for (const [phrase, expectedDisplay] of [
+      ['8:30 in the morning', '8:30 AM'],
+      ['3 o\'clock in the afternoon', '3:00 PM'],
+      ['at 7 in the evening', '7:00 PM'],
+    ] as const) {
+      const sPres = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: nightOrgId });
+      await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: sPres.sessionTicket!,
+        userTranscript: `Book Evening Glow Facial on ${nightDateStr} ${phrase}`,
+        clientTurnId: `night_pres_${phrase}`,
+      });
+      const stPres = ModularVoiceService.getCallBookingState(nightOrgId, sPres.callId!);
+      assert.strictEqual(stPres?.timeStr, expectedDisplay, `Preserved period phrase "${phrase}" expected ${expectedDisplay}, got ${stPres?.timeStr}`);
+    }
+
+    // 4-6. Configure exactly 3 morning slots (10:00 AM, 10:40 AM, 11:20 AM) and verify invalid ordinal clearing behavior
+    await db.execute(
+      `UPDATE availability_rules SET start_time = '10:00', end_time = '12:00', slot_duration_minutes = 40 WHERE organization_id = $1`,
+      [nightOrgId]
+    );
+    await db.execute(
+      `UPDATE salon_services SET duration_minutes = 40 WHERE id = $1`,
+      [nightSvcId]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: nightSvcId, name: 'Evening Glow Facial', description: '40-min facial session', price: 95, durationMinutes: 40, isActive: true },
+        ]),
+        nightOrgId,
+      ]
+    );
+
+    const startThreeSlotSession = async (prefix: string) => {
+      const sess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: nightOrgId });
+      const tInit = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: sess.sessionTicket!,
+        userTranscript: `Book Evening Glow Facial on ${nightDateStr}`,
+        clientTurnId: `${prefix}_init`,
+      });
+      assert.strictEqual(tInit.toolExecuted, 'check_calendar_availability');
+      assert.deepStrictEqual(
+        (tInit.toolResult?.slots || []).map((sl: any) => sl.displayTime),
+        ['10:00 AM', '10:40 AM', '11:20 AM']
+      );
+      return sess;
+    };
+
+    // Case 4 & 5: Valid 10:40 AM selection -> invalid "fifth slot" -> clears stale 10:40 AM -> "Book any one of them" picks 10:00 AM (NOT 10:40 AM)
+    const sOrdInvalid = await startThreeSlotSession('ord_inv');
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sOrdInvalid.sessionTicket!,
+      userTranscript: 'Ten forty AM book for me.',
+      clientTurnId: 'ord_inv_1',
+    });
+    assert.strictEqual(ModularVoiceService.getCallBookingState(nightOrgId, sOrdInvalid.callId!)?.timeStr, '10:40 AM');
+
+    const tFifth = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sOrdInvalid.sessionTicket!,
+      userTranscript: 'fifth slot',
+      clientTurnId: 'ord_inv_2',
+    });
+    assert.strictEqual(tFifth.success, true);
+    assert.notStrictEqual(tFifth.toolExecuted, 'book_appointment');
+    assert.ok(tFifth.assistantText!.includes('only offered 3'), `Expected out-of-range ordinal rejection, got: ${tFifth.assistantText}`);
+    const stAfterFifth = ModularVoiceService.getCallBookingState(nightOrgId, sOrdInvalid.callId!);
+    assert.strictEqual(stAfterFifth?.serviceId, nightSvcId, 'Service ID must remain intact after invalid slot ordinal');
+    assert.strictEqual(stAfterFifth?.dateStr, nightDateStr, 'Date must remain intact after invalid slot ordinal');
+    assert.strictEqual(stAfterFifth?.startTimeIso, undefined, 'Invalid fifth-slot must clear stale 10:40 AM startTimeIso');
+    assert.strictEqual(stAfterFifth?.timeStr, undefined, 'Invalid fifth-slot must clear stale timeStr');
+    assert.strictEqual(stAfterFifth?.requestedTimeHhmm, undefined, 'Invalid fifth-slot must clear requestedTimeHhmm');
+    assert.strictEqual(stAfterFifth?.awaitingSlotSelection, true, 'Must keep customer in slot-selection state');
+    assert.ok((stAfterFifth?.availableSlots || []).length === 3, 'Valid offered availability must remain intact');
+
+    // Follow immediately with "Book any one of them" -> must pick offered[0] (10:00 AM), NOT silently reuse cleared 10:40 AM!
+    const tAnyAfterInvalid = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sOrdInvalid.sessionTicket!,
+      userTranscript: 'Book any one of them',
+      clientTurnId: 'ord_inv_3',
+    });
+    const stAnyAfterInvalid = ModularVoiceService.getCallBookingState(nightOrgId, sOrdInvalid.callId!);
+    assert.strictEqual(
+      stAnyAfterInvalid?.timeStr,
+      '10:00 AM',
+      `"Book any one of them" after invalidated ordinal must pick fresh offered slot (10:00 AM), NOT old 10:40 AM (got ${stAnyAfterInvalid?.timeStr})`
+    );
+    assert.ok(tAnyAfterInvalid.assistantText!.toLowerCase().includes('full name'));
+
+    // Case 6: Valid 10:40 AM -> invalid "fifth slot" -> explicitly select valid "Eleven twenty AM." -> complete booking normally
+    const sOrdRecover = await startThreeSlotSession('ord_rec');
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sOrdRecover.sessionTicket!,
+      userTranscript: 'Ten forty AM book for me.',
+      clientTurnId: 'ord_rec_1',
+    });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sOrdRecover.sessionTicket!,
+      userTranscript: 'My name is Omar Zaid',
+      clientTurnId: 'ord_rec_name',
+    });
+    await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sOrdRecover.sessionTicket!,
+      userTranscript: 'fifth slot',
+      clientTurnId: 'ord_rec_2',
+    });
+    const stRecAfterFifth = ModularVoiceService.getCallBookingState(nightOrgId, sOrdRecover.callId!);
+    assert.strictEqual(stRecAfterFifth?.startTimeIso, undefined, 'Stale slot cleared even when name already present');
+    assert.strictEqual(stRecAfterFifth?.customerName, 'Omar Zaid', 'Previously collected customer name must stay intact');
+    assert.strictEqual(stRecAfterFifth?.awaitingSlotSelection, true);
+
+    const tPickValid = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sOrdRecover.sessionTicket!,
+      userTranscript: 'Eleven twenty AM.',
+      clientTurnId: 'ord_rec_3',
+    });
+    assert.strictEqual(ModularVoiceService.getCallBookingState(nightOrgId, sOrdRecover.callId!)?.timeStr, '11:20 AM');
+    assert.ok(tPickValid.assistantText!.toLowerCase().includes('phone') || tPickValid.assistantText!.toLowerCase().includes('email'));
+
+    const tFinishBook = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sOrdRecover.sessionTicket!,
+      userTranscript: 'omar.zaid@example.com',
+      clientTurnId: 'ord_rec_4',
+    });
+    assert.strictEqual(tFinishBook.toolExecuted, 'book_appointment');
+    assert.strictEqual((tFinishBook.toolResult as any)?.success, true);
+    const omarAppts = await db.query<{ start_time: string; customer_name: string }>(
+      'SELECT start_time, customer_name FROM appointments WHERE organization_id = $1 AND customer_name = $2',
+      [nightOrgId, 'Omar Zaid']
+    );
+    assert.strictEqual(omarAppts.rowCount, 1);
+    assert.strictEqual(new Date(omarAppts.rows[0].start_time).toISOString(), `${nightDateStr}T11:20:00.000Z`);
+
+    console.log('  -> PASS: Night time PM resolution and invalid slot ordinal stale-selection clearing verified');
+  }
+
   // Restore global mocks
   (globalThis as any).window = origWindow;
   (globalThis as any).AudioContext = origAudioContext;
@@ -9611,7 +10115,7 @@ export async function runDeepgramVoiceAgentTests() {
   global.fetch = origFetch;
 
   console.log('\n========================================================================');
-  console.log('  ALL 184 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
+  console.log('  ALL 186 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
   console.log('========================================================================\n');
 }
 
