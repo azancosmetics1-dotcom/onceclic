@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { api } from '../api/client';
-import { ConversationMessage, AvailableSlot } from '@onceclic/shared';
-import { BrowserVoiceSession, VoiceSessionStatus } from '../utils/vapiBrowserVoice';
+import { ConversationMessage, AvailableSlot, PreCallIntakeInput } from '@onceclic/shared';
+import { BrowserVoiceSession, SessionFinalizedPayload, VoiceSessionStatus } from '../utils/vapiBrowserVoice';
+import { PreCallIntakeModal } from '../components/PreCallIntakeModal';
 import {
   Bot,
   Send,
@@ -47,12 +48,33 @@ export const HostedChat: React.FC = () => {
   const [bookingSuccess, setBookingSuccess] = useState(false);
 
   // Browser Voice State
+  const [showPreCallIntakeModal, setShowPreCallIntakeModal] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<VoiceSessionStatus>('idle');
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceRemainingSeconds, setVoiceRemainingSeconds] = useState<number | null>(null);
+  const [voiceExpiryWarning, setVoiceExpiryWarning] = useState<string | null>(null);
+  const [sessionClosingNotice, setSessionClosingNotice] = useState<string | null>(null);
   const voiceSessionRef = useRef<BrowserVoiceSession | null>(null);
   const isVoiceStartingRef = useRef<boolean>(false);
 
-  const handleStartVoiceCall = async () => {
+  const handleOpenVoiceIntake = () => {
+    if (!orgSlug) return;
+    if (
+      voiceStatus === 'connecting' ||
+      voiceStatus === 'active' ||
+      voiceStatus === 'listening' ||
+      voiceStatus === 'speaking' ||
+      voiceStatus === 'ready' ||
+      voiceStatus === 'requesting_microphone'
+    ) {
+      return;
+    }
+    setVoiceError(null);
+    setSessionClosingNotice(null);
+    setShowPreCallIntakeModal(true);
+  };
+
+  const handleStartVoiceCall = async (validatedIntake: PreCallIntakeInput) => {
     if (!orgSlug) return;
 
     // PART 2: Atomic synchronous mutex check before ANY asynchronous operation
@@ -83,13 +105,23 @@ export const HostedChat: React.FC = () => {
       }
 
       setVoiceError(null);
-      const session = await api.getPublicVoiceSession(orgSlug);
+      setVoiceExpiryWarning(null);
+      setSessionClosingNotice(null);
+      setVoiceRemainingSeconds(null);
+
+      // Server-side validation & session creation BEFORE microphone permission request
+      const session = await api.getPublicVoiceSession(orgSlug, validatedIntake);
 
       // PART 3: Deepgram Only — require valid deepgramToken and settings
       if (!session?.deepgramToken || !session?.settings) {
-        setVoiceError('Deepgram voice receptionist is currently unavailable for this business.');
-        return;
+        throw new Error('Deepgram voice receptionist is currently unavailable for this business.');
       }
+
+      // Sync normalized customer info into HostedChat state and close popup
+      setCustomerName(validatedIntake.customerName);
+      if (validatedIntake.customerEmail) setCustomerEmail(validatedIntake.customerEmail);
+      if (validatedIntake.customerPhone) setCustomerPhone(validatedIntake.customerPhone);
+      setShowPreCallIntakeModal(false);
 
       const voice = new BrowserVoiceSession({
         provider: 'modular_voice',
@@ -107,7 +139,7 @@ export const HostedChat: React.FC = () => {
         settings: session.settings,
         toolEndpointUrl: `/api/public/org/${orgSlug}/tools/execute`,
         sessionEndUrl: `/api/public/org/${orgSlug}/session/end`,
-        maxDurationSeconds: session.maxDurationSeconds || 180,
+        maxDurationSeconds: session.maxDurationSeconds || 300,
         appointmentReminderSeconds: session.appointmentReminderSeconds || 120,
         callbacks: {
           onStatusChange: (status, err) => {
@@ -116,6 +148,35 @@ export const HostedChat: React.FC = () => {
             // Close booking modal if voice becomes active (voice takes over booking flow)
             if (status !== 'idle' && status !== 'ended' && status !== 'error') {
               setShowBookingModal(false);
+            }
+            if (status === 'ended' || status === 'error' || status === 'idle') {
+              setVoiceRemainingSeconds(null);
+              setVoiceExpiryWarning(null);
+            }
+          },
+          onTimerTick: (_elapsedSeconds, remainingSeconds) => {
+            setVoiceRemainingSeconds(remainingSeconds);
+          },
+          onExpiryWarning: (remainingSeconds) => {
+            setVoiceExpiryWarning(`Session ending soon — ${remainingSeconds}s remaining`);
+          },
+          onSessionFinalized: (result: SessionFinalizedPayload) => {
+            if (result?.closingMessage) {
+              setSessionClosingNotice(result.closingMessage);
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `voice_end_${Date.now()}`,
+                  conversationId: conversationId || '',
+                  organizationId: orgData?.organization?.id || '',
+                  role: 'AI' as any,
+                  content: result.closingMessage!,
+                  status: 'DELIVERED',
+                  grounded: true,
+                  handoffRequired: false,
+                  createdAt: new Date().toISOString(),
+                },
+              ]);
             }
           },
           onAppointmentReminder: () => {
@@ -128,11 +189,8 @@ export const HostedChat: React.FC = () => {
             setMessages((prev) => {
               const expectedRole = role === 'user' ? 'CUSTOMER' : 'AI';
 
-              // PART 9: Greeting deduplication — deduplicate against initial welcome greeting
+              // PART 9: Greeting deduplication — only deduplicate when text matches initial welcome greeting
               if (role === 'assistant') {
-                const isGreetingResponse =
-                  Boolean(turnId?.startsWith('resp_greeting_')) &&
-                  prev.some((m) => m.id === 'init_welcome');
                 const isGreetingMatch = prev.some((m) => {
                   if (m.role !== 'AI') return false;
                   const mText = m.content.toLowerCase().trim();
@@ -143,7 +201,7 @@ export const HostedChat: React.FC = () => {
                     (inText.length > 15 && mText.includes(inText))
                   );
                 });
-                if ((isGreetingResponse || isGreetingMatch) && prev.some((m) => m.id === 'init_welcome')) {
+                if (isGreetingMatch && prev.some((m) => m.id === 'init_welcome')) {
                   return prev;
                 }
               }
@@ -544,13 +602,13 @@ export const HostedChat: React.FC = () => {
                 </button>
               ) : (
                 <button
-                  onClick={handleStartVoiceCall}
+                  onClick={handleOpenVoiceIntake}
                   className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl text-slate-950 font-bold text-[11px] sm:text-xs transition shadow-md shrink-0"
                   style={{ backgroundColor: themeAccent }}
                   title="Speak with AI Receptionist through your browser"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Talk to {orgData?.voiceAssistant?.agentName || 'Luna'}</span>
+                  <span className="hidden sm:inline">Talk to {orgData?.voiceAssistant?.agentName || orgData?.aiEmployee?.name || 'Luna'}</span>
                   <span className="sm:hidden">Talk</span>
                 </button>
               )
@@ -604,13 +662,34 @@ export const HostedChat: React.FC = () => {
                 {voiceStatus === 'reconnecting' && 'Reconnecting...'}
                 {voiceStatus === 'loading_sdk' && 'Connecting audio...'}
               </span>
-              <span className="text-[10px] text-slate-400 hidden sm:inline">(Browser microphone & speaker active)</span>
+              {voiceRemainingSeconds !== null && (
+                <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                  voiceRemainingSeconds <= 30
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold'
+                    : 'bg-slate-800 text-slate-300'
+                }`}>
+                  {Math.floor(voiceRemainingSeconds / 60)}:{String(voiceRemainingSeconds % 60).padStart(2, '0')} left
+                </span>
+              )}
             </div>
             <button
               onClick={handleEndVoiceCall}
               className="text-xs text-rose-400 hover:text-rose-300 font-semibold underline flex items-center space-x-1"
             >
               <span>Disconnect</span>
+            </button>
+          </div>
+        )}
+        {voiceExpiryWarning && isVoiceActive && (
+          <div className="bg-amber-950/70 border-b border-amber-500/40 px-4 py-1.5 flex items-center justify-between text-[11px] text-amber-200">
+            <span>{voiceExpiryWarning} — please confirm your appointment time soon.</span>
+          </div>
+        )}
+        {sessionClosingNotice && !isVoiceActive && (
+          <div className="bg-slate-900/90 border-b border-emerald-500/30 px-4 py-2 flex items-center justify-between text-xs text-slate-200">
+            <span>{sessionClosingNotice}</span>
+            <button onClick={() => setSessionClosingNotice(null)} className="text-slate-400 hover:text-white">
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
@@ -734,6 +813,21 @@ export const HostedChat: React.FC = () => {
           )}
         </form>
       </div>
+
+      {/* Pre-Call Customer Intake Popup (must complete before microphone/voice session starts) */}
+      <PreCallIntakeModal
+        isOpen={showPreCallIntakeModal}
+        onClose={() => setShowPreCallIntakeModal(false)}
+        onSubmitIntake={handleStartVoiceCall}
+        businessName={orgData?.organization?.name || themeTitle}
+        agentName={orgData?.voiceAssistant?.agentName || orgData?.aiEmployee?.name || 'Luna'}
+        services={Array.isArray(orgData?.services) ? orgData.services : []}
+        timezone={orgData?.organization?.timezone}
+        widgetSettings={orgData?.widgetSettings}
+        initialName={customerName}
+        initialPhone={customerPhone}
+        initialEmail={customerEmail}
+      />
 
       {/* Appointment / Reservation Booking Modal */}
       {showBookingModal && (() => {

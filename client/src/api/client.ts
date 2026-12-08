@@ -37,6 +37,8 @@ import {
   PaidPlanTier,
   WidgetSettings,
   AdminTrialRecord,
+  PreCallIntakeInput,
+  VoiceLeadNotificationRecord,
 } from '@onceclic/shared';
 
 
@@ -679,7 +681,10 @@ class ApiClient {
     return this.request('/voice/browser/session', { method: 'POST' });
   }
 
-  async getPublicVoiceSession(orgSlug: string): Promise<{
+  async getPublicVoiceSession(
+    orgSlug: string,
+    intake: PreCallIntakeInput
+  ): Promise<{
     allowed: boolean;
     reason?: string;
     provider?: 'deepgram_voice_agent' | 'gemini_live' | 'vapi' | 'modular_voice';
@@ -705,16 +710,29 @@ class ApiClient {
     appointmentReminderSeconds?: number;
     voiceEngine?: string;
     intelligenceEngine?: string;
+    intakeApplied?: boolean;
   }> {
     const slug = encodeURIComponent(orgSlug.trim());
+    const init: RequestInit = {
+      method: 'POST',
+      body: JSON.stringify({ requireIntake: true, intake }),
+    };
     try {
-      return await this.request(`/public/org/${slug}/voice-session`, { method: 'POST' });
+      return await this.request(`/public/org/${slug}/voice-session`, init);
     } catch (err: any) {
       if (err?.status === 404) {
-        return await this.request(`/public/chat/org/${slug}/voice-session`, { method: 'POST' });
+        return await this.request(`/public/chat/org/${slug}/voice-session`, init);
       }
       throw err;
     }
+  }
+
+  async getVoiceLeadNotifications(limit: number = 30): Promise<{
+    recipientEmail: string | null;
+    recipientSource: string | null;
+    notifications: VoiceLeadNotificationRecord[];
+  }> {
+    return this.request(`/voice/lead-notifications?limit=${limit}`);
   }
 
   async getVoiceCountries(): Promise<TelephonyCountryInfo[]> {

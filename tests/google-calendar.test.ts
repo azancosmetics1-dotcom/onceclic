@@ -21,6 +21,32 @@ export async function runGoogleCalendarTests() {
   const orgId = registerRes.organization!.id;
   const userId = registerRes.user.id;
 
+  // Register active Dental Cleaning service in tenant business_settings
+  const dentalCleaningServiceId = `srv_dental_${uuidv4().slice(0, 8)}`;
+  const existingSettings = await db.getOne<{ services?: any[] | string | null }>(
+    'SELECT services FROM business_settings WHERE organization_id = $1',
+    [orgId]
+  );
+  const existingServices = Array.isArray(existingSettings?.services)
+    ? existingSettings!.services
+    : typeof existingSettings?.services === 'string'
+      ? JSON.parse(existingSettings.services)
+      : [];
+  const updatedServices = [
+    ...existingServices.filter((s: any) => String(s?.name || '').toLowerCase() !== 'dental cleaning'),
+    {
+      id: dentalCleaningServiceId,
+      name: 'Dental Cleaning',
+      durationMinutes: 30,
+      price: 120,
+      isActive: true,
+    },
+  ];
+  await db.execute(
+    'UPDATE business_settings SET services = $1 WHERE organization_id = $2',
+    [JSON.stringify(updatedServices), orgId]
+  );
+
   // 2. Test getGoogleCalendarAuthUrl
   const { config } = await import('../server/src/config');
   const prevComposioKey = config.composio.apiKey;

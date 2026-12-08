@@ -121,9 +121,12 @@ export async function runGeminiLiveAndPublicVoiceTests() {
   console.log('[1. Public Voice Session Endpoint]');
 
   // In-memory simulation of Express route handler
-  async function simulatePublicVoiceSession(slug: string): Promise<{ status: number; body: any }> {
+  async function simulatePublicVoiceSession(
+    slug: string,
+    body: Record<string, any> = {}
+  ): Promise<{ status: number; body: any }> {
     return new Promise((resolve) => {
-      const req: any = { params: { slug } };
+      const req: any = { params: { slug }, body };
       let statusCode = 200;
       const res: any = {
         status(code: number) {
@@ -149,8 +152,23 @@ export async function runGeminiLiveAndPublicVoiceTests() {
     });
   }
 
-  // POST /api/public/org/kb-saloon-wpti/voice-session
-  const res1 = await simulatePublicVoiceSession(orgASlug);
+  // Empty {} payload on POST /api/public/org/kb-saloon-wpti/voice-session must return HTTP 400
+  const emptyRes = await simulatePublicVoiceSession(orgASlug, {});
+  assert.strictEqual(emptyRes.status, 400, 'Empty {} payload must return HTTP 400');
+  assert.strictEqual(emptyRes.body.success, false, 'Empty {} payload must return success: false');
+
+  // POST /api/public/org/kb-saloon-wpti/voice-session with mandatory valid pre-call intake
+  const validPublicIntake = {
+    requireIntake: true,
+    intake: {
+      customerName: 'Alex Morgan',
+      customerPhone: '+15551234567',
+      serviceId: 'srv_1',
+      serviceName: 'Haircut & Blowdry',
+      consentAccepted: true,
+    },
+  };
+  const res1 = await simulatePublicVoiceSession(orgASlug, validPublicIntake);
   assert.strictEqual(res1.status, 200, 'Endpoint returned HTTP 200');
   assert.strictEqual(res1.body.success, true, 'Response was successful');
   assert.strictEqual(res1.body.data.allowed, true, 'Session is allowed');
@@ -161,12 +179,12 @@ export async function runGeminiLiveAndPublicVoiceTests() {
   assert.ok(res1.body.data.sessionTicket, 'Session ticket returned');
   assert.ok(res1.body.data.wsUrl || res1.body.data.deepgramWsUrl, 'WebSocket URL returned');
   assert.ok(res1.body.data.callId, 'Call ID generated');
-  assert.strictEqual(res1.body.data.maxDurationSeconds, 180, '180-second hard limit enforced');
+  assert.strictEqual(res1.body.data.maxDurationSeconds, 300, '300-second hard limit enforced');
   assert.strictEqual(res1.body.data.appointmentReminderSeconds, 120, '120-second reminder enforced');
   console.log('  ✓ 1. POST /api/public/org/kb-saloon-wpti/voice-session succeeded with valid session ticket');
 
   // Verify non-existent slug returns 404
-  const res404 = await simulatePublicVoiceSession('non-existent-salon-12345');
+  const res404 = await simulatePublicVoiceSession('non-existent-salon-12345', validPublicIntake);
   assert.strictEqual(res404.status, 404, 'Non-existent organization slug returned 404');
   console.log('  ✓ 2. Invalid public slug correctly returned 404');
 
@@ -208,7 +226,7 @@ export async function runGeminiLiveAndPublicVoiceTests() {
   const readyMsg = ws.sentMessages.map((m) => JSON.parse(m)).find((m) => m.type === 'ready');
   assert.ok(readyMsg, 'Client received ready event');
   assert.strictEqual(readyMsg.callId, liveTicketRes.callId, 'callId matches ticket');
-  assert.strictEqual(readyMsg.maxDurationSeconds, 180, 'Max duration 180s');
+  assert.strictEqual(readyMsg.maxDurationSeconds, 300, 'Max duration 300s');
 
   const greetingTranscript = ws.sentMessages.map((m) => JSON.parse(m)).find((m) => m.type === 'transcript' && m.role === 'assistant');
   assert.ok(greetingTranscript, 'Assistant greeting transcript received');
@@ -287,7 +305,7 @@ export async function runGeminiLiveAndPublicVoiceTests() {
   console.log('  ✓ 9. Re-embedding dry-run and backup safety verified');
 
   // --------------------------------------------------------------------------
-  // Test 5: Allowance & 180-second hard session limits
+  // Test 5: Allowance & 300-second hard session limits
   // --------------------------------------------------------------------------
   console.log('\n[5. Allowance & Session Limits]');
 
@@ -295,10 +313,10 @@ export async function runGeminiLiveAndPublicVoiceTests() {
   const usageA = await VoiceService.getVoiceUsage(orgAId);
   assert.strictEqual(usageA.limitReached, false, 'Org A within trial allowance');
   assert.strictEqual(usageA.planTier, 'TRIAL', 'Org A on trial tier');
-  assert.strictEqual(usageA.includedMinutes, 30, 'Trial tier has 30 included voice minutes');
-  assert.strictEqual(usageA.remainingMinutes, 30, 'Trial tier has 30 remaining voice minutes');
+  assert.strictEqual(usageA.includedMinutes, 50, 'Trial tier has 50 included voice minutes');
+  assert.strictEqual(usageA.remainingMinutes, 50, 'Trial tier has 50 remaining voice minutes');
 
-  console.log('  ✓ 10. Trial 30-minute allowance and 180s limits preserved and enforced');
+  console.log('  ✓ 10. Trial 50-minute allowance and 300s limits preserved and enforced');
 
   console.log('\n====================================================');
   console.log('ALL GEMINI LIVE & PUBLIC VOICE TESTS PASSED (10/10)');

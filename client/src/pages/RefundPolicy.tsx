@@ -68,9 +68,9 @@ export const RefundPolicy: React.FC = () => {
               You may upgrade to any of our three published monthly plans at any time:
             </p>
             <ul className="list-disc pl-5 space-y-1 text-xs sm:text-sm text-slate-300">
-              <li><strong>Starter:</strong> $19.00 USD per month (includes 50 voice minutes and core AI receptionist features).</li>
-              <li><strong>ONCEClic Pro:</strong> $49.00 USD per month (includes 150 voice minutes, transcripts, SMS/email alerts, and custom FAQs).</li>
-              <li><strong>Business:</strong> $99.00 USD per month (includes 400 voice minutes, multiple numbers, and advanced analytics).</li>
+              <li><strong>Starter:</strong> $19.00 USD per month (includes 149 voice minutes and core AI receptionist features).</li>
+              <li><strong>ONCEClic Pro:</strong> $49.00 USD per month (includes 299 voice minutes, transcripts, SMS/email alerts, and custom FAQs).</li>
+              <li><strong>Business:</strong> $99.00 USD per month (includes 499 voice minutes, multiple numbers, and advanced analytics).</li>
             </ul>
             <p>
               <strong>Recurring Renewal:</strong> Upgrades require completing checkout through our Merchant of Record, <strong>Creem</strong>. Paid subscriptions renew automatically on a recurring monthly billing cycle on the same calendar day each month until you cancel.

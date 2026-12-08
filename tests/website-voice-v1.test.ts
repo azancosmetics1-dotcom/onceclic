@@ -16,9 +16,10 @@ export async function runWebsiteVoiceV1Tests() {
 
   // Test 1: Plan Pricing and AI Voice Minutes Allowance Verification
   console.log('Test 1: Plan Pricing and AI Voice Minutes Allowance Verification');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.STARTER, 50, 'Starter plan must have 50 AI voice minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.PRO, 200, 'Pro plan must have 200 AI voice minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.BUSINESS, 500, 'Business plan must have 500 AI voice minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.TRIAL, 50, 'Trial plan must have 50 AI voice minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.STARTER, 149, 'Starter plan must have 149 AI voice minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.PRO, 299, 'Pro plan must have 299 AI voice minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.BUSINESS, 499, 'Business plan must have 499 AI voice minutes');
 
   const starterPlan = (SUBSCRIPTION_PLANS as any).STARTER;
   const proPlan = (SUBSCRIPTION_PLANS as any).PRO;
@@ -27,8 +28,9 @@ export async function runWebsiteVoiceV1Tests() {
   assert.strictEqual(starterPlan?.priceMonthlyUsd ?? starterPlan?.priceUsd, 19, 'Starter must be $19/mo');
   assert.strictEqual(proPlan?.priceMonthlyUsd ?? proPlan?.priceUsd, 49, 'Pro must be $49/mo');
   assert.strictEqual(businessPlan?.priceMonthlyUsd ?? businessPlan?.priceUsd, 99, 'Business must be $99/mo');
-  assert.strictEqual(proPlan?.voiceMinutes, 200, 'Pro must have 200 voice minutes in SUBSCRIPTION_PLANS');
-  assert.strictEqual(businessPlan?.voiceMinutes, 500, 'Business must have 500 voice minutes in SUBSCRIPTION_PLANS');
+  assert.strictEqual(starterPlan?.voiceMinutes, 149, 'Starter must have 149 voice minutes in SUBSCRIPTION_PLANS');
+  assert.strictEqual(proPlan?.voiceMinutes, 299, 'Pro must have 299 voice minutes in SUBSCRIPTION_PLANS');
+  assert.strictEqual(businessPlan?.voiceMinutes, 499, 'Business must have 499 voice minutes in SUBSCRIPTION_PLANS');
   console.log('✓ Plan Pricing and AI Voice Minutes verified');
 
   // Test 2: Vapi Voice Provider Configuration (Gemini 2.5 Flash-Lite & Clara)
@@ -71,8 +73,8 @@ export async function runWebsiteVoiceV1Tests() {
   console.log('Test 3: Dedicated Assistant Lookup & Browser Voice Session Starting');
   const orgId = `org_v1_test_${Date.now()}`;
   await db.execute(
-    `INSERT INTO organizations (id, name, slug, business_type, is_active, created_at, updated_at)
-     VALUES ($1, 'V1 Clinic Test', $2, 'clinic', TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+    `INSERT INTO organizations (id, name, slug, business_type, timezone, is_active, created_at, updated_at)
+     VALUES ($1, 'V1 Clinic Test', $2, 'clinic', 'UTC', TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
     [orgId, `slug-${orgId}`]
   );
 
@@ -108,11 +110,11 @@ export async function runWebsiteVoiceV1Tests() {
   console.log('Test 4: Real Calendar Tool Execution with Double-Booking Prevention');
   // Configure business hours for the organization
   const businessHours = [
-    { dayOfWeek: 1, openTime: '09:00', closeTime: '17:00', isOpen: true },
-    { dayOfWeek: 2, openTime: '09:00', closeTime: '17:00', isOpen: true },
-    { dayOfWeek: 3, openTime: '09:00', closeTime: '17:00', isOpen: true },
-    { dayOfWeek: 4, openTime: '09:00', closeTime: '17:00', isOpen: true },
-    { dayOfWeek: 5, openTime: '09:00', closeTime: '17:00', isOpen: true },
+    { dayOfWeek: 1, openTime: '09:00', closeTime: '17:00', isOpen: true, isClosed: false },
+    { dayOfWeek: 2, openTime: '09:00', closeTime: '17:00', isOpen: true, isClosed: false },
+    { dayOfWeek: 3, openTime: '09:00', closeTime: '17:00', isOpen: true, isClosed: false },
+    { dayOfWeek: 4, openTime: '09:00', closeTime: '17:00', isOpen: true, isClosed: false },
+    { dayOfWeek: 5, openTime: '09:00', closeTime: '17:00', isOpen: true, isClosed: false },
   ];
 
   await db.execute(
@@ -120,6 +122,16 @@ export async function runWebsiteVoiceV1Tests() {
      VALUES ($1, $2, $3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
     [`bs_${orgId}`, orgId, JSON.stringify(businessHours)]
   );
+
+  for (const dayRule of businessHours) {
+    await db.execute(
+      `INSERT INTO availability_rules (
+         id, organization_id, day_of_week, start_time, end_time,
+         slot_duration_minutes, buffer_minutes, is_available, created_at, updated_at
+       ) VALUES ($1, $2, $3, $4, $5, 30, 0, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [`rule_${orgId}_${dayRule.dayOfWeek}`, orgId, dayRule.dayOfWeek, dayRule.openTime, dayRule.closeTime]
+    );
+  }
 
   const futureApptDate = new Date(Date.now() + 7 * 86400000);
   while (futureApptDate.getUTCDay() === 0 || futureApptDate.getUTCDay() === 6) {
@@ -243,8 +255,8 @@ export async function runWebsiteVoiceV1Tests() {
     args: {
       customerName: 'Customer A',
       customerPhone: '+14155551111',
-      startTime: '2026-12-02T11:00:00Z',
-      endTime: '2026-12-02T11:30:00Z',
+      startTime: `${futureDateStr}T11:00:00Z`,
+      endTime: `${futureDateStr}T11:30:00Z`,
       serviceName: 'Consultation',
     },
   });
@@ -257,8 +269,8 @@ export async function runWebsiteVoiceV1Tests() {
     args: {
       customerName: 'Customer B',
       customerPhone: '+14155552222',
-      startTime: '2026-12-02T11:15:00Z',
-      endTime: '2026-12-02T11:45:00Z',
+      startTime: `${futureDateStr}T11:15:00Z`,
+      endTime: `${futureDateStr}T11:45:00Z`,
       serviceName: 'Consultation',
     },
   });

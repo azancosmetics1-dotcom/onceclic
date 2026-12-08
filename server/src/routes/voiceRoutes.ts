@@ -5,6 +5,7 @@ import { requirePermission } from '../middleware/rbacMiddleware';
 import { VoiceService } from '../services/voice/VoiceService';
 import { DeepgramVoiceAgentService } from '../services/voice/DeepgramVoiceAgentService';
 import { ModularVoiceService } from '../services/voice/ModularVoiceService';
+import { LeadRecoveryService } from '../services/voice/LeadRecoveryService';
 import { PhoneNumberPricingService } from '../services/voice/PhoneNumberPricingService';
 import { PhoneNumberBillingService } from '../services/voice/PhoneNumberBillingService';
 import { VoiceConnectionMethod } from '@onceclic/shared';
@@ -159,7 +160,37 @@ router.post('/session/end', requirePermission('voice:read'), async (req: Request
       return res.status(403).json({ success: false, error: endResult.error });
     }
 
-    res.json({ success: true, recordedDurationSeconds: endResult.recordedDurationSeconds });
+    res.json({
+      success: true,
+      recordedDurationSeconds: endResult.recordedDurationSeconds,
+      booked: endResult.booked,
+      appointmentId: endResult.appointmentId,
+      closingMessage: endResult.closingMessage,
+      leadRecovery: endResult.leadRecovery,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * List recent unbooked voice session lead-recovery notifications and owner email status
+ */
+router.get('/lead-notifications', requirePermission('voice:read'), async (req: Request, res: Response, next) => {
+  try {
+    const limit = req.query.limit ? Math.min(100, Math.max(1, parseInt(req.query.limit as string, 10) || 30)) : 30;
+    const [notifications, recipient] = await Promise.all([
+      LeadRecoveryService.listForOrganization(req.organizationId!, limit),
+      LeadRecoveryService.resolveTrustedNotificationRecipient(req.organizationId!),
+    ]);
+    res.json({
+      success: true,
+      data: {
+        recipientEmail: recipient?.email || null,
+        recipientSource: recipient?.source || null,
+        notifications,
+      },
+    });
   } catch (err) {
     next(err);
   }

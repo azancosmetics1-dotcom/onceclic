@@ -849,6 +849,135 @@ export class ResendEmailService {
     return result;
   }
 
+  private static escapeHtml(raw: unknown): string {
+    if (raw === undefined || raw === null) return '';
+    return String(raw)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Send unbooked voice session lead-recovery email to the configured business owner address.
+   */
+  static async sendOwnerVoiceLeadRecoveryAlert(params: {
+    ownerEmail: string;
+    ownerName?: string;
+    organizationId: string;
+    businessName: string;
+    callId: string;
+    customerName: string;
+    customerPhone?: string;
+    customerEmail?: string;
+    serviceName?: string;
+    preferredDate?: string;
+    preferredTime?: string;
+    sessionTimestamp: string;
+    timezone?: string;
+    bookingAttempted: boolean;
+    bookingStatus: string;
+    incompleteReason: string;
+    additionalContactsSummary?: string;
+  }): Promise<EmailDispatchResult> {
+    const frontendUrl = config.frontendUrl || config.app.url;
+    const dashboardUrl = `${frontendUrl}/app/ai-receptionist`;
+    const tz = params.timezone || 'UTC';
+    const sessionDateObj = new Date(params.sessionTimestamp);
+    const formattedSessionTime = !isNaN(sessionDateObj.getTime())
+      ? `${sessionDateObj.toLocaleString('en-US', {
+          timeZone: tz,
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })} (${tz})`
+      : params.sessionTimestamp;
+
+    const esc = this.escapeHtml.bind(this);
+    const subject = `Unbooked Voice Lead: ${params.customerName}${params.serviceName ? ` (${params.serviceName})` : ''} — ${params.businessName}`;
+
+    const rows: Array<[string, string]> = [
+      ['Business', params.businessName],
+      ['Customer Name', params.customerName],
+    ];
+    if (params.customerPhone) rows.push(['Phone Number', params.customerPhone]);
+    if (params.customerEmail) rows.push(['Email Address', params.customerEmail]);
+    if (params.serviceName) rows.push(['Desired Service', params.serviceName]);
+    if (params.preferredDate) rows.push(['Preferred Date', params.preferredDate]);
+    if (params.preferredTime) rows.push(['Preferred Time', params.preferredTime]);
+    if (params.additionalContactsSummary) rows.push(['Conversation Contact Updates', params.additionalContactsSummary]);
+    rows.push(['Session Time', formattedSessionTime]);
+    rows.push(['Attempted to Book', params.bookingAttempted ? 'Yes' : 'No']);
+    rows.push(['Booking Status', params.bookingStatus]);
+    rows.push(['Reason Not Completed', params.incompleteReason]);
+
+    const rowsHtml = rows
+      .map(
+        ([label, val]) => `
+          <tr>
+            <td style="color: #94a3b8; font-size: 14px; border-top: 1px solid #1e293b; width: 40%;">${esc(label)}:</td>
+            <td style="color: #ffffff; font-size: 14px; font-weight: 600; border-top: 1px solid #1e293b;">${esc(val)}</td>
+          </tr>`
+      )
+      .join('');
+
+    const detailsText = rows.map(([label, val]) => `${label}: ${val}`).join('\n');
+    const ownerGreeting = params.ownerName ? `Hi ${esc(params.ownerName)},` : 'Hello,';
+    const html = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${esc(subject)}</title>
+</head>
+<body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #020617; color: #f8fafc;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="max-width: 600px; margin: 40px auto; background-color: #0f172a; border-radius: 16px; border: 1px solid #1e293b; overflow: hidden;">
+    <tr>
+      <td style="padding: 32px 40px; text-align: center; border-bottom: 1px solid #1e293b; background: linear-gradient(180deg, #0f172a 0%, #020617 100%);">
+        <h1 style="margin: 0; font-size: 24px; font-weight: 700; color: #ffffff;">${esc(params.businessName)}</h1>
+        <p style="margin: 6px 0 0; font-size: 13px; color: #f59e0b; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">
+          Voice Lead Follow-Up Needed
+        </p>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 36px 40px;">
+        <h2 style="margin: 0 0 16px; font-size: 18px; color: #ffffff;">${ownerGreeting}</h2>
+        <p style="margin: 0 0 24px; font-size: 15px; line-height: 1.6; color: #cbd5e1;">
+          A customer spoke with your AI voice receptionist and ended the session before completing an appointment. Please follow up using their details below:
+        </p>
+        <table width="100%" cellpadding="12" cellspacing="0" style="background-color: #020617; border-radius: 12px; border: 1px solid #1e293b; margin-bottom: 28px;">
+          ${rowsHtml}
+        </table>
+        <div style="text-align: center; margin: 32px 0 16px;">
+          <a href="${esc(dashboardUrl)}" style="display: inline-block; background-color: #10b981; color: #020617; font-weight: 700; font-size: 15px; text-decoration: none; padding: 14px 32px; border-radius: 10px;">
+            View Voice Sessions in Dashboard
+          </a>
+        </div>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding: 20px 40px; background-color: #020617; border-top: 1px solid #1e293b; text-align: center;">
+        <p style="margin: 0; font-size: 12px; color: #475569;">
+          Powered by ONCEClic AI Receptionist
+        </p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+    `.trim();
+
+    const text = `${params.ownerName ? `Hi ${params.ownerName},` : 'Hello,'}\n\nA customer spoke with your AI voice receptionist and finished before booking an appointment.\n\n${detailsText}\n\nView Voice Sessions in ONCEClic Dashboard: ${dashboardUrl}\n`;
+
+    return this.sendEmail({
+      to: params.ownerEmail,
+      subject,
+      html,
+      text,
+    });
+  }
+
   /**
    * Send 2-days-remaining free trial reminder email.
    */
@@ -1015,7 +1144,7 @@ export class ResendEmailService {
             Plans from <span style="color: #10b981;">$19/month</span>
           </h3>
           <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: #94a3b8;">
-            Choose a plan that fits your needs. Starter ($19/month, 50 voice minutes), Pro ($49/month, 150 voice minutes), or Business ($99/month, 400 voice minutes).
+            Choose a plan that fits your needs. Starter ($19/month, 149 voice minutes), Pro ($49/month, 299 voice minutes), or Business ($99/month, 499 voice minutes).
           </p>
           <a href="${upgradeUrl}" style="display: inline-block; background-color: #10b981; color: #ffffff; font-weight: 600; font-size: 15px; text-decoration: none; padding: 14px 32px; border-radius: 10px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);">
             Upgrade to Pro
@@ -1042,7 +1171,7 @@ export class ResendEmailService {
 </html>
     `.trim();
 
-    const text = `Hi ${name},\n\nYour ONCEClic 14-day free trial has ended.\n\nYour trial access has now expired.\n\nNo automatic payment was taken.\n\nIf you would like to continue using ONCEClic, choose a plan starting from $19/month:\n\nStarter — $19/month (50 voice minutes)\nPro — $49/month (150 voice minutes)\nBusiness — $99/month (400 voice minutes)\n\nUpgrade your plan: ${upgradeUrl}\n\nYou can upgrade securely through Paddle.\n\nThanks,\nONCEClic`;
+    const text = `Hi ${name},\n\nYour ONCEClic 14-day free trial has ended.\n\nYour trial access has now expired.\n\nNo automatic payment was taken.\n\nIf you would like to continue using ONCEClic, choose a plan starting from $19/month:\n\nStarter — $19/month (149 voice minutes)\nPro — $49/month (299 voice minutes)\nBusiness — $99/month (499 voice minutes)\n\nUpgrade your plan: ${upgradeUrl}\n\nYou can upgrade securely through Paddle.\n\nThanks,\nONCEClic`;
 
     const result = await this.sendEmail({
       to: params.toEmail,

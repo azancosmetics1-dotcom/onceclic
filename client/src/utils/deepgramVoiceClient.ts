@@ -8,7 +8,7 @@
  * - Microphone input: 16,000 Hz, 16-bit PCM mono (streamed binary after SettingsApplied)
  * - Speaker output: 24,000 Hz, 16-bit PCM mono
  * - Interruption handling: UserStartedSpeaking event stops playback instantly (barge-in)
- * - Session ceiling: 180-second hard stop enforced locally and on backend
+ * - Session ceiling: 300-second (5-minute) hard stop enforced locally and on backend
  * - Appointment reminder: 120-second prompt
  * - Function calling: Dispatches FunctionCallRequest to ONCEClic backend tool proxy and returns FunctionCallResponse
  */
@@ -132,6 +132,7 @@ export class DeepgramVoiceClient {
   private timerInterval: any = null;
   private callStartTimestamp: number | null = null;
   private reminderTriggered: boolean = false;
+  private expiryWarningTriggered: boolean = false;
   private conversationTranscripts: Array<{ role: 'user' | 'assistant'; text: string }> = [];
 
   // Turn management & deduplication
@@ -230,7 +231,7 @@ export class DeepgramVoiceClient {
       options.voiceTurnUrl ||
       options.toolEndpointUrl?.replace(/\/tools\/execute$/, '/voice/turn') ||
       '/api/public/org/default/voice/turn';
-    this.maxDurationSeconds = options.maxDurationSeconds || 180;
+    this.maxDurationSeconds = options.maxDurationSeconds || 300;
     this.appointmentReminderSeconds = options.appointmentReminderSeconds || 120;
     this.callbacks = options.callbacks || {};
     this.updateSttDiagnostics(this.wsUrl, false);
@@ -428,9 +429,15 @@ export class DeepgramVoiceClient {
   }
 
   private startTimer(): void {
-    this.clearTimer();
-    this.callStartTimestamp = Date.now();
-    this.reminderTriggered = false;
+    // Never reset or extend callStartTimestamp once active voice session has started
+    if (this.callStartTimestamp === null) {
+      this.callStartTimestamp = Date.now();
+      this.reminderTriggered = false;
+      this.expiryWarningTriggered = false;
+    }
+    if (this.timerInterval) {
+      return;
+    }
 
     this.timerInterval = setInterval(() => {
       if (!this.callStartTimestamp) return;
@@ -449,8 +456,20 @@ export class DeepgramVoiceClient {
         this.callbacks.onAppointmentReminder?.();
       }
 
+      // Natural warning 30s before 180s expiry
+      if (
+        !this.expiryWarningTriggered &&
+        remainingSeconds <= 30 &&
+        remainingSeconds > 0 &&
+        this.maxDurationSeconds >= 60
+      ) {
+        this.expiryWarningTriggered = true;
+        this.callbacks.onExpiryWarning?.(remainingSeconds);
+      }
+
       // 180s hard limit enforcement
       if (elapsedSeconds >= this.maxDurationSeconds) {
+        this.clearTimer();
         this.stop('MAX_DURATION_EXCEEDED');
       }
     }, 1000);
@@ -1792,8 +1811,12 @@ export class DeepgramVoiceClient {
     const elapsedSeconds = this.callStartTimestamp
       ? Math.floor((Date.now() - this.callStartTimestamp) / 1000)
       : 0;
+    const effectiveDurationSeconds =
+      reason === 'MAX_DURATION_EXCEEDED'
+        ? Math.max(1, Math.min(this.maxDurationSeconds, elapsedSeconds || this.maxDurationSeconds))
+        : elapsedSeconds;
 
-    if (!this.sessionTicket || elapsedSeconds <= 0) {
+    if (!this.sessionTicket || (effectiveDurationSeconds <= 0 && reason !== 'MAX_DURATION_EXCEEDED')) {
       this.finalizationState = 'SUCCEEDED';
       return true;
     }
@@ -1816,7 +1839,7 @@ export class DeepgramVoiceClient {
             headers: this.buildRequestHeaders(resolvedEndUrl),
             body: JSON.stringify({
               sessionTicket: this.sessionTicket,
-              durationSeconds: elapsedSeconds,
+              durationSeconds: effectiveDurationSeconds,
               transcript: this.conversationTranscripts.map((t) => `${t.role}: ${t.text}`).join('\n'),
               reason,
             }),
@@ -1829,10 +1852,15 @@ export class DeepgramVoiceClient {
             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
           }
 
+          const endPayload = await response.json().catch(() => null);
+
           // Marked successful ONLY after successful HTTP 2xx response
           this.finalizationState = 'SUCCEEDED';
           this.finalizationError = null;
           this.finalizationPromise = null;
+          if (endPayload && typeof endPayload === 'object') {
+            this.callbacks.onSessionFinalized?.({ ...endPayload, reason });
+          }
           return true;
         } catch (err: any) {
           this.finalizationError = err?.message || String(err);

@@ -9,6 +9,13 @@ import {
   CalendarBlock,
   CalendarBlockType,
   DayBusinessHours,
+  PreCallIntakeInput,
+  ValidatedPreCallIntake,
+  normalizePreferredTimeInput,
+  validateAndNormalizeCustomerName,
+  validateAndNormalizeEmailAddress,
+  validateAndNormalizePhoneNumber,
+  isValidIntakeCalendarDateStr,
 } from '@onceclic/shared';
 import { AuditService } from './AuditService';
 import { IntegrationService } from './IntegrationService';
@@ -48,6 +55,265 @@ export function isGenuineServiceId(id: unknown): id is string {
 }
 
 export class AppointmentService {
+  /**
+   * Return active, bookable services configured for this organization (merged from business_settings.services
+   * and salon_services, excluding deactivated entries). Only services with genuine IDs are selectable.
+   */
+  static async listTenantActiveServices(organizationId: string): Promise<Array<{
+    id: string;
+    name: string;
+    durationMinutes: number;
+    price: number;
+    description?: string;
+    isActive: boolean;
+    pricingType?: string;
+    depositAmount?: number;
+  }>> {
+    const settings = await db.getOne<{ services: any }>(
+      'SELECT services FROM business_settings WHERE organization_id = $1',
+      [organizationId]
+    );
+
+    let settingsServices: any[] = [];
+    if (settings?.services) {
+      try {
+        const parsed = typeof settings.services === 'string' ? JSON.parse(settings.services) : settings.services;
+        if (Array.isArray(parsed)) {
+          settingsServices = parsed;
+        }
+      } catch {
+        settingsServices = [];
+      }
+    }
+
+    let salonRows: Array<{
+      id: string;
+      name: string;
+      description?: string;
+      price?: any;
+      duration_minutes?: number;
+      is_active?: boolean;
+    }> = [];
+    try {
+      const res = await db.query<any>(
+        'SELECT id, name, description, price, duration_minutes, is_active FROM salon_services WHERE organization_id = $1 ORDER BY created_at ASC',
+        [organizationId]
+      );
+      salonRows = res.rows || [];
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (!(err?.code === '42P01' || /relation\s+.*salon_services.*\s+does not exist|no such table/i.test(msg))) {
+        throw err;
+      }
+    }
+
+    const inactiveSalonIds = new Set<string>();
+    const activeSalonByName = new Map<string, any[]>();
+    for (const sr of salonRows) {
+      const id = typeof sr.id === 'string' ? sr.id.trim() : '';
+      const name = String(sr.name || '').trim();
+      if (sr.is_active === false) {
+        if (id) inactiveSalonIds.add(id);
+        continue;
+      }
+      if (!name || !isGenuineServiceId(id)) continue;
+      const key = name.toLowerCase();
+      const arr = activeSalonByName.get(key) || [];
+      arr.push(sr);
+      activeSalonByName.set(key, arr);
+    }
+
+    const result: Array<{
+      id: string;
+      name: string;
+      durationMinutes: number;
+      price: number;
+      description?: string;
+      isActive: boolean;
+      pricingType?: string;
+      depositAmount?: number;
+    }> = [];
+    const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
+
+    for (const srv of settingsServices) {
+      if (!srv || srv.isActive === false) continue;
+      const name = String(srv.name || srv.title || '').trim();
+      if (!name) continue;
+      const rawId = typeof srv.id === 'string' ? srv.id.trim() : '';
+      if (rawId && inactiveSalonIds.has(rawId)) continue;
+
+      let resolvedId = isGenuineServiceId(rawId) ? rawId : '';
+      let matchedSalon: any = null;
+      if (!resolvedId) {
+        const matches = activeSalonByName.get(name.toLowerCase()) || [];
+        if (matches.length === 1) {
+          matchedSalon = matches[0];
+          resolvedId = String(matchedSalon.id).trim();
+        }
+      }
+
+      if (!resolvedId || !isGenuineServiceId(resolvedId) || seenIds.has(resolvedId)) continue;
+      seenIds.add(resolvedId);
+      seenNames.add(name.toLowerCase());
+
+      const durRaw = Number(srv.durationMinutes ?? matchedSalon?.duration_minutes);
+      const priceRaw = srv.price !== undefined && srv.price !== null && srv.price !== ''
+        ? Number(srv.price)
+        : matchedSalon?.price !== undefined && matchedSalon?.price !== null
+        ? Number(matchedSalon.price)
+        : 0;
+
+      result.push({
+        id: resolvedId,
+        name,
+        durationMinutes: Number.isFinite(durRaw) && durRaw > 0 ? Math.round(durRaw) : 30,
+        price: Number.isFinite(priceRaw) && priceRaw >= 0 ? priceRaw : 0,
+        description: srv.description || matchedSalon?.description || undefined,
+        isActive: true,
+        pricingType: srv.pricingType,
+        depositAmount: srv.depositAmount !== undefined ? Number(srv.depositAmount) : undefined,
+      });
+    }
+
+    for (const sr of salonRows) {
+      if (sr.is_active === false) continue;
+      const id = typeof sr.id === 'string' ? sr.id.trim() : '';
+      const name = String(sr.name || '').trim();
+      if (!name || !isGenuineServiceId(id) || seenIds.has(id) || seenNames.has(name.toLowerCase())) continue;
+      seenIds.add(id);
+      seenNames.add(name.toLowerCase());
+      const dur = Number(sr.duration_minutes);
+      const priceNum = Number(sr.price);
+      result.push({
+        id,
+        name,
+        durationMinutes: Number.isFinite(dur) && dur > 0 ? Math.round(dur) : 30,
+        price: Number.isFinite(priceNum) && priceNum >= 0 ? priceNum : 0,
+        description: sr.description || undefined,
+        isActive: true,
+      });
+    }
+
+    return result;
+  }
+
+  /**
+   * Authoritatively validate and normalize pre-call customer intake against tenant database records.
+   * Rejects missing/invalid contact info, missing consent, or missing/inactive/foreign service IDs.
+   */
+  static async validatePreCallIntake(
+    organizationId: string,
+    rawInput: Partial<PreCallIntakeInput> | null | undefined
+  ): Promise<
+    | { ok: true; intake: ValidatedPreCallIntake; organizationTimezone: string }
+    | { ok: false; error: string; fieldErrors: Record<string, string> }
+  > {
+    const fieldErrors: Record<string, string> = {};
+    if (!rawInput || typeof rawInput !== 'object') {
+      return {
+        ok: false,
+        error: 'Customer intake form details are required before starting a voice session.',
+        fieldErrors: { form: 'Customer intake details are required.' },
+      };
+    }
+
+    const nameRes = validateAndNormalizeCustomerName(rawInput.customerName);
+    if (!nameRes.valid || !nameRes.value) {
+      fieldErrors.customerName = nameRes.error || 'Valid full name is required.';
+    }
+
+    const phoneRes = validateAndNormalizePhoneNumber(rawInput.customerPhone);
+    if (!phoneRes.valid) {
+      fieldErrors.customerPhone = phoneRes.error || 'Please provide a valid phone number.';
+    }
+
+    const emailRes = validateAndNormalizeEmailAddress(rawInput.customerEmail);
+    if (!emailRes.valid) {
+      fieldErrors.customerEmail = emailRes.error || 'Please provide a valid email address.';
+    }
+
+    if (phoneRes.valid && emailRes.valid && !phoneRes.value && !emailRes.value) {
+      fieldErrors.contact = 'Please provide at least a valid phone number or email address.';
+    }
+
+    if (rawInput.consentAccepted !== true) {
+      fieldErrors.consentAccepted =
+        'Affirmative consent is required before sharing your details or starting the voice session.';
+    }
+
+    const org = await db.getOne<{ timezone?: string }>(
+      'SELECT timezone FROM organizations WHERE id = $1',
+      [organizationId]
+    );
+    const organizationTimezone = normalizeTimezone(org?.timezone);
+    const todayIso = getLocalDateString(new Date(), organizationTimezone);
+
+    const rawPreferredDate = typeof rawInput.preferredDate === 'string' ? rawInput.preferredDate.trim() : '';
+    let preferredDate: string | undefined;
+    if (rawPreferredDate) {
+      if (!isValidIntakeCalendarDateStr(rawPreferredDate) || !isValidDateStr(rawPreferredDate)) {
+        fieldErrors.preferredDate = 'Preferred date must be a valid calendar date (YYYY-MM-DD).';
+      } else if (rawPreferredDate < todayIso) {
+        fieldErrors.preferredDate = `Preferred date ${rawPreferredDate} cannot be in the past (${todayIso} in ${organizationTimezone}).`;
+      } else {
+        preferredDate = rawPreferredDate;
+      }
+    }
+
+    const timeRes = normalizePreferredTimeInput(rawInput.preferredTime);
+    if (!timeRes.valid) {
+      fieldErrors.preferredTime = timeRes.error || 'Invalid preferred appointment time.';
+    }
+
+    // Strict mandatory tenant-scoped service validation (never trusts client price/duration)
+    const rawServiceId = typeof rawInput.serviceId === 'string' ? rawInput.serviceId.trim() : '';
+    const rawServiceName = typeof rawInput.serviceName === 'string' ? rawInput.serviceName.trim() : undefined;
+    let validatedServiceMeta: ResolvedServiceMetadata | null = null;
+
+    if (!rawServiceId || !isGenuineServiceId(rawServiceId)) {
+      fieldErrors.serviceId = 'Please select a valid active service for this business.';
+    } else {
+      try {
+        validatedServiceMeta = await this.validateServiceForBookingOrAvailability({
+          organizationId,
+          serviceId: rawServiceId,
+          serviceName: rawServiceName,
+        });
+        if (!validatedServiceMeta.matchedConfigured || !validatedServiceMeta.serviceId) {
+          fieldErrors.serviceId = 'The selected service is inactive or does not belong to this business.';
+        }
+      } catch (svcErr: any) {
+        fieldErrors.serviceId =
+          svcErr?.message || 'The selected service is invalid, inactive, or does not belong to this business.';
+      }
+    }
+
+    if (Object.keys(fieldErrors).length > 0 || !validatedServiceMeta?.serviceId) {
+      const firstError = Object.values(fieldErrors)[0] || 'Invalid intake form submission.';
+      return { ok: false, error: firstError, fieldErrors };
+    }
+
+    return {
+      ok: true,
+      organizationTimezone,
+      intake: {
+        customerName: nameRes.value!,
+        customerPhone: phoneRes.value,
+        customerEmail: emailRes.value,
+        serviceId: validatedServiceMeta.serviceId,
+        serviceName: validatedServiceMeta.serviceName || rawServiceName || 'Service',
+        servicePrice: validatedServiceMeta.price,
+        durationMinutes: validatedServiceMeta.durationMinutes,
+        preferredDate,
+        preferredTimeHhmm: timeRes.value?.hhmm,
+        preferredTimeDisplay: timeRes.value?.displayTime,
+        consentAccepted: true,
+        consentAcceptedAt: new Date().toISOString(),
+      },
+    };
+  }
+
   /**
    * Resolve configured service metadata (duration, price, deposit) from `business_settings`
    * and `salon_services`. Strictly scoped to `organizationId` and active services.
@@ -1331,6 +1597,51 @@ export class AppointmentService {
   }
 
   /**
+   * Check whether a specific customer-requested start time is genuinely open
+   * against operating hours, native blocks, external busy intervals, buffer rules,
+   * and existing active appointments (not limited to discrete interval grid steps).
+   */
+  static async isExactSlotAvailable(params: {
+    organizationId: string;
+    startTimeIso: string;
+    durationMinutes: number;
+  }): Promise<boolean> {
+    const startMs = new Date(params.startTimeIso).getTime();
+    if (isNaN(startMs) || startMs <= Date.now()) {
+      return false;
+    }
+    const dur = Math.max(5, Math.round(params.durationMinutes || 30));
+    const endMs = startMs + dur * 60000;
+    const org = await db.getOne<{ timezone?: string }>(
+      'SELECT timezone FROM organizations WHERE id = $1',
+      [params.organizationId]
+    );
+    const timezone = normalizeTimezone(org?.timezone);
+
+    try {
+      await this.verifySlotWithinHoursAndExternalCalendar({
+        organizationId: params.organizationId,
+        startMs,
+        endMs,
+        timezone,
+      });
+      const bufferMinutes = await this.getRuleBufferMinutes(params.organizationId, startMs, timezone);
+      const bufferedStart = new Date(startMs - bufferMinutes * 60000).toISOString();
+      const bufferedEnd = new Date(endMs + bufferMinutes * 60000).toISOString();
+      const conflicts = await db.query(
+        `SELECT id FROM appointments
+         WHERE organization_id = $1
+           AND status IN ('CONFIRMED', 'REQUESTED')
+           AND start_time < $2 AND end_time > $3`,
+        [params.organizationId, bufferedEnd, bufferedStart]
+      );
+      return conflicts.rows.length === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Book a new appointment with PostgreSQL transaction-level advisory lock + exclusion constraint,
    * live availability & external calendar revalidation, Resend notifications, and Google Calendar sync.
    */
@@ -1619,14 +1930,45 @@ export class AppointmentService {
 
   /**
    * Resolve the primary owner recipient email for an organization safely:
-   * 1. Query organization_memberships joined with users where role = 'OWNER' for this organizationId.
-   * 2. Fall back to organization's contact email (organizations.email) if no membership email.
-   * 3. Return null if no valid email is configured.
+   * 1. Check explicitly configured business_settings.notification_email (preferred business notification address).
+   * 2. Query organization_memberships joined with users where role = 'OWNER' for this organizationId.
+   * 3. Fall back to organization's contact email (organizations.email).
+   * 4. Return null if no valid email is configured.
    */
   static async getOwnerRecipient(
     organizationId: string
   ): Promise<{ email: string; name?: string } | null> {
-    // 1. Primary: Look up OWNER member in organization_memberships
+    const org = await db.getOne<{ email: string; name: string }>(
+      'SELECT email, name FROM organizations WHERE id = $1',
+      [organizationId]
+    );
+
+    // 1. Primary: Dedicated business owner notification email setting (does not assume login email)
+    try {
+      const settings = await db.getOne<{ notification_email?: string | null }>(
+        'SELECT notification_email FROM business_settings WHERE organization_id = $1',
+        [organizationId]
+      );
+      const rawNotif = typeof settings?.notification_email === 'string' ? settings.notification_email.trim() : '';
+      if (rawNotif && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawNotif)) {
+        return {
+          email: rawNotif.toLowerCase(),
+          name: org?.name || undefined,
+        };
+      }
+    } catch {
+      // Column may not exist prior to migration 037 in external fixtures
+    }
+
+    // 2. Secondary: Organization's configured business contact email
+    if (org?.email && org.email.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(org.email.trim())) {
+      return {
+        email: org.email.trim().toLowerCase(),
+        name: org.name || undefined,
+      };
+    }
+
+    // 3. Fallback: Look up OWNER member in organization_memberships
     const ownerMember = await db.getOne<{ email: string; full_name: string }>(
       `SELECT u.email, u.full_name
        FROM organization_memberships om
@@ -1637,23 +1979,10 @@ export class AppointmentService {
       [organizationId]
     );
 
-    if (ownerMember?.email && ownerMember.email.trim()) {
+    if (ownerMember?.email && ownerMember.email.trim() && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(ownerMember.email.trim())) {
       return {
-        email: ownerMember.email.trim(),
+        email: ownerMember.email.trim().toLowerCase(),
         name: ownerMember.full_name || undefined,
-      };
-    }
-
-    // 2. Secondary fallback: Check organization's business email
-    const org = await db.getOne<{ email: string; name: string }>(
-      'SELECT email, name FROM organizations WHERE id = $1',
-      [organizationId]
-    );
-
-    if (org?.email && org.email.trim()) {
-      return {
-        email: org.email.trim(),
-        name: org.name || undefined,
       };
     }
 

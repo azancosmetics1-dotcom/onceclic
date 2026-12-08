@@ -143,20 +143,20 @@ export async function runVoicePlanLimitsTests() {
   console.log('  ✓ 2. PLAN_MONTHLY_CALL_LIMITS constants correct (TRIAL=5, STARTER=20, PRO=50, BUSINESS=100)');
 
   // Per-call duration limit
-  assert.strictEqual(MAX_CALL_DURATION_SECONDS, 180, 'MAX_CALL_DURATION_SECONDS = 180 (3 minutes)');
-  console.log('  ✓ 3. MAX_CALL_DURATION_SECONDS = 180 (3-minute per-call limit)');
+  assert.strictEqual(MAX_CALL_DURATION_SECONDS, 300, 'MAX_CALL_DURATION_SECONDS = 300 (5 minutes)');
+  console.log('  ✓ 3. MAX_CALL_DURATION_SECONDS = 300 (5-minute per-call limit)');
 
-  // ── 2. validateMaxCallDuration: ceiling at 180s ─────────────────────────
+  // ── 2. validateMaxCallDuration: ceiling at 300s ─────────────────────────
 
   assert.strictEqual(VoiceService.validateMaxCallDuration(60),   60,  'Valid 60s accepted');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(120),  120, '120s accepted');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(180),  180, 'Exactly 180s accepted');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(300),  180, '300s clamped to 180 (ceiling)');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(0),    180, '0s falls back to 180 default');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(-1),   180, 'Negative falls back to 180');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(NaN),  180, 'NaN falls back to 180');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(null), 180, 'null falls back to 180');
-  console.log('  ✓ 4. validateMaxCallDuration: ceiling = 180s, invalid inputs default to 180s');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(180),  180, '180s accepted');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(300),  300, 'Exactly 300s accepted');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(600),  300, '600s clamped to 300 (ceiling)');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(0),    300, '0s falls back to 300 default');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(-1),   300, 'Negative falls back to 300');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(NaN),  300, 'NaN falls back to 300');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(null), 300, 'null falls back to 300');
+  console.log('  ✓ 4. validateMaxCallDuration: ceiling = 300s, invalid inputs default to 300s');
 
   // ── 3. checkPhoneNumberLimit per plan tier ──────────────────────────────
 

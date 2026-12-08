@@ -21,9 +21,9 @@ export async function runCreemBillingTests() {
     // -------------------------------------------------------------------------
     console.log('  Testing Plan Tier Resolution & Product Mapping...');
     config.creem.plans = {
-      STARTER: { id: 'STARTER', name: 'Starter', priceUsd: 19, productId: 'prod_creem_starter_test', voiceMinutes: 50 },
-      PRO: { id: 'PRO', name: 'ONCEClic Pro', priceUsd: 49, productId: 'prod_creem_pro_test', voiceMinutes: 200 },
-      BUSINESS: { id: 'BUSINESS', name: 'Business', priceUsd: 99, productId: 'prod_creem_biz_test', voiceMinutes: 500 },
+      STARTER: { id: 'STARTER', name: 'Starter', priceUsd: 19, productId: 'prod_creem_starter_test', voiceMinutes: 149 },
+      PRO: { id: 'PRO', name: 'ONCEClic Pro', priceUsd: 49, productId: 'prod_creem_pro_test', voiceMinutes: 299 },
+      BUSINESS: { id: 'BUSINESS', name: 'Business', priceUsd: 99, productId: 'prod_creem_biz_test', voiceMinutes: 499 },
     };
     config.creem.environment = 'test';
 

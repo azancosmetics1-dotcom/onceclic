@@ -32,12 +32,12 @@ export class PublicKnowledgeGroundingService {
       topic: 'ONCEClic Pricing Plans & 14-Day Free Trial',
       url: 'https://onceclic.com/pricing',
       summary:
-        'ONCEClic offers three transparent subscription plans with a 14-day free trial requiring no credit card upfront: Starter ($19/month, 50 voice minutes), Pro ($49/month, 150 voice minutes), and Business ($99/month, 400 voice minutes).',
+        'ONCEClic offers three transparent subscription plans with a 14-day free trial requiring no credit card upfront: Starter ($19/month, 149 voice minutes), Pro ($49/month, 299 voice minutes), and Business ($99/month, 499 voice minutes).',
       keyPoints: [
-        'Starter Plan: $19 USD / month — includes 50 voice minutes, 24/7 AI Phone Receptionist, Google Calendar booking, and Website Chat.',
-        'Pro Plan: $49 USD / month — includes 150 voice minutes, call transcripts & recordings, SMS & email confirmations, custom knowledge & FAQs, and priority support.',
-        'Business Plan: $99 USD / month — includes 400 voice minutes, multiple phone numbers, dedicated team inboxes, and advanced analytics.',
-        'Free Trial: 14 days free with $0 upfront cost. Includes 15 voice minutes.',
+        'Starter Plan: $19 USD / month — includes 149 voice minutes, 24/7 AI Phone Receptionist, Google Calendar booking, and Website Chat.',
+        'Pro Plan: $49 USD / month — includes 299 voice minutes, call transcripts & recordings, SMS & email confirmations, custom knowledge & FAQs, and priority support.',
+        'Business Plan: $99 USD / month — includes 499 voice minutes, multiple phone numbers, dedicated team inboxes, and advanced analytics.',
+        'Free Trial: 14 days free with $0 upfront cost. Includes 50 voice minutes.',
         'No Credit Card Required to start the 14-day trial.',
         'No automatic trial charges when the trial expires.',
         'Merchant of Record: Paddle processes all subscription payments securely.',

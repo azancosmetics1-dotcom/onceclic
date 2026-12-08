@@ -71,13 +71,13 @@ export async function runTrialUsageAndTwoWayVoiceTests() {
   console.log('================================================================\n');
 
   // -------------------------------------------------------------------------
-  // 1. Verify intended plan limits: Trial 30m, Starter 50m, Pro 200m, Business 500m
+  // 1. Verify intended plan limits: Trial 50m, Starter 149m, Pro 299m, Business 499m
   // -------------------------------------------------------------------------
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.TRIAL, 30, 'Trial must have 30 minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.STARTER, 50, 'Starter must have 50 minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.PRO, 200, 'Pro must have 200 minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.BUSINESS, 500, 'Business must have 500 minutes');
-  console.log('  ✓ 1. Plan limits verified (Trial: 30m, Starter: 50m, Pro: 200m, Business: 500m)');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.TRIAL, 50, 'Trial must have 50 minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.STARTER, 149, 'Starter must have 149 minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.PRO, 299, 'Pro must have 299 minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.BUSINESS, 499, 'Business must have 499 minutes');
+  console.log('  ✓ 1. Plan limits verified (Trial: 50m, Starter: 149m, Pro: 299m, Business: 499m)');
 
   // -------------------------------------------------------------------------
   // 2. Trial usage at 17.8 / 30 minutes allows a session (even with >5 call records!)
@@ -101,19 +101,19 @@ export async function runTrialUsageAndTwoWayVoiceTests() {
 
   const usage17 = await VoiceService.getVoiceUsage(org17.orgId);
   assert.strictEqual(usage17.usedMinutes, 17.8, 'Used minutes must equal 17.8');
-  assert.strictEqual(usage17.includedMinutes, 30, 'Included minutes must equal 30');
-  assert.strictEqual(usage17.remainingMinutes, 12.2, 'Remaining minutes must equal 12.2');
-  assert.strictEqual(usage17.minuteLimitReached, false, 'Minute limit must NOT be reached at 17.8 / 30');
+  assert.strictEqual(usage17.includedMinutes, 50, 'Included minutes must equal 50');
+  assert.strictEqual(usage17.remainingMinutes, 32.2, 'Remaining minutes must equal 32.2');
+  assert.strictEqual(usage17.minuteLimitReached, false, 'Minute limit must NOT be reached at 17.8 / 50');
 
-  // Attempt to start a voice session at 17.8 / 30 minutes
+  // Attempt to start a voice session at 17.8 / 50 minutes
   const session17 = await VoiceService.startBrowserVoiceSession(org17.orgId);
-  assert.strictEqual(session17.allowed, true, 'Voice session MUST be allowed at 17.8 / 30 minutes');
+  assert.strictEqual(session17.allowed, true, 'Voice session MUST be allowed at 17.8 / 50 minutes');
   assert.ok(session17.remainingMinutes && session17.remainingMinutes > 0, 'Remaining minutes must be positive');
   assert.ok(session17.sessionTicket, 'Gemini Live session ticket must be created');
-  console.log('  ✓ 2. Trial usage at 17.8 / 30 minutes allows a new session (12.2 min remaining)');
+  console.log('  ✓ 2. Trial usage at 17.8 / 50 minutes allows a new session (32.2 min remaining)');
 
   // -------------------------------------------------------------------------
-  // 3. Trial usage at 30.0 / 30 minutes blocks a session
+  // 3. Trial usage at 50.0 / 50 minutes blocks a session
   // -------------------------------------------------------------------------
   const org30 = await createOrgWithTrial('usage_30');
   await db.execute(
@@ -122,34 +122,34 @@ export async function runTrialUsageAndTwoWayVoiceTests() {
        started_at, ended_at, duration_seconds, duration_minutes, status, outcome,
        counted_for_limit, created_at
      ) VALUES ($1, $2, 'gemini_live', $3, '+15551234567', 'INBOUND',
-               $4, $4, 1800, 30.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, $4)`,
+               $4, $4, 3000, 50.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, $4)`,
     [uuidv4(), org30.orgId, `call_exhaust_${Date.now()}`, new Date().toISOString()]
   );
   const usage30 = await VoiceService.getVoiceUsage(org30.orgId);
-  assert.strictEqual(usage30.usedMinutes, 30, 'Used minutes must equal 30');
+  assert.strictEqual(usage30.usedMinutes, 50, 'Used minutes must equal 50');
   assert.strictEqual(usage30.remainingMinutes, 0, 'Remaining minutes must equal 0');
-  assert.strictEqual(usage30.minuteLimitReached, true, 'Minute limit must be reached at 30 / 30');
+  assert.strictEqual(usage30.minuteLimitReached, true, 'Minute limit must be reached at 50 / 50');
 
   const session30 = await VoiceService.startBrowserVoiceSession(org30.orgId);
-  assert.strictEqual(session30.allowed, false, 'Voice session must be blocked at 30 / 30 minutes');
+  assert.strictEqual(session30.allowed, false, 'Voice session must be blocked at 50 / 50 minutes');
   assert.ok(
-    session30.reason?.includes('30 minutes') || session30.reason?.includes('exhausted'),
+    session30.reason?.includes('50 minutes') || session30.reason?.includes('exhausted'),
     'Reason must state that free trial voice allowance is exhausted'
   );
-  console.log('  ✓ 3. Trial usage at 30 / 30 minutes blocks new session with clear exhaustion reason');
+  console.log('  ✓ 3. Trial usage at 50 / 50 minutes blocks new session with clear exhaustion reason');
 
   // -------------------------------------------------------------------------
   // 4. Trial usage cannot exceed allowance through concurrent sessions
   // -------------------------------------------------------------------------
   const orgConcurrent = await createOrgWithTrial('trial_concurrency');
-  // Consume 29.0 minutes (1.0 minute remaining)
+  // Consume 49.0 minutes (1.0 minute remaining)
   await db.execute(
     `INSERT INTO voice_call_records (
        id, organization_id, provider, provider_call_id, caller_phone, direction,
        started_at, ended_at, duration_seconds, duration_minutes, status, outcome,
        counted_for_limit, created_at
      ) VALUES ($1, $2, 'gemini_live', $3, '+15551234567', 'INBOUND',
-               $4, $4, 1740, 29.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, $4)`,
+               $4, $4, 2940, 49.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, $4)`,
     [uuidv4(), orgConcurrent.orgId, `call_conc_base_${Date.now()}`, new Date().toISOString()]
   );
 
@@ -238,7 +238,7 @@ export async function runTrialUsageAndTwoWayVoiceTests() {
   );
   const paidUsage = await VoiceService.getVoiceUsage(orgPaid.orgId);
   assert.strictEqual(paidUsage.usedMinutes, 5.0, 'Paid plan usage resets and only counts current billing period (5 min, not 20 min)');
-  assert.strictEqual(paidUsage.includedMinutes, 50, 'Starter plan includedMinutes = 50');
+  assert.strictEqual(paidUsage.includedMinutes, 149, 'Starter plan includedMinutes = 149');
   console.log('  ✓ 6. Trial usage counts full trial total; paid plan usage strictly resets with billing period');
 
   // -------------------------------------------------------------------------
@@ -274,7 +274,7 @@ export async function runTrialUsageAndTwoWayVoiceTests() {
   // When connection opens in mock mode, it receives ready and one initial greeting
   const readyMsg = mockWs.sentMessages.map(m => JSON.parse(m)).find(m => m.type === 'ready');
   assert.ok(readyMsg, 'Client must receive "ready" event upon connection');
-  assert.strictEqual(readyMsg.maxDurationSeconds, 180, 'maxDurationSeconds must be capped at 180s');
+  assert.strictEqual(readyMsg.maxDurationSeconds, 300, 'maxDurationSeconds must be capped at 300s');
 
   const greetingAudio = mockWs.sentMessages.map(m => JSON.parse(m)).find(m => m.type === 'audio');
   assert.ok(greetingAudio, 'Client must receive initial spoken greeting audio');

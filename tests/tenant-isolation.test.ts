@@ -1,6 +1,7 @@
 process.env.USE_EMBEDDED_DB = 'true';
 
 import { AuthService } from '../server/src/services/AuthService';
+import { db } from '../server/src/db';
 import { ConversationService } from '../server/src/services/ConversationService';
 import { AppointmentService } from '../server/src/services/AppointmentService';
 import { KnowledgeService } from '../server/src/services/KnowledgeService';
@@ -27,6 +28,17 @@ export async function runTenantIsolationTests() {
 
   const orgAId = orgA.organization!.id;
   const orgBId = orgB.organization!.id;
+
+  // Configure Org A's real tenant service so AppointmentService strict catalog validation passes
+  await db.execute(
+    'UPDATE business_settings SET services = $1 WHERE organization_id = $2',
+    [
+      JSON.stringify([
+        { id: 'srv_alpha_consult', name: 'Alpha Consultation', durationMinutes: 30, price: 100, isActive: true },
+      ]),
+      orgAId,
+    ]
+  );
 
   // 3. Create appointment in Org A
   const apptA = await AppointmentService.bookAppointment({

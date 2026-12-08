@@ -4,7 +4,7 @@
  * using the visitor's browser microphone and speakers without any phone number or PSTN connection.
  *
  * Enforces:
- * - Universal 180-second (3-minute) hard conversation maximum
+ * - Universal 300-second (5-minute) hard conversation maximum
  * - Appointment reminder at 120 seconds of active conversation
  * - Accurate timer starting ONLY when active voice conversation starts
  */
@@ -69,11 +69,30 @@ export interface DeepgramDiagnostics {
   lastError?: string;
 }
 
+export interface SessionFinalizedPayload {
+  recordedDurationSeconds?: number;
+  booked?: boolean;
+  appointmentId?: string;
+  closingMessage?: string;
+  reason?: string;
+  leadRecovery?: {
+    attempted: boolean;
+    emailSent: boolean;
+    isSimulated?: boolean;
+    skippedBooked?: boolean;
+    recipientEmailConfigured: boolean;
+    status: string;
+    error?: string;
+  };
+}
+
 export interface BrowserVoiceCallbacks {
   onStatusChange?: (status: VoiceSessionStatus, error?: string) => void;
   onVolumeLevel?: (volume: number) => void;
   onTranscript?: (role: 'user' | 'assistant', text: string, turnId?: string, isNewTurn?: boolean) => void;
   onAppointmentReminder?: () => void;
+  onExpiryWarning?: (remainingSeconds: number) => void;
+  onSessionFinalized?: (result: SessionFinalizedPayload) => void;
   onTimerTick?: (elapsedSeconds: number, remainingSeconds: number) => void;
   onLatencyMetrics?: (metrics: VoiceTurnLatencyMetrics) => void;
   onDiagnosticsChange?: (diagnostics: DeepgramDiagnostics) => void;
@@ -156,7 +175,7 @@ export class BrowserVoiceSession {
   constructor(params: BrowserVoiceSessionParams) {
     this.assistantId = params.assistantId || '';
     this.publicKey = params.publicKey || '';
-    this.maxDurationSeconds = params.maxDurationSeconds || 180;
+    this.maxDurationSeconds = params.maxDurationSeconds || 300;
     this.appointmentReminderSeconds = params.appointmentReminderSeconds || 120;
     this.callbacks = params.callbacks || {};
 
@@ -261,9 +280,12 @@ export class BrowserVoiceSession {
   }
 
   private startTimer(): void {
-    this.clearTimer();
-    this.callStartTimestamp = Date.now();
-    this.reminderTriggered = false;
+    // Never reset or extend callStartTimestamp once session has started
+    if (this.callStartTimestamp === null) {
+      this.callStartTimestamp = Date.now();
+      this.reminderTriggered = false;
+    }
+    if (this.timerInterval) return;
 
     this.timerInterval = setInterval(() => {
       if (!this.callStartTimestamp) return;
@@ -282,10 +304,10 @@ export class BrowserVoiceSession {
         this.callbacks.onAppointmentReminder?.();
       }
 
-      // Hard stop at 180s (max conversation limit)
+      // Hard stop at 300s (5-minute max conversation limit)
       if (elapsedSeconds >= this.maxDurationSeconds) {
         this.clearTimer();
-        this.stop('The maximum conversation limit of 3 minutes has been reached. Please book online or start a new inquiry.');
+        this.stop('The maximum conversation limit of 5 minutes has been reached. Please book online or start a new inquiry.');
       }
     }, 1000);
   }

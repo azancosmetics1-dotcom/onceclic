@@ -10,6 +10,7 @@ import {
   TelephonyCountryInfo,
   AvailablePhoneNumber,
   DEFAULT_VOICE_PLAN_LIMITS,
+  VoiceLeadNotificationRecord,
 } from '@onceclic/shared';
 import { BrowserVoiceSession, DeepgramDiagnostics, VoiceSessionStatus } from '../utils/vapiBrowserVoice';
 import {
@@ -70,6 +71,13 @@ export const AIReceptionistPage: React.FC = () => {
   const [transferPhoneNumber, setTransferPhoneNumber] = useState<string>('');
   const [savingIndustryConfig, setSavingIndustryConfig] = useState(false);
 
+  // Voice Lead Recovery Alerts State
+  const [leadAlerts, setLeadAlerts] = useState<{
+    recipientEmail: string | null;
+    recipientSource: string | null;
+    notifications: VoiceLeadNotificationRecord[];
+  } | null>(null);
+
   // Audio recording player state
   const [playingRecordingId, setPlayingRecordingId] = useState<string | null>(null);
   const [recordingUrl, setRecordingUrl] = useState<string | null>(null);
@@ -82,18 +90,20 @@ export const AIReceptionistPage: React.FC = () => {
       setLoading(true);
       setError(null);
 
-      const [statusRes, callsRes, analyticsRes, countriesRes, industryRes] = await Promise.all([
+      const [statusRes, callsRes, analyticsRes, countriesRes, industryRes, leadsRes] = await Promise.all([
         api.getVoiceStatus().catch(() => null),
         api.getVoiceCalls(50).catch(() => []),
         api.getVoiceAnalytics().catch(() => null),
         api.getVoiceCountries().catch(() => []),
         api.getIndustryConfig().catch(() => null),
+        api.getVoiceLeadNotifications(20).catch(() => null),
       ]);
 
       if (statusRes) setConfig(statusRes);
       if (callsRes) setCalls(callsRes);
       if (analyticsRes) setAnalytics(analyticsRes);
       if (countriesRes) setCountries(countriesRes);
+      if (leadsRes) setLeadAlerts(leadsRes);
       if (industryRes) {
         setIndustryType(industryRes.industryType || 'clinic');
         setTransferPhoneNumber(industryRes.transferPhoneNumber || '');
@@ -151,7 +161,7 @@ export const AIReceptionistPage: React.FC = () => {
         wsUrl: session.wsUrl,
         assistantId: session.assistantId,
         publicKey: session.vapiPublicKey,
-        maxDurationSeconds: session.maxDurationSeconds || 180,
+        maxDurationSeconds: session.maxDurationSeconds || 300,
         appointmentReminderSeconds: session.appointmentReminderSeconds || 120,
         callbacks: {
           onStatusChange: (status, err) => {
@@ -278,7 +288,7 @@ export const AIReceptionistPage: React.FC = () => {
     ? rawPlanTier
     : 'PRO') as keyof typeof DEFAULT_VOICE_PLAN_LIMITS;
   const usedMinutes = usage?.usedMinutes ?? config?.browserVoiceMinutes ?? 0;
-  const maxMinutes = usage?.includedMinutes ?? (DEFAULT_VOICE_PLAN_LIMITS[planTier] ?? 200);
+  const maxMinutes = usage?.includedMinutes ?? (DEFAULT_VOICE_PLAN_LIMITS[planTier] ?? 299);
   const minutePct = Math.min(100, Math.round((usedMinutes / Math.max(1, maxMinutes)) * 100));
   const isLimitReached = (usage?.remainingMinutes !== undefined && usage.remainingMinutes <= 0) || (usage?.minuteLimitReached ?? false) || (usedMinutes >= maxMinutes);
 
@@ -438,7 +448,7 @@ export const AIReceptionistPage: React.FC = () => {
                 </div>
 
                 <div className="mt-3 text-xs text-slate-400 leading-relaxed">
-                  AI voice minutes are consumed during browser-based voice conversations. Usage is strictly capped at your plan's included allowance with zero automated overage fees. Universal 3-minute limit applies per conversation.
+                  AI voice minutes are consumed during browser-based voice conversations. Usage is strictly capped at your plan's included allowance with zero automated overage fees. Universal 5-minute limit applies per conversation.
                 </div>
               </div>
 
@@ -447,7 +457,7 @@ export const AIReceptionistPage: React.FC = () => {
                   <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>
                     {planTier === 'TRIAL'
-                      ? '14-Day Free Trial: 30 total minutes for the entire trial period.'
+                      ? '14-Day Free Trial: 50 total minutes for the entire trial period.'
                       : 'Allowance resets monthly with your billing cycle.'}
                   </span>
                 </div>
@@ -669,6 +679,97 @@ export const AIReceptionistPage: React.FC = () => {
                 <span>Next Script or useEffect</span>
               </div>
             </div>
+          </div>
+
+          {/* Unbooked Voice Lead Recovery & Owner Notification Status */}
+          <div className="rounded-2xl bg-slate-900 border border-slate-800 p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                <h2 className="text-base font-bold text-white">Voice Lead Recovery &amp; Owner Email Status</h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Automatically emails unbooked visitor leads when a 5-minute voice session ends.
+                </p>
+              </div>
+              {leadAlerts?.recipientEmail ? (
+                <span className="text-xs px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-medium">
+                  Recipient: {leadAlerts.recipientEmail}
+                </span>
+              ) : (
+                <a
+                  href="/app/settings"
+                  className="text-xs px-3 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 font-semibold hover:bg-amber-500/25 transition"
+                >
+                  No Owner Notification Email Configured &rarr; Configure in Settings
+                </a>
+              )}
+            </div>
+
+            {leadAlerts && !leadAlerts.recipientEmail && (
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 text-xs text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span>
+                  Owner notification email is missing or invalid. Unbooked lead recovery emails are skipped until you configure one in Business Settings.
+                </span>
+                <a
+                  href="/app/settings"
+                  className="shrink-0 font-semibold text-amber-300 underline hover:text-amber-200"
+                >
+                  Open Settings
+                </a>
+              </div>
+            )}
+
+            {leadAlerts?.notifications && leadAlerts.notifications.length > 0 ? (
+              <div className="divide-y divide-slate-800/70">
+                {leadAlerts.notifications.map((lead) => (
+                  <div key={lead.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="font-bold text-white truncate">
+                        {lead.customerName || 'Website Visitor'}
+                        {lead.serviceName ? ` — ${lead.serviceName}` : ''}
+                      </p>
+                      <p className="text-slate-400 truncate">
+                        {[lead.customerPhone, lead.customerEmail].filter(Boolean).join(' • ') || 'No contact info'}
+                        {lead.preferredDate ? ` • Preferred: ${lead.preferredDate}${lead.preferredTime ? ` ${lead.preferredTime}` : ''}` : ''}
+                      </p>
+                      {lead.errorMessage && (
+                        <p
+                          className={`text-[11px] ${
+                            lead.status === 'SKIPPED_NO_RECIPIENT' ? 'text-amber-300' : 'text-rose-400'
+                          }`}
+                        >
+                          {lead.errorMessage}
+                        </p>
+                      )}
+                    </div>
+                    <div className="shrink-0">
+                      <Badge
+                        variant={
+                          lead.status === 'SENT'
+                            ? 'success'
+                            : lead.status === 'FAILED'
+                            ? 'danger'
+                            : 'warning'
+                        }
+                      >
+                        {lead.status === 'SENT'
+                          ? 'Email Sent'
+                          : lead.status === 'SIMULATED'
+                          ? 'Simulated (Test/No Key)'
+                          : lead.status === 'SKIPPED_NO_RECIPIENT'
+                          ? 'Skipped (No Notification Email)'
+                          : lead.status === 'SKIPPED_BOOKED'
+                          ? 'Skipped (Booked)'
+                          : 'Delivery Failed'}
+                      </Badge>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 italic">
+                No unbooked voice lead notifications recorded yet.
+              </p>
+            )}
           </div>
         </div>
       )}

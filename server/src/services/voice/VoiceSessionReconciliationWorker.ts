@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../../db';
 import { VoiceService } from './VoiceService';
+import { LeadRecoveryService } from './LeadRecoveryService';
 
 export interface ReconciledSessionSummary {
   reconciledCount: number;
@@ -104,7 +105,7 @@ export class VoiceSessionReconciliationWorker {
 
     for (const session of candidateSessions) {
       const parsedStartedAt = new Date(session.started_at).getTime();
-      const maxDurationSec = session.max_duration_seconds || 180;
+      const maxDurationSec = session.max_duration_seconds || 300;
       const startedAtMs = Number.isFinite(parsedStartedAt) ? parsedStartedAt : (nowMs - ((maxDurationSec + 10) * 1000));
       const elapsedSec = Math.max(1, Math.floor((nowMs - startedAtMs) / 1000));
       const expiryThresholdSec = params?.maxAgeSeconds ?? (maxDurationSec + this.DEFAULT_GRACE_PERIOD_SECONDS);
@@ -217,6 +218,26 @@ export class VoiceSessionReconciliationWorker {
            WHERE id = $1`,
           [session.id]
         );
+
+        // Reconcile unbooked lead recovery safely if intake existed and no booking completed
+        try {
+          const { ModularVoiceService } = require('./ModularVoiceService');
+          const stateSnapshot = ModularVoiceService.getCallBookingState(session.organization_id, session.call_id);
+          const parsedMeta = typeof session.metadata === 'string' ? JSON.parse(session.metadata) : session.metadata;
+          await LeadRecoveryService.processUnbookedSessionLead({
+            organizationId: session.organization_id,
+            callId: session.call_id,
+            reason: 'RECONCILED_ABANDONED_SESSION',
+            sessionStartedAt: new Date(startedAtMs).toISOString(),
+            bookingState: stateSnapshot,
+            sessionMetadata: parsedMeta,
+          });
+        } catch (leadErr: any) {
+          console.warn(
+            `[VoiceSessionReconciliationWorker] Lead recovery warning for ${session.call_id}:`,
+            leadErr?.message || leadErr
+          );
+        }
 
         // Remove from in-memory tracker & modular voice session state if present
         VoiceService.activeCalls.delete(session.call_id);

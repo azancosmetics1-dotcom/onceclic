@@ -63,6 +63,7 @@ export async function runOwnerNotificationTests() {
       [
         JSON.stringify([
           { id: 'srv_diag', name: 'Comprehensive Consultation', durationMinutes: 45, price: 150 },
+          { id: 'srv_emerg', name: 'Emergency Consultation', durationMinutes: 30, price: 150 },
         ]),
         clinicOrgId,
       ]
@@ -153,8 +154,11 @@ export async function runOwnerNotificationTests() {
     );
 
     await db.execute(
-      `UPDATE business_settings SET reservation_settings = $1 WHERE organization_id = $2`,
+      `UPDATE business_settings SET services = $1, reservation_settings = $2 WHERE organization_id = $3`,
       [
+        JSON.stringify([
+          { id: 'srv_dinner_table', name: 'Dinner Table', durationMinutes: 90, price: 0, depositAmount: 30, isActive: true },
+        ]),
         JSON.stringify({
           pricingType: 'deposit',
           depositAmount: 30,
@@ -376,6 +380,18 @@ export async function runOwnerNotificationTests() {
       industry: 'Restaurant',
       businessKnowledge: 'Tenant B AutoCare is open Monday to Saturday 8 AM to 6 PM. Oil change from $30.',
     });
+
+    // Configure Org A tenant services cleanly for isolation & idempotency tests
+    await db.execute(
+      `UPDATE business_settings SET services = $1 WHERE organization_id = $2`,
+      [
+        JSON.stringify([
+          { id: 'srv_facial_tx', name: 'Facial Treatment', durationMinutes: 45, price: 80, isActive: true },
+          { id: 'srv_skin_consult', name: 'Skin Consultation', durationMinutes: 30, price: 60, isActive: true },
+        ]),
+        orgAId,
+      ]
+    );
 
     // Clear verification emails
     dispatchedEmails.length = 0;

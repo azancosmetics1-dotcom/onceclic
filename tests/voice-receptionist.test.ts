@@ -362,7 +362,7 @@ export async function runVoiceReceptionistTests() {
   const voiceUsage = await VoiceService.getVoiceUsage(orgAId);
   assert.strictEqual(voiceUsage.usedMinutes >= 2.0, true, 'Used minutes calculated from call records');
   assert.ok(
-    [15, 30, 50, 150, 200, 400, 500].includes(voiceUsage.includedMinutes),
+    [50, 149, 299, 499].includes(voiceUsage.includedMinutes),
     `Plan limit retrieved (${voiceUsage.includedMinutes})`
   );
   console.log(`  ✓ 13. Usage tracked in customer-facing minutes (${voiceUsage.usedMinutes} / ${voiceUsage.includedMinutes} min)`);
@@ -1410,13 +1410,13 @@ export async function runVoiceReceptionistTests() {
   console.log('  ✓ 48. Assistant assignment is organization-specific and tenant isolation is strictly enforced');
 
   // ========================================================
-  // 19. 180-Second (Three-Minute) Call Duration Limit Verification
+  // 19. 300-Second (Five-Minute) Call Duration Limit Verification
   // ========================================================
-  console.log('\n[19. 180-Second (Three-Minute) Call Duration Limit Verification]');
+  console.log('\n[19. 300-Second (Five-Minute) Call Duration Limit Verification]');
 
-  // Test 49: Default duration is 180 seconds across config, assistant, and inbound webhook payload
+  // Test 49: Default duration is 300 seconds across config, assistant, and inbound webhook payload
   const defaultDuration = await VoiceService.resolveMaxCallDuration();
-  assert.strictEqual(defaultDuration, 180, 'Default call duration must be 180 seconds');
+  assert.strictEqual(defaultDuration, 300, 'Default call duration must be 300 seconds');
 
   const vapiInboundCheck = vapiProviderInstance.formatInboundResponse({
     agentName: 'Luna',
@@ -1425,8 +1425,8 @@ export async function runVoiceReceptionistTests() {
   });
   assert.strictEqual(
     vapiInboundCheck?.assistant?.maxDurationSeconds,
-    180,
-    'Vapi assistant inbound response payload must configure maxDurationSeconds=180'
+    300,
+    'Vapi assistant inbound response payload must configure maxDurationSeconds=300'
   );
 
   const mockInboundCheck = mockProvider.formatInboundResponse({
@@ -1435,8 +1435,8 @@ export async function runVoiceReceptionistTests() {
   });
   assert.strictEqual(
     mockInboundCheck.maxDurationSeconds,
-    180,
-    'Mock provider formatInboundResponse must include maxDurationSeconds=180'
+    300,
+    'Mock provider formatInboundResponse must include maxDurationSeconds=300'
   );
 
   const inboundCallRes = await VoiceService.handleInboundCall({
@@ -1446,28 +1446,28 @@ export async function runVoiceReceptionistTests() {
     provider: 'MOCK',
   });
   assert.strictEqual(inboundCallRes.allowed, true);
-  assert.strictEqual(inboundCallRes.responsePayload.maxDurationSeconds, 180, 'Inbound call response payload carries 180s limit');
-  console.log('  ✓ 49. Default call duration is 180 seconds across config, provider assistant, and inbound webhook responses');
+  assert.strictEqual(inboundCallRes.responsePayload.maxDurationSeconds, 300, 'Inbound call response payload carries 300s limit');
+  console.log('  ✓ 49. Default call duration is 300 seconds across config, provider assistant, and inbound webhook responses');
 
-  // Test 50: Invalid configuration is rejected or safely falls back to 180 seconds
-  assert.strictEqual(VoiceService.validateMaxCallDuration(-15), 180, 'Negative duration safely falls back to 180');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(0), 180, 'Zero duration safely falls back to 180');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(NaN), 180, 'NaN duration safely falls back to 180');
-  assert.strictEqual(VoiceService.validateMaxCallDuration('invalid_string'), 180, 'String duration safely falls back to 180');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(Infinity), 180, 'Infinity duration safely falls back to 180');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(null), 180, 'Null duration safely falls back to 180');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(90), 90, 'Valid custom duration under 180 is accepted');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(600), 180, 'Excessive duration is capped at 180s hard ceiling');
-  console.log('  ✓ 50. Invalid duration configuration safely falls back to 180 seconds (ceiling enforced)');
+  // Test 50: Invalid configuration is rejected or safely falls back to 300 seconds
+  assert.strictEqual(VoiceService.validateMaxCallDuration(-15), 300, 'Negative duration safely falls back to 300');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(0), 300, 'Zero duration safely falls back to 300');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(NaN), 300, 'NaN duration safely falls back to 300');
+  assert.strictEqual(VoiceService.validateMaxCallDuration('invalid_string'), 300, 'String duration safely falls back to 300');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(Infinity), 300, 'Infinity duration safely falls back to 300');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(null), 300, 'Null duration safely falls back to 300');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(90), 90, 'Valid custom duration under 300 is accepted');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(600), 300, 'Excessive duration is capped at 300s hard ceiling');
+  console.log('  ✓ 50. Invalid duration configuration safely falls back to 300 seconds (ceiling enforced)');
 
   // Test 51: A call is terminated when maximum duration is reached
   const testCallExceededId = `call_exceeded_${Date.now()}`;
   const exceedCheck = await VoiceService.checkCallDurationLimit({
     callId: testCallExceededId,
-    elapsedSeconds: 185,
+    elapsedSeconds: 305,
     organizationId: orgAId,
   });
-  assert.strictEqual(exceedCheck.exceeded, true, 'Call exceeding 180s marked as exceeded');
+  assert.strictEqual(exceedCheck.exceeded, true, 'Call exceeding 300s marked as exceeded');
   assert.ok(mockProvider.terminatedCalls.has(testCallExceededId), 'Call termination dispatched to provider');
 
   // Verify server-side mid-call tool execution guard blocks call
@@ -1478,8 +1478,8 @@ export async function runVoiceReceptionistTests() {
     organizationId: orgAId,
   });
   assert.strictEqual(toolExceededRes.callTerminated, true, 'Tool execution returns callTerminated: true');
-  assert.ok(toolExceededRes.error?.includes('180 seconds'), 'Error message informs caller of 180s limit reached');
-  console.log('  ✓ 51. Call automatically terminated when maximum 120-second duration is reached; mid-call tools blocked');
+  assert.ok(toolExceededRes.error?.includes('300 seconds'), 'Error message informs caller of 300s limit reached');
+  console.log('  ✓ 51. Call automatically terminated when maximum 300-second duration is reached; mid-call tools blocked');
 
   // Test 52: Calls below the limit are not terminated prematurely
   const testCallNormalId = `call_normal_${Date.now()}`;
@@ -2329,10 +2329,10 @@ export async function runVoiceReceptionistTests() {
   assert.strictEqual(untouchedPro.plan_tier, 'PRO');
   console.log('  ✓ 103. Paddle webhook router isolates phone number events from base Pro subscriptions');
 
-  // Test 104: 180-second call duration limit remains strictly enforced
+  // Test 104: 300-second call duration limit remains strictly enforced
   const maxDur = await VoiceService.resolveMaxCallDuration(billingOrgId);
-  assert.strictEqual(maxDur, 180, 'Max call duration ceiling is strictly 180 seconds');
-  console.log('  ✓ 104. 180-second call duration limit remains enforced');
+  assert.strictEqual(maxDur, 300, 'Max call duration ceiling is strictly 300 seconds');
+  console.log('  ✓ 104. 300-second call duration limit remains enforced');
 
   // ---- Summary ----
   console.log('\n  === Section 21 Results ===');

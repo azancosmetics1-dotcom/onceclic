@@ -100,21 +100,21 @@ export const config = {
         name: 'Starter',
         priceUsd: 19,
         productId: cleanCreemProductId(process.env.CREEM_STARTER_PRODUCT_ID),
-        voiceMinutes: 50,
+        voiceMinutes: 149,
       },
       PRO: {
         id: 'PRO' as const,
         name: 'ONCEClic Pro',
         priceUsd: 49,
         productId: cleanCreemProductId(process.env.CREEM_PRO_PRODUCT_ID),
-        voiceMinutes: 200,
+        voiceMinutes: 299,
       },
       BUSINESS: {
         id: 'BUSINESS' as const,
         name: 'Business',
         priceUsd: 99,
         productId: cleanCreemProductId(process.env.CREEM_BUSINESS_PRODUCT_ID),
-        voiceMinutes: 500,
+        voiceMinutes: 499,
       },
     },
   },
@@ -133,21 +133,21 @@ export const config = {
         name: 'Starter',
         priceUsd: 19,
         priceId: process.env.PADDLE_STARTER_PRICE_ID || process.env.VITE_PADDLE_STARTER_PRICE_ID || '',
-        voiceMinutes: 50,
+        voiceMinutes: 149,
       },
       PRO: {
         id: 'PRO' as const,
         name: 'ONCEClic Pro',
         priceUsd: 49,
         priceId: process.env.PADDLE_PRO_PRICE_ID || process.env.VITE_PADDLE_PRO_PRICE_ID || process.env.PADDLE_PRICE_ID || process.env.VITE_PADDLE_PRICE_ID || defaultSandboxProPrice,
-        voiceMinutes: 200,
+        voiceMinutes: 299,
       },
       BUSINESS: {
         id: 'BUSINESS' as const,
         name: 'Business',
         priceUsd: 99,
         priceId: process.env.PADDLE_BUSINESS_PRICE_ID || process.env.VITE_PADDLE_BUSINESS_PRICE_ID || '',
-        voiceMinutes: 500,
+        voiceMinutes: 499,
       },
     },
   },
@@ -222,14 +222,14 @@ export const config = {
     isSignalWireConfigured: !!process.env.SIGNALWIRE_PROJECT_ID && !process.env.SIGNALWIRE_PROJECT_ID.includes('placeholder') && !!process.env.SIGNALWIRE_API_TOKEN && !process.env.SIGNALWIRE_API_TOKEN.includes('placeholder'),
     isConfigured: (!!process.env.VAPI_API_KEY && !process.env.VAPI_API_KEY.includes('placeholder')) || (!!process.env.RETELL_API_KEY && !process.env.RETELL_API_KEY.includes('placeholder')),
     maxCallDurationSeconds: (() => {
-      const parsed = parseInt(process.env.VOICE_MAX_CALL_DURATION_SECONDS || '180', 10);
-      return isNaN(parsed) || !isFinite(parsed) || parsed <= 0 ? 180 : Math.min(parsed, 180);
+      const parsed = parseInt(process.env.VOICE_MAX_CALL_DURATION_SECONDS || '300', 10);
+      return isNaN(parsed) || !isFinite(parsed) || parsed <= 0 ? 300 : Math.min(parsed, 300);
     })(),
     planLimits: {
-      TRIAL: parseInt(process.env.VOICE_TRIAL_LIMIT_MINUTES || '30', 10),
-      STARTER: parseInt(process.env.VOICE_STARTER_LIMIT_MINUTES || '50', 10),
-      PRO: parseInt(process.env.VOICE_PRO_LIMIT_MINUTES || '200', 10),
-      BUSINESS: parseInt(process.env.VOICE_BUSINESS_LIMIT_MINUTES || '500', 10),
+      TRIAL: parseInt(process.env.VOICE_TRIAL_LIMIT_MINUTES || '50', 10),
+      STARTER: parseInt(process.env.VOICE_STARTER_LIMIT_MINUTES || '149', 10),
+      PRO: parseInt(process.env.VOICE_PRO_LIMIT_MINUTES || '299', 10),
+      BUSINESS: parseInt(process.env.VOICE_BUSINESS_LIMIT_MINUTES || '499', 10),
     },
   },
 
@@ -261,8 +261,8 @@ export const config = {
     voiceGeminiModel: process.env.VAPI_GEMINI_MODEL || 'gemini-2.5-flash-lite',
     voiceName: 'Clara',
     maxCallDurationSeconds: (() => {
-      const parsed = parseInt(process.env.VOICE_MAX_CALL_DURATION_SECONDS || '180', 10);
-      return isNaN(parsed) || !isFinite(parsed) || parsed <= 0 ? 180 : Math.min(parsed, 180);
+      const parsed = parseInt(process.env.VOICE_MAX_CALL_DURATION_SECONDS || '300', 10);
+      return isNaN(parsed) || !isFinite(parsed) || parsed <= 0 ? 300 : Math.min(parsed, 300);
     })(),
   },
 };

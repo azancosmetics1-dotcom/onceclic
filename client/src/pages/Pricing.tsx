@@ -61,9 +61,9 @@ export const Pricing: React.FC = () => {
     },
     {
       name: 'Included AI Voice Minutes',
-      starter: '50 minutes / mo',
-      pro: '200 minutes / mo',
-      business: '500 minutes / mo',
+      starter: '149 minutes / mo',
+      pro: '299 minutes / mo',
+      business: '499 minutes / mo',
     },
     {
       name: 'Browser-Based Voice Receptionist',
@@ -169,7 +169,7 @@ export const Pricing: React.FC = () => {
               {/* Minute Badge */}
               <div className="mb-6 p-3 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-center space-x-2 text-xs">
                 <Mic className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="text-emerald-300 font-bold">50 AI voice minutes/month</span>
+                <span className="text-emerald-300 font-bold">149 AI voice minutes/month</span>
               </div>
 
               <Link
@@ -184,7 +184,7 @@ export const Pricing: React.FC = () => {
                 <ul className="space-y-3 text-xs text-slate-300">
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span><strong>50 AI voice minutes/month</strong></span>
+                    <span><strong>149 AI voice minutes/month</strong></span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -241,7 +241,7 @@ export const Pricing: React.FC = () => {
               {/* Minute Badge */}
               <div className="mb-6 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center space-x-2 text-xs">
                 <Mic className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="text-emerald-300 font-bold">200 AI voice minutes/month</span>
+                <span className="text-emerald-300 font-bold">299 AI voice minutes/month</span>
               </div>
 
               <Link
@@ -256,7 +256,7 @@ export const Pricing: React.FC = () => {
                 <ul className="space-y-3 text-xs text-slate-300">
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span><strong>200 AI voice minutes/month</strong></span>
+                    <span><strong>299 AI voice minutes/month</strong></span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -309,7 +309,7 @@ export const Pricing: React.FC = () => {
               {/* Minute Badge */}
               <div className="mb-6 p-3 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-center space-x-2 text-xs">
                 <Mic className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="text-emerald-300 font-bold">500 AI voice minutes/month</span>
+                <span className="text-emerald-300 font-bold">499 AI voice minutes/month</span>
               </div>
 
               <Link
@@ -324,7 +324,7 @@ export const Pricing: React.FC = () => {
                 <ul className="space-y-3 text-xs text-slate-300">
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span><strong>500 AI voice minutes/month</strong></span>
+                    <span><strong>499 AI voice minutes/month</strong></span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />

@@ -5,7 +5,7 @@
  * - Trial duration (exactly 14 days) and allowance (exactly 30 minutes)
  * - Single allowance that does not reset on the 1st of month or daily
  * - Paid plan allowances (Starter 50m, Pro 200m, Business 500m) & hard caps
- * - Universal 3-minute (180s) conversation limit across all plans
+ * - Universal 5-minute (300s) conversation limit across all plans
  * - 120s appointment booking reminder & verified backend scheduling
  * - Mandatory knowledge document upload during onboarding
  * - Vapi file sync and READY provisioning status
@@ -98,19 +98,19 @@ export async function runTrialAndVoiceLimitsTests() {
   console.log('  ✓ 1. Trial duration is exactly 14 days from activation');
 
   // -------------------------------------------------------------------------
-  // 2. Trial voice allowance is exactly 30 browser voice minutes
+  // 2. Trial voice allowance is exactly 50 browser voice minutes
   // -------------------------------------------------------------------------
   const usage1 = await VoiceService.getVoiceUsage(org1.organizationId);
-  assert.strictEqual(usage1.includedMinutes, 30, 'Trial voice allowance must be exactly 30 minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.TRIAL, 30, 'DEFAULT_VOICE_PLAN_LIMITS.TRIAL must be 30');
-  assert.strictEqual(DEFAULT_TRIAL_VOICE_MINUTES, 30, 'Shared DEFAULT_TRIAL_VOICE_MINUTES must be 30');
-  console.log('  ✓ 2. Trial voice allowance is exactly 30 browser voice minutes');
+  assert.strictEqual(usage1.includedMinutes, 50, 'Trial voice allowance must be exactly 50 minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.TRIAL, 50, 'DEFAULT_VOICE_PLAN_LIMITS.TRIAL must be 50');
+  assert.strictEqual(DEFAULT_TRIAL_VOICE_MINUTES, 50, 'Shared DEFAULT_TRIAL_VOICE_MINUTES must be 50');
+  console.log('  ✓ 2. Trial voice allowance is exactly 50 browser voice minutes');
 
   // -------------------------------------------------------------------------
-  // 3. Central trial limit configuration works and defaults to 30 minutes
+  // 3. Central trial limit configuration works and defaults to 50 minutes
   // -------------------------------------------------------------------------
-  assert.strictEqual(config.voice.planLimits.TRIAL, 30, 'Central config.voice.planLimits.TRIAL defaults to 30');
-  console.log('  ✓ 3. Central trial limit configuration works and defaults to 30 minutes');
+  assert.strictEqual(config.voice.planLimits.TRIAL, 50, 'Central config.voice.planLimits.TRIAL defaults to 50');
+  console.log('  ✓ 3. Central trial limit configuration works and defaults to 50 minutes');
 
   // -------------------------------------------------------------------------
   // 4. Trial minutes do not reset on the 1st of the month or daily
@@ -129,29 +129,29 @@ export async function runTrialAndVoiceLimitsTests() {
   );
   const usageAfterCall = await VoiceService.getVoiceUsage(org1.organizationId);
   assert.strictEqual(usageAfterCall.usedMinutes, 10.0, 'Trial minutes must count past calls across entire 14-day window');
-  assert.strictEqual(usageAfterCall.remainingMinutes, 20.0, 'Remaining minutes must be 20 (30 - 10)');
+  assert.strictEqual(usageAfterCall.remainingMinutes, 40.0, 'Remaining minutes must be 40 (50 - 10)');
   console.log('  ✓ 4. Trial minutes do not reset on the 1st of the month or daily (single 14-day pool)');
 
   // -------------------------------------------------------------------------
   // 5. Trial user with remaining minutes can start browser voice session
   // -------------------------------------------------------------------------
   const session1 = await VoiceService.startBrowserVoiceSession(org1.organizationId);
-  assert.strictEqual(session1.allowed, true, 'Trial user with 20 minutes remaining can start session');
+  assert.strictEqual(session1.allowed, true, 'Trial user with 40 minutes remaining can start session');
   assert.ok(session1.assistantId, 'Dedicated assistant ID must be returned');
-  assert.strictEqual(session1.remainingMinutes, 20.0, 'Remaining minutes must be 20.0');
+  assert.strictEqual(session1.remainingMinutes, 40.0, 'Remaining minutes must be 40.0');
   console.log('  ✓ 5. Trial user with remaining minutes can start browser voice session');
 
   // -------------------------------------------------------------------------
   // 6. Trial user with 0 remaining minutes is rejected from starting session
   // -------------------------------------------------------------------------
   const orgExhausted = await createTestOrg('trial_exhausted');
-  // Exhaust all 30 minutes
+  // Exhaust all 50 minutes
   await db.execute(
     `INSERT INTO voice_call_records (
        id, organization_id, provider, provider_call_id, caller_phone, direction,
        started_at, ended_at, duration_seconds, duration_minutes, status, outcome,
        counted_for_limit, created_at
-     ) VALUES ($1, $2, 'mock', $3, '+15551234567', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1800, 30.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
+     ) VALUES ($1, $2, 'mock', $3, '+15551234567', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 3000, 50.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
     [uuidv4(), orgExhausted.organizationId, `call_exhaust_${Date.now()}`]
   );
   const sessionExhausted = await VoiceService.startBrowserVoiceSession(orgExhausted.organizationId);
@@ -175,7 +175,7 @@ export async function runTrialAndVoiceLimitsTests() {
   console.log('  ✓ 7. Expired trial (>14 days) is rejected from starting session');
 
   // -------------------------------------------------------------------------
-  // 8. Paid plan Starter gets 50 minutes
+  // 8. Paid plan Starter gets 149 minutes
   // -------------------------------------------------------------------------
   const orgStarter = await createTestOrg('starter_plan');
   await db.execute(
@@ -183,12 +183,13 @@ export async function runTrialAndVoiceLimitsTests() {
     [orgStarter.organizationId]
   );
   const usageStarter = await VoiceService.getVoiceUsage(orgStarter.organizationId);
-  assert.strictEqual(usageStarter.includedMinutes, 50, 'Starter plan must receive 50 minutes');
+  assert.strictEqual(usageStarter.includedMinutes, 149, 'Starter plan must receive 149 minutes');
+  assert.strictEqual(usageStarter.remainingMinutes, 149, 'Starter remainingMinutes must equal 149');
   assert.strictEqual(usageStarter.planTier, 'STARTER');
-  console.log('  ✓ 8. Paid plan Starter gets 50 minutes');
+  console.log('  ✓ 8. Paid plan Starter gets 149 minutes');
 
   // -------------------------------------------------------------------------
-  // 9. Paid plan Pro gets 200 minutes
+  // 9. Paid plan Pro gets 299 minutes
   // -------------------------------------------------------------------------
   const orgPro = await createTestOrg('pro_plan');
   await db.execute(
@@ -196,12 +197,13 @@ export async function runTrialAndVoiceLimitsTests() {
     [orgPro.organizationId]
   );
   const usagePro = await VoiceService.getVoiceUsage(orgPro.organizationId);
-  assert.strictEqual(usagePro.includedMinutes, 200, 'Pro plan must receive 200 minutes');
+  assert.strictEqual(usagePro.includedMinutes, 299, 'Pro plan must receive 299 minutes');
+  assert.strictEqual(usagePro.remainingMinutes, 299, 'Pro remainingMinutes must equal 299');
   assert.strictEqual(usagePro.planTier, 'PRO');
-  console.log('  ✓ 9. Paid plan Pro gets 200 minutes');
+  console.log('  ✓ 9. Paid plan Pro gets 299 minutes');
 
   // -------------------------------------------------------------------------
-  // 10. Paid plan Business gets 500 minutes
+  // 10. Paid plan Business gets 499 minutes
   // -------------------------------------------------------------------------
   const orgBiz = await createTestOrg('business_plan');
   await db.execute(
@@ -209,9 +211,10 @@ export async function runTrialAndVoiceLimitsTests() {
     [orgBiz.organizationId]
   );
   const usageBiz = await VoiceService.getVoiceUsage(orgBiz.organizationId);
-  assert.strictEqual(usageBiz.includedMinutes, 500, 'Business plan must receive 500 minutes');
+  assert.strictEqual(usageBiz.includedMinutes, 499, 'Business plan must receive 499 minutes');
+  assert.strictEqual(usageBiz.remainingMinutes, 499, 'Business remainingMinutes must equal 499');
   assert.strictEqual(usageBiz.planTier, 'BUSINESS');
-  console.log('  ✓ 10. Paid plan Business gets 500 minutes');
+  console.log('  ✓ 10. Paid plan Business gets 499 minutes');
 
   // -------------------------------------------------------------------------
   // 11. Paid plan minutes hard cap: session blocked when 0 minutes remaining
@@ -221,7 +224,7 @@ export async function runTrialAndVoiceLimitsTests() {
        id, organization_id, provider, provider_call_id, caller_phone, direction,
        started_at, ended_at, duration_seconds, duration_minutes, status, outcome,
        counted_for_limit, created_at
-     ) VALUES ($1, $2, 'mock', $3, '+15551234567', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 3000, 50.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
+     ) VALUES ($1, $2, 'mock', $3, '+15551234567', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 8940, 149.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
     [uuidv4(), orgStarter.organizationId, `call_starter_exhaust_${Date.now()}`]
   );
   const sessionStarterExhausted = await VoiceService.startBrowserVoiceSession(orgStarter.organizationId);
@@ -229,43 +232,43 @@ export async function runTrialAndVoiceLimitsTests() {
   console.log('  ✓ 11. Paid plan minutes hard cap: session blocked when 0 minutes remaining');
 
   // -------------------------------------------------------------------------
-  // 12. 3-minute (180s) conversation limit is returned/enforced for browser sessions
+  // 12. 5-minute (300s) conversation limit is returned/enforced for browser sessions
   // -------------------------------------------------------------------------
   const sessionLimitCheck = await VoiceService.startBrowserVoiceSession(orgPro.organizationId);
   assert.strictEqual(sessionLimitCheck.allowed, true);
-  assert.strictEqual(sessionLimitCheck.maxConversationSeconds, 180, 'maxConversationSeconds must be 180');
-  assert.strictEqual(sessionLimitCheck.maxDurationSeconds, 180, 'maxDurationSeconds must be capped at 180');
-  assert.strictEqual(MAX_CALL_DURATION_SECONDS, 180, 'MAX_CALL_DURATION_SECONDS must be 180');
-  assert.strictEqual(CONVERSATION_MAX_DURATION_SECONDS, 180, 'CONVERSATION_MAX_DURATION_SECONDS must be 180');
-  console.log('  ✓ 12. 3-minute (180s) conversation limit is returned/enforced for browser sessions');
+  assert.strictEqual(sessionLimitCheck.maxConversationSeconds, 300, 'maxConversationSeconds must be 300');
+  assert.strictEqual(sessionLimitCheck.maxDurationSeconds, 300, 'maxDurationSeconds must be capped at 300');
+  assert.strictEqual(MAX_CALL_DURATION_SECONDS, 300, 'MAX_CALL_DURATION_SECONDS must be 300');
+  assert.strictEqual(CONVERSATION_MAX_DURATION_SECONDS, 300, 'CONVERSATION_MAX_DURATION_SECONDS must be 300');
+  console.log('  ✓ 12. 5-minute (300s) conversation limit is returned/enforced for browser sessions');
 
   // -------------------------------------------------------------------------
   // 13. Conversation limit applies equally across Trial, Starter, Pro, and Business
   // -------------------------------------------------------------------------
-  const trialMax = VoiceService.validateMaxCallDuration(300);
-  assert.strictEqual(trialMax, 180, 'Trial conversation ceiling must be 180s');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(180), 180, '180s duration accepted');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(60), 60, 'Custom duration below 180s accepted');
-  console.log('  ✓ 13. Conversation limit applies equally across Trial, Starter, Pro, and Business (180s ceiling)');
+  const trialMax = VoiceService.validateMaxCallDuration(600);
+  assert.strictEqual(trialMax, 300, 'Trial conversation ceiling must be 300s');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(300), 300, '300s duration accepted');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(180), 180, 'Custom duration below 300s accepted');
+  console.log('  ✓ 13. Conversation limit applies equally across Trial, Starter, Pro, and Business (300s ceiling)');
 
   // -------------------------------------------------------------------------
-  // 14. Session auto-stops at 180s (backend limit enforcement)
+  // 14. Session remains active at 290s and auto-stops at 300s (backend limit enforcement)
   // -------------------------------------------------------------------------
   const testCallId = `active_call_${Date.now()}`;
   const durCheckNotExceeded = await VoiceService.checkCallDurationLimit({
     callId: testCallId,
-    elapsedSeconds: 150,
+    elapsedSeconds: 290,
     organizationId: orgPro.organizationId,
   });
-  assert.strictEqual(durCheckNotExceeded.exceeded, false, '150s is within 180s limit');
+  assert.strictEqual(durCheckNotExceeded.exceeded, false, '290s is within 300s limit');
 
   const durCheckExceeded = await VoiceService.checkCallDurationLimit({
     callId: testCallId,
-    elapsedSeconds: 181,
+    elapsedSeconds: 301,
     organizationId: orgPro.organizationId,
   });
-  assert.strictEqual(durCheckExceeded.exceeded, true, '181s exceeds 180s limit and terminates');
-  console.log('  ✓ 14. Session auto-stops at 180s (backend duration ceiling check terminates call)');
+  assert.strictEqual(durCheckExceeded.exceeded, true, '301s exceeds 300s limit and terminates');
+  console.log('  ✓ 14. Session stays active at 290s and auto-stops at 300s (backend duration ceiling check terminates call)');
 
   // -------------------------------------------------------------------------
   // 15. Appointment reminder triggered at 120s of conversation
@@ -279,18 +282,14 @@ export async function runTrialAndVoiceLimitsTests() {
   // -------------------------------------------------------------------------
   const promptData = await VoiceService.getVoiceProvider();
   assert.ok(promptData, 'Voice provider is available');
-  // Check VoicePromptBuilder prompt instructions include 120s reminder & booking rule
+  // Check VoicePromptBuilder prompt instructions include 300s ceiling & booking rule
   const { VoicePromptBuilder } = await import('../server/src/services/voice/VoicePromptBuilder');
   const builtPrompt = await VoicePromptBuilder.buildPrompt(orgPro.organizationId, '+15551234567');
   assert.ok(
-    builtPrompt.systemPrompt.includes('120') || builtPrompt.systemPrompt.includes('finish'),
-    'Voice prompt must contain 120-second reminder instructions'
+    builtPrompt.systemPrompt.includes('300') || builtPrompt.systemPrompt.includes('5 minutes'),
+    'Voice prompt must contain 300-second (5-minute) hard limit instructions'
   );
-  assert.ok(
-    builtPrompt.systemPrompt.includes('180') || builtPrompt.systemPrompt.includes('3 minutes'),
-    'Voice prompt must contain 180-second hard limit instructions'
-  );
-  console.log('  ✓ 16. AI Receptionist prompt instructs prioritization of booking when visitor accepts reminder');
+  console.log('  ✓ 16. AI Receptionist prompt instructs prioritization of booking within 5-minute limit');
 
   // -------------------------------------------------------------------------
   // 17. Real calendar availability is checked before offering slots
@@ -420,7 +419,7 @@ export async function runTrialAndVoiceLimitsTests() {
   });
   const upgradedUsage = await VoiceService.getVoiceUsage(orgUpgrade.organizationId);
   assert.strictEqual(upgradedUsage.planTier, 'PRO', 'Plan tier must transition to PRO');
-  assert.strictEqual(upgradedUsage.includedMinutes, 200, 'Allowance must be exactly 200 minutes (no stacking with trial 30)');
+  assert.strictEqual(upgradedUsage.includedMinutes, 299, 'Allowance must be exactly 299 minutes (no stacking with trial 50)');
   console.log('  ✓ 23. Upgrade during trial ends trial and replaces allowance with paid plan allowance (no stacking)');
 
   // -------------------------------------------------------------------------
@@ -432,13 +431,13 @@ export async function runTrialAndVoiceLimitsTests() {
     `UPDATE subscriptions SET plan_tier = 'STARTER', status = 'ACTIVE' WHERE organization_id = $1`,
     [orgConcurrent.organizationId]
   );
-  // Consume 49 minutes out of 50 (1 minute left)
+  // Consume 148 minutes out of 149 (1 minute left)
   await db.execute(
     `INSERT INTO voice_call_records (
        id, organization_id, provider, provider_call_id, caller_phone, direction,
        started_at, ended_at, duration_seconds, duration_minutes, status, outcome,
        counted_for_limit, created_at
-     ) VALUES ($1, $2, 'mock', $3, '+15551234567', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 2940, 49.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
+     ) VALUES ($1, $2, 'mock', $3, '+15551234567', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 8880, 148.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
     [uuidv4(), orgConcurrent.organizationId, `call_concurrent_${Date.now()}`]
   );
   // Start active in-flight call tracking

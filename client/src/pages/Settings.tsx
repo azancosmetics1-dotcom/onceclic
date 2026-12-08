@@ -100,6 +100,7 @@ export const SettingsPage: React.FC = () => {
         reservationSettings: isRestaurantType ? reservationSettings : undefined,
         websiteChatEnabled: settings?.websiteChatEnabled,
         emailAnsweringEnabled: settings?.emailAnsweringEnabled,
+        notificationEmail: settings?.notificationEmail ?? '',
       });
 
       setSaveSuccess(true);
@@ -230,6 +231,26 @@ export const SettingsPage: React.FC = () => {
                 onChange={(e) => setOrgData({ ...orgData, email: e.target.value })}
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Owner Notification Email (Leads &amp; Bookings)
+              </label>
+              <input
+                type="email"
+                placeholder="owner-alerts@business.com"
+                value={settings?.notificationEmail || ''}
+                onChange={(e) =>
+                  setSettings((prev) =>
+                    prev ? { ...prev, notificationEmail: e.target.value } : prev
+                  )
+                }
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+              />
+              <p className="text-[10px] text-slate-400 mt-1">
+                Receives instant appointment notifications and unbooked 5-minute voice lead follow-ups.
+              </p>
             </div>
 
             <div>

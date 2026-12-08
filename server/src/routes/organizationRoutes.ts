@@ -3,7 +3,7 @@ import { authMiddleware } from '../middleware/authMiddleware';
 import { tenantIsolationMiddleware } from '../middleware/tenantIsolationMiddleware';
 import { requirePermission } from '../middleware/rbacMiddleware';
 import { db } from '../db';
-import { UserRole } from '@onceclic/shared';
+import { UserRole, validateAndNormalizeEmailAddress } from '@onceclic/shared';
 import { AppointmentService } from '../services/AppointmentService';
 import { isValidIanaTimezone } from '../utils/timezone';
 import { validateAndNormalizeWidgetSettings } from '../utils/widgetSettings';
@@ -28,7 +28,7 @@ router.get('/current', async (req: Request, res: Response, next) => {
       `SELECT id, business_hours as "businessHours", services, cancellation_policy as "cancellationPolicy",
               contact_instructions as "contactInstructions", website_chat_enabled as "websiteChatEnabled",
               email_answering_enabled as "emailAnsweringEnabled", reservation_settings as "reservationSettings",
-              widget_settings as "widgetSettings"
+              widget_settings as "widgetSettings", notification_email as "notificationEmail"
        FROM business_settings WHERE organization_id = $1`,
       [req.organizationId]
     );
@@ -86,7 +86,20 @@ const updateOrgHandler = async (req: Request, res: Response, next: any) => {
       websiteChatEnabled,
       emailAnsweringEnabled,
       reservationSettings,
+      notificationEmail,
     } = req.body;
+
+    let validatedNotificationEmail: string | null | undefined = undefined;
+    if (notificationEmail !== undefined) {
+      const check = validateAndNormalizeEmailAddress(notificationEmail);
+      if (!check.valid) {
+        return res.status(400).json({
+          success: false,
+          error: check.error || 'Invalid business owner notification email address.',
+        });
+      }
+      validatedNotificationEmail = check.value || null;
+    }
 
     const normalizedTimezone =
       typeof timezone === 'string' && timezone.trim()
@@ -136,6 +149,16 @@ const updateOrgHandler = async (req: Request, res: Response, next: any) => {
         req.organizationId,
       ]
     );
+
+    if (validatedNotificationEmail !== undefined) {
+      await db.execute(
+        `UPDATE business_settings
+         SET notification_email = $1,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE organization_id = $2`,
+        [validatedNotificationEmail, req.organizationId]
+      );
+    }
 
     if (Array.isArray(businessHours) && businessHours.length > 0) {
       await AppointmentService.syncAvailabilityAndBusinessHours(req.organizationId!, {

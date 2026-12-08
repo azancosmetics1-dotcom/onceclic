@@ -7,7 +7,7 @@
  * - Microphone input: 16,000 Hz, 16-bit PCM mono (Base64 encoded)
  * - Speaker output: 24,000 Hz, 16-bit PCM mono (Base64 decoded)
  * - Interruption handling: Barge-in stops speaker instantly and resets audio queue
- * - Session ceiling: 180-second hard stop enforced locally and on backend
+ * - Session ceiling: 300-second (5-minute) hard stop enforced locally and on backend
  * - Appointment reminder: 120-second prompt
  */
 
@@ -75,7 +75,7 @@ export class GeminiLiveVoiceClient {
   constructor(options: GeminiLiveClientOptions) {
     this.wsUrl = options.wsUrl;
     this.sessionTicket = options.sessionTicket;
-    this.maxDurationSeconds = options.maxDurationSeconds || 180;
+    this.maxDurationSeconds = options.maxDurationSeconds || 300;
     this.appointmentReminderSeconds = options.appointmentReminderSeconds || 120;
     this.callbacks = options.callbacks || {};
   }
@@ -101,9 +101,12 @@ export class GeminiLiveVoiceClient {
   }
 
   private startTimer(): void {
-    this.clearTimer();
-    this.callStartTimestamp = Date.now();
-    this.reminderTriggered = false;
+    // Never reset or extend callStartTimestamp once session has started
+    if (this.callStartTimestamp === null) {
+      this.callStartTimestamp = Date.now();
+      this.reminderTriggered = false;
+    }
+    if (this.timerInterval) return;
 
     this.timerInterval = setInterval(() => {
       if (!this.callStartTimestamp) return;
@@ -122,10 +125,10 @@ export class GeminiLiveVoiceClient {
         this.callbacks.onAppointmentReminder?.();
       }
 
-      // 180-second hard ceiling
+      // 300-second (5-minute) hard ceiling
       if (elapsedSeconds >= this.maxDurationSeconds) {
         this.clearTimer();
-        this.stop('The maximum conversation limit of 3 minutes has been reached. Please book online or start a new inquiry.');
+        this.stop('The maximum conversation limit of 5 minutes has been reached. Please book online or start a new inquiry.');
       }
     }, 1000);
   }

@@ -210,6 +210,8 @@ class EmbeddedDatabase implements IDatabase {
       'salon_staff_services',
       // Migration 036: Native calendar blocks
       'calendar_blocks',
+      // Migration 037: Voice lead recovery notifications
+      'voice_lead_notifications',
     ];
     for (const t of tableNames) {
       if (!this.tables.has(t)) {
@@ -603,6 +605,7 @@ class EmbeddedDatabase implements IDatabase {
       if (row.business_hours === undefined) row.business_hours = null;
       if (row.services === undefined) row.services = null;
       if (row.cancellation_policy === undefined) row.cancellation_policy = null;
+      if (row.notification_email === undefined) row.notification_email = null;
     }
     if (table === 'appointments') {
       if (row.staff_id === undefined) row.staff_id = null;
@@ -735,6 +738,13 @@ class EmbeddedDatabase implements IDatabase {
       for (const existing of tableData.values()) {
         if (existing.call_id === row.call_id) {
           throw new Error('duplicate key value violates unique constraint "uq_voice_sessions_call_id"');
+        }
+      }
+    }
+    if (table === 'voice_lead_notifications' && row.call_id) {
+      for (const existing of tableData.values()) {
+        if (existing.call_id === row.call_id) {
+          throw new Error('duplicate key value violates unique constraint "uq_voice_lead_notif_call_id"');
         }
       }
     }

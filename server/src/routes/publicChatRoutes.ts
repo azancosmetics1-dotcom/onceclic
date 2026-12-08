@@ -60,16 +60,19 @@ router.get('/org/:slug', async (req: Request, res: Response, next) => {
 
     // Gemini Live works without a Vapi assistant ID — enable voice if provisioning_status = 'READY'
     // OR if the org is active (Gemini Live bridge handles voice natively via WebSocket)
-    let voiceAssistant: { enabled: boolean; assistantId?: string } | null = null;
+    let voiceAssistant: { enabled: boolean; assistantId?: string; agentName?: string } | null = null;
     if (assistantRow?.provisioning_status === 'READY') {
       voiceAssistant = {
         enabled: true,
+        agentName: aiEmployee?.name || 'Luna',
         ...(assistantRow.vapi_assistant_id ? { assistantId: assistantRow.vapi_assistant_id } : {}),
       };
     } else if (org.id) {
       // Fallback: Gemini Live is always available for active orgs
-      voiceAssistant = { enabled: true };
+      voiceAssistant = { enabled: true, agentName: aiEmployee?.name || 'Luna' };
     }
+
+    const activeServices = await AppointmentService.listTenantActiveServices(org.id);
 
     res.json({
       success: true,
@@ -96,12 +99,7 @@ router.get('/org/:slug', async (req: Request, res: Response, next) => {
         websiteChatEnabled,
         widgetSettings,
         voiceAssistant,
-        services: (settings?.services
-          ? typeof settings.services === 'string'
-            ? JSON.parse(settings.services)
-            : settings.services
-          : []
-        ).filter((s: any) => s && s.isActive !== false),
+        services: activeServices,
         businessHours: settings?.business_hours ? (typeof settings.business_hours === 'string' ? JSON.parse(settings.business_hours) : settings.business_hours) : [],
         reservationSettings: settings?.reservation_settings ? (typeof settings.reservation_settings === 'string' ? JSON.parse(settings.reservation_settings) : settings.reservation_settings) : null,
       },
@@ -171,7 +169,31 @@ const handlePublicVoiceSession = async (req: Request, res: Response, next: any) 
       return res.status(404).json({ success: false, error: 'Business not found or inactive.' });
     }
 
-    const session = await VoiceService.startBrowserVoiceSession(org.id, { isGuest: true });
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    if (body.requireIntake !== true || !body.intake || typeof body.intake !== 'object' || Array.isArray(body.intake)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Pre-call customer intake with requireIntake: true and valid intake details is required before starting a voice session.',
+        fieldErrors: {
+          intake: 'Please complete the pre-call intake form (full name, phone or email, service, and consent) before calling Luna.',
+        },
+      });
+    }
+
+    const intakeCheck = await AppointmentService.validatePreCallIntake(org.id, body.intake);
+    if (!intakeCheck.ok) {
+      return res.status(400).json({
+        success: false,
+        error: intakeCheck.error,
+        fieldErrors: intakeCheck.fieldErrors,
+      });
+    }
+
+    const session = await VoiceService.startBrowserVoiceSession(org.id, {
+      isGuest: true,
+      intake: intakeCheck.intake,
+      organizationTimezone: intakeCheck.organizationTimezone,
+    });
     if (!session.allowed) {
       return res.status(403).json({
         success: false,
@@ -212,9 +234,10 @@ const handlePublicVoiceSession = async (req: Request, res: Response, next: any) 
         vapiPublicKey: session.vapiPublicKey,
         remainingMinutes: session.remainingMinutes,
         maxDurationSeconds: session.maxDurationSeconds,
-        maxConversationSeconds: session.maxConversationSeconds || 180,
+        maxConversationSeconds: session.maxConversationSeconds || 300,
         appointmentReminderSeconds: session.appointmentReminderSeconds || 120,
         isMock: session.isMock,
+        intakeApplied: session.intakeApplied,
       },
     });
   } catch (err) {
@@ -311,7 +334,14 @@ const handlePublicSessionEnd = async (req: Request, res: Response, next: any) =>
       return res.status(403).json({ success: false, error: endResult.error });
     }
 
-    res.json({ success: true, recordedDurationSeconds: endResult.recordedDurationSeconds });
+    res.json({
+      success: true,
+      recordedDurationSeconds: endResult.recordedDurationSeconds,
+      booked: endResult.booked,
+      appointmentId: endResult.appointmentId,
+      closingMessage: endResult.closingMessage,
+      leadRecovery: endResult.leadRecovery,
+    });
   } catch (err) {
     next(err);
   }

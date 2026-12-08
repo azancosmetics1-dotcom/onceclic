@@ -7,7 +7,10 @@ import { VoiceService } from './VoiceService';
 import { VoicePromptBuilder } from './VoicePromptBuilder';
 import { VoiceAssistantProvisioningService } from './VoiceAssistantProvisioningService';
 import { VoiceSessionReconciliationWorker } from './VoiceSessionReconciliationWorker';
-import { SubscriptionStatus } from '@onceclic/shared';
+import { LeadRecoveryService, LeadRecoveryDispatchResult } from './LeadRecoveryService';
+import { AppointmentService } from '../AppointmentService';
+import { normalizeTimezone, zonedLocalTimeToUtc, getLocalDateParts } from '../../utils/timezone';
+import { SubscriptionStatus, ValidatedPreCallIntake } from '@onceclic/shared';
 
 export interface DeepgramSessionTicketPayload {
   type: 'deepgram_voice_session';
@@ -259,6 +262,8 @@ export class DeepgramVoiceAgentService {
     organizationId: string;
     isGuest?: boolean;
     callerPhone?: string;
+    intake?: ValidatedPreCallIntake;
+    organizationTimezone?: string;
   }): Promise<{
     allowed: boolean;
     reason?: string;
@@ -284,8 +289,9 @@ export class DeepgramVoiceAgentService {
     voiceEngine: string;
     intelligenceEngine: string;
     isMock?: boolean;
+    intakeApplied?: boolean;
   }> {
-    const { organizationId, isGuest } = params;
+    const { organizationId, isGuest, intake } = params;
 
     // 1. Subscription & Trial verification
     const sub = await db.getOne<{ status: string; trial_ends_at?: string }>(
@@ -302,7 +308,7 @@ export class DeepgramVoiceAgentService {
         allowed: false,
         reason: 'Your 14-day free trial has expired. Please upgrade to an ONCEClic paid plan to continue using the AI voice receptionist.',
         remainingMinutes: 0,
-        maxConversationSeconds: 180,
+        maxConversationSeconds: 300,
         appointmentReminderSeconds: 120,
         provider: 'deepgram_voice_agent',
         voiceEngine: 'Deepgram Voice Agent',
@@ -318,7 +324,7 @@ export class DeepgramVoiceAgentService {
         allowed: false,
         reason: 'Subscription expired. Please renew or upgrade your subscription to use the AI voice receptionist.',
         remainingMinutes: 0,
-        maxConversationSeconds: 180,
+        maxConversationSeconds: 300,
         appointmentReminderSeconds: 120,
         provider: 'deepgram_voice_agent',
         voiceEngine: 'Deepgram Voice Agent',
@@ -332,10 +338,10 @@ export class DeepgramVoiceAgentService {
       return {
         allowed: false,
         reason: voiceUsage.planTier === 'TRIAL'
-          ? 'Free trial voice allowance (30 minutes) exhausted. Please upgrade to an ONCEClic paid plan.'
+          ? 'Free trial voice allowance (50 minutes) exhausted. Please upgrade to an ONCEClic paid plan.'
           : 'Monthly AI voice minute allowance exceeded. Please upgrade your plan.',
         remainingMinutes: 0,
-        maxConversationSeconds: 180,
+        maxConversationSeconds: 300,
         appointmentReminderSeconds: 120,
         provider: 'deepgram_voice_agent',
         voiceEngine: 'Deepgram Voice Agent',
@@ -361,7 +367,7 @@ export class DeepgramVoiceAgentService {
         allowed: false,
         reason: 'All available voice minutes are currently in use by an active session.',
         remainingMinutes: 0,
-        maxConversationSeconds: 180,
+        maxConversationSeconds: 300,
         appointmentReminderSeconds: 120,
         provider: 'deepgram_voice_agent',
         voiceEngine: 'Deepgram Voice Agent',
@@ -396,19 +402,160 @@ export class DeepgramVoiceAgentService {
       }
     }
 
-    const callId = `deepgram_${Date.now()}_${uuidv4().substring(0, 8)}`;
-    const maxDurationSeconds = Math.min(180, Math.max(1, Math.floor(availableMinutes * 60)));
-
     // 4 & 5. Run Deepgram temporary token + tenant prompt build concurrently
+    const effectiveCallerPhone = intake?.customerPhone || params.callerPhone;
     const [tokenResult, promptData] = await Promise.all([
       this.generateTemporaryToken(),
-      VoicePromptBuilder.buildPrompt(organizationId, params.callerPhone),
+      VoicePromptBuilder.buildPrompt(organizationId, effectiveCallerPhone),
     ]);
+
+    const callId = `deepgram_${Date.now()}_${uuidv4().substring(0, 8)}`;
+    const maxDurationSeconds = Math.min(300, Math.max(1, Math.floor(availableMinutes * 60)));
+
+    // 5b. If validated pre-call intake is provided, inspect real availability (if preferredDate set),
+    // personalize the opening greeting, and hydrate ModularVoiceService session context.
+    let effectiveGreeting = promptData.greeting;
+    let effectiveSystemPrompt = promptData.systemPrompt;
+    let orgTimezone = normalizeTimezone(params.organizationTimezone);
+    let sessionAvailabilityError: string | undefined;
+
+    if (intake) {
+      try {
+        const orgTzRow = await db.getOne<{ timezone?: string }>(
+          'SELECT timezone FROM organizations WHERE id = $1',
+          [organizationId]
+        );
+        orgTimezone = normalizeTimezone(params.organizationTimezone || orgTzRow?.timezone);
+      } catch {}
+
+      let initialSlots: Array<{ startTime: string; endTime?: string; displayTime: string }> | undefined;
+      let matchedPreferredSlot: { startTime: string; endTime?: string; displayTime: string } | null = null;
+      let noSlotsOnPreferredDate = false;
+
+      if (intake.preferredDate) {
+        try {
+          const rawSlots = await AppointmentService.getAvailableSlots(
+            organizationId,
+            intake.preferredDate,
+            intake.durationMinutes
+          );
+          const formatSlotTime = (iso: string): string => {
+            try {
+              return new Intl.DateTimeFormat('en-US', {
+                timeZone: orgTimezone,
+                hour: 'numeric',
+                minute: '2-digit',
+                hour12: true,
+              }).format(new Date(iso));
+            } catch {
+              return iso;
+            }
+          };
+          const available = (rawSlots || [])
+            .filter((s) => s.available)
+            .map((s) => ({
+              startTime: s.startTime,
+              endTime: s.endTime,
+              displayTime: formatSlotTime(s.startTime),
+            }));
+
+          if (available.length === 0) {
+            noSlotsOnPreferredDate = true;
+          } else {
+            initialSlots = available;
+            if (intake.preferredTimeHhmm) {
+              const [reqH, reqM] = intake.preferredTimeHhmm.split(':').map(Number);
+              const zonedTarget = zonedLocalTimeToUtc(intake.preferredDate, reqH, reqM, orgTimezone);
+              const pad2 = (n: number) => String(n).padStart(2, '0');
+              matchedPreferredSlot =
+                available.find((s) => {
+                  if (zonedTarget.ok && !zonedTarget.isAmbiguous && zonedTarget.utcIso && s.startTime === zonedTarget.utcIso) {
+                    return true;
+                  }
+                  const lp = getLocalDateParts(new Date(s.startTime), orgTimezone);
+                  return `${pad2(lp.hour)}:${pad2(lp.minute)}` === intake.preferredTimeHhmm;
+                }) || null;
+
+              if (!matchedPreferredSlot && zonedTarget.ok && !zonedTarget.isAmbiguous && zonedTarget.utcIso) {
+                const exactAvailable = await AppointmentService.isExactSlotAvailable({
+                  organizationId,
+                  startTimeIso: zonedTarget.utcIso,
+                  durationMinutes: intake.durationMinutes,
+                });
+                if (exactAvailable) {
+                  matchedPreferredSlot = {
+                    startTime: zonedTarget.utcIso,
+                    endTime: new Date(new Date(zonedTarget.utcIso).getTime() + intake.durationMinutes * 60000).toISOString(),
+                    displayTime: formatSlotTime(zonedTarget.utcIso),
+                  };
+                }
+              }
+            }
+          }
+        } catch (availErr: any) {
+          sessionAvailabilityError = availErr?.message || 'Calendar availability lookup failed at session start.';
+        }
+      }
+
+      const formatFriendlyDate = (dateStr: string): string => {
+        try {
+          const dt = new Date(`${dateStr}T12:00:00Z`);
+          const day = dt.getUTCDate();
+          const suffixes = ['th', 'st', 'nd', 'rd'];
+          const v = day % 100;
+          const ord = day + (suffixes[(v - 20) % 10] || suffixes[v] || suffixes[0]);
+          const month = dt.toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+          const weekday = dt.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+          return `${weekday}, ${month} ${ord}`;
+        } catch {
+          return dateStr;
+        }
+      };
+
+      const { ModularVoiceService } = await import('./ModularVoiceService');
+      ModularVoiceService.seedSessionIntake(organizationId, callId, intake, {
+        organizationTimezone: orgTimezone,
+        availableSlots: initialSlots,
+        matchedSlot: matchedPreferredSlot,
+        noSlotsOnPreferredDate,
+        availabilityError: sessionAvailabilityError,
+      });
+
+      const firstName = intake.customerName.trim();
+      const friendlyDate = intake.preferredDate ? formatFriendlyDate(intake.preferredDate) : '';
+      const offeredTimes = (initialSlots || []).slice(0, 3).map((s) => s.displayTime).join(', ');
+
+      if (matchedPreferredSlot && friendlyDate) {
+        effectiveGreeting = `Hello ${firstName}! I see you're interested in ${intake.serviceName}. Good news — ${matchedPreferredSlot.displayTime} on ${friendlyDate} is available. Would you like me to confirm this appointment for you?`;
+      } else if (intake.preferredDate && initialSlots && initialSlots.length > 0 && intake.preferredTimeDisplay) {
+        effectiveGreeting = `Hello ${firstName}! I see you're interested in ${intake.serviceName}. ${intake.preferredTimeDisplay} on ${friendlyDate} isn't available, but we have openings at ${offeredTimes}. Which time works best for you?`;
+      } else if (intake.preferredDate && initialSlots && initialSlots.length > 0) {
+        effectiveGreeting = `Hello ${firstName}! I see you're interested in ${intake.serviceName}. On ${friendlyDate}, we have openings at ${offeredTimes}. Which time works best for you?`;
+      } else if (intake.preferredDate && noSlotsOnPreferredDate) {
+        effectiveGreeting = `Hello ${firstName}! I see you're interested in ${intake.serviceName}. There are no available slots on ${friendlyDate}. Which other date would work for your appointment?`;
+      } else if (intake.preferredTimeDisplay) {
+        effectiveGreeting = `Hello ${firstName}! I see you're interested in ${intake.serviceName}. You mentioned preferring ${intake.preferredTimeDisplay} — which date would work best so I can check live availability?`;
+      } else {
+        effectiveGreeting = `Hello ${firstName}! I see you're interested in ${intake.serviceName}. Which date would you prefer for your appointment?`;
+      }
+
+      effectiveSystemPrompt = `${promptData.systemPrompt}
+
+PRE-CALL VALIDATED CUSTOMER INTAKE (DO NOT ASK AGAIN FOR THESE DETAILS):
+- Customer Full Name: ${intake.customerName}
+- Phone: ${intake.customerPhone || 'Not provided'}
+- Email: ${intake.customerEmail || 'Not provided'}
+- Selected Service: ${intake.serviceName} (ID: ${intake.serviceId}, ${intake.durationMinutes} min${intake.servicePrice !== undefined ? `, $${intake.servicePrice}` : ''})
+- Preferred Date: ${intake.preferredDate || 'Not specified'}
+- Preferred Time: ${intake.preferredTimeDisplay || 'Not specified'}
+- Require explicit customer confirmation before creating the appointment.`;
+    }
+
     const settings = this.buildSettings({
       organizationId,
       agentName: promptData.agentName,
-      greeting: promptData.greeting,
-      systemPrompt: promptData.systemPrompt,
+      greeting: effectiveGreeting,
+      systemPrompt: effectiveSystemPrompt,
       tools: promptData.tools,
     });
 
@@ -426,11 +573,11 @@ export class DeepgramVoiceAgentService {
     let greetingAudioBase64: string | undefined;
     let greetingSampleRate = 24000;
     const greetingResponseId = `resp_greeting_${callId}`;
-    if (promptData.greeting?.trim()) {
+    if (effectiveGreeting?.trim()) {
       try {
         const { ModularVoiceService } = await import('./ModularVoiceService');
-        ModularVoiceService.seedSessionGreeting(organizationId, callId, promptData.greeting);
-        const synthesized = await ModularVoiceService.synthesizeSpeech(promptData.greeting, {
+        ModularVoiceService.seedSessionGreeting(organizationId, callId, effectiveGreeting);
+        const synthesized = await ModularVoiceService.synthesizeSpeech(effectiveGreeting, {
           sampleRate: 24000,
         });
         greetingAudioBase64 = synthesized.audioBuffer.toString('base64');
@@ -467,9 +614,12 @@ export class DeepgramVoiceAgentService {
           ticketHash,
           maxDurationSeconds,
           JSON.stringify({
-            callerPhone: params.callerPhone || '+15550001111',
+            callerPhone: effectiveCallerPhone || '+15550001111',
             isGuest: Boolean(isGuest),
             channel: 'WEB',
+            organizationTimezone: orgTimezone,
+            intake: intake || undefined,
+            bookingAttempted: Boolean(intake?.preferredDate || intake?.preferredTimeHhmm),
           }),
         ]
       );
@@ -483,7 +633,7 @@ export class DeepgramVoiceAgentService {
       organizationId,
       startedAt: Date.now(),
       maxDurationSeconds,
-      fromNumber: params.callerPhone || '+15550001111',
+      fromNumber: effectiveCallerPhone || '+15550001111',
       channel: 'WEB',
     });
 
@@ -492,6 +642,7 @@ export class DeepgramVoiceAgentService {
       organizationId,
       maxDurationSeconds,
       isMock: tokenResult.isMock,
+      intakeApplied: Boolean(intake),
     });
 
     return {
@@ -506,7 +657,7 @@ export class DeepgramVoiceAgentService {
       fallbackSttWsUrl,
       voiceTurnUrl: '/api/voice/turn',
       pipeline: 'modular_stt_server_tts',
-      greetingText: promptData.greeting,
+      greetingText: effectiveGreeting,
       greetingAudioBase64,
       greetingSampleRate,
       greetingResponseId,
@@ -515,9 +666,10 @@ export class DeepgramVoiceAgentService {
       assistantId,
       remainingMinutes: voiceUsage.remainingMinutes,
       maxDurationSeconds,
-      maxConversationSeconds: 180,
+      maxConversationSeconds: 300,
       appointmentReminderSeconds: 120,
       isMock: tokenResult.isMock,
+      intakeApplied: Boolean(intake),
     };
   }
 
@@ -615,6 +767,34 @@ export class DeepgramVoiceAgentService {
       }
     }
 
+    const durationCheck = await VoiceService.checkCallDurationLimit({
+      callId,
+      organizationId,
+      requirePersistedSession: true,
+    });
+    if (durationCheck.exceeded) {
+      const statusCode = durationCheck.reason === 'TENANT_MISMATCH' ? 403 : 400;
+      const errorMsg =
+        durationCheck.reason === 'TENANT_MISMATCH'
+          ? 'Tenant isolation violation: voice session does not belong to this organization.'
+          : durationCheck.reason && !['MAX_DURATION_EXCEEDED', 'CALL_TERMINATED'].includes(durationCheck.reason)
+            ? `Voice session is missing, expired, or no longer active (${durationCheck.reason}).`
+            : `The maximum call duration of ${durationCheck.maxDurationSeconds} seconds has been reached. Please conclude the call politely with the customer.`;
+      this.logDiagnostic('TOOL_EXECUTION_REJECTED', {
+        callId,
+        organizationId,
+        toolName,
+        reason: durationCheck.reason,
+        elapsedSeconds: durationCheck.elapsedSeconds,
+        maxDurationSeconds: durationCheck.maxDurationSeconds,
+      });
+      return {
+        success: false,
+        statusCode,
+        error: errorMsg,
+      };
+    }
+
     this.logDiagnostic('TOOL_EXECUTION_DISPATCHED', {
       callId,
       organizationId,
@@ -629,7 +809,16 @@ export class DeepgramVoiceAgentService {
         toolName,
         args: args || {},
         organizationId, // strictly enforce tenant isolation
+        requirePersistedSession: true,
       });
+
+      if (result && typeof result === 'object' && (result as any).callTerminated) {
+        return {
+          success: false,
+          statusCode: 400,
+          error: (result as any).error || 'Voice session duration limit reached or session terminated.',
+        };
+      }
 
       this.logDiagnostic('TOOL_EXECUTION_COMPLETED', {
         callId,
@@ -685,7 +874,16 @@ export class DeepgramVoiceAgentService {
     reason?: string;
     expectedOrganizationId?: string;
     orgSlug?: string;
-  }): Promise<{ success: boolean; statusCode?: number; error?: string; recordedDurationSeconds: number }> {
+  }): Promise<{
+    success: boolean;
+    statusCode?: number;
+    error?: string;
+    recordedDurationSeconds: number;
+    booked?: boolean;
+    appointmentId?: string;
+    closingMessage?: string;
+    leadRecovery?: LeadRecoveryDispatchResult;
+  }> {
     const { sessionTicket, durationSeconds, transcript, reason } = params;
 
     let payload: DeepgramSessionTicketPayload;
@@ -736,28 +934,77 @@ export class DeepgramVoiceAgentService {
     }
     const tracked = VoiceService.activeCalls.get(callId);
 
-    // Verify tenant isolation against persistent voice_sessions
+    // Load persisted session metadata & booking state BEFORE cleanup
+    let sessionMetadata: Record<string, any> | null = null;
+    let sessionStartedAtIso: string | undefined = tracked
+      ? new Date(tracked.startedAt).toISOString()
+      : undefined;
+    let persistedAlreadyFinalized = false;
+
     try {
-      const persistedSession = await db.getOne<{ id: string; organization_id: string; status: string }>(
-        'SELECT id, organization_id, status FROM voice_sessions WHERE call_id = $1',
+      const persistedSession = await db.getOne<{
+        id: string;
+        organization_id: string;
+        status: string;
+        started_at?: string;
+        metadata?: any;
+      }>(
+        'SELECT id, organization_id, status, started_at, metadata FROM voice_sessions WHERE call_id = $1',
         [callId]
       );
       if (persistedSession) {
         if (persistedSession.organization_id !== organizationId) {
           throw new Error('Tenant isolation violation: session ticket does not match recorded organization.');
         }
+        if (persistedSession.started_at && !sessionStartedAtIso) {
+          sessionStartedAtIso = persistedSession.started_at;
+        }
+        if (persistedSession.metadata) {
+          try {
+            sessionMetadata =
+              typeof persistedSession.metadata === 'string'
+                ? JSON.parse(persistedSession.metadata)
+                : persistedSession.metadata;
+          } catch {}
+        }
         if (persistedSession.status === 'FINALIZED' || persistedSession.status === 'RECONCILED') {
-          VoiceService.activeCalls.delete(callId);
-          this.clearModularSessionState(callId);
-          return { success: true, recordedDurationSeconds: Math.min(180, Math.max(0, Math.round(durationSeconds || 0))) };
+          persistedAlreadyFinalized = true;
         }
       }
     } catch (sessErr: any) {
       if (sessErr.message?.includes('Tenant isolation')) throw sessErr;
     }
 
+    const { ModularVoiceService } = await import('./ModularVoiceService');
+    const bookingStateSnapshot = ModularVoiceService.getCallBookingState(organizationId, callId);
+    const confirmedBookingSnapshot = ModularVoiceService.getConfirmedBooking(organizationId, callId);
+
+    if (persistedAlreadyFinalized) {
+      const bookedAppt =
+        confirmedBookingSnapshot ||
+        (await LeadRecoveryService.findBookedAppointmentForSession(organizationId, callId));
+      const duplicateLeadResult = await LeadRecoveryService.processUnbookedSessionLead({
+        organizationId,
+        callId,
+        reason: reason || 'DUPLICATE_SESSION_END',
+        sessionStartedAt: sessionStartedAtIso,
+        bookingState: bookingStateSnapshot,
+        sessionMetadata,
+      }).catch(() => undefined);
+
+      VoiceService.activeCalls.delete(callId);
+      this.clearModularSessionState(callId);
+      return {
+        success: true,
+        recordedDurationSeconds: Math.min(300, Math.max(0, Math.round(durationSeconds || 0))),
+        booked: Boolean(bookedAppt),
+        appointmentId: (bookedAppt as any)?.appointmentId || (bookedAppt as any)?.id,
+        leadRecovery: duplicateLeadResult,
+      };
+    }
+
     const actualDurationSec = Math.min(
-      Math.min(180, maxDurationSeconds || 180),
+      Math.min(300, maxDurationSeconds || 300),
       Math.max(0, Math.round(durationSeconds || 0))
     );
     const durationMinutes = Math.round((actualDurationSec / 60) * 10) / 10;
@@ -771,74 +1018,128 @@ export class DeepgramVoiceAgentService {
     });
 
     // Check DB-level idempotency on voice_call_records
+    let callRecordAlreadyExists = false;
     try {
       const existing = await db.getOne<{ id: string }>(
         'SELECT id FROM voice_call_records WHERE provider_call_id = $1',
         [callId]
       );
       if (existing) {
+        callRecordAlreadyExists = true;
         await db.execute(
           `UPDATE voice_sessions
            SET status = 'FINALIZED', ended_at = CURRENT_TIMESTAMP, finalization_reason = $1, updated_at = CURRENT_TIMESTAMP
            WHERE call_id = $2`,
           [reason || 'ALREADY_RECORDED', callId]
         ).catch(() => {});
-        VoiceService.activeCalls.delete(callId);
-        this.clearModularSessionState(callId);
-        return { success: true, recordedDurationSeconds: actualDurationSec };
       }
     } catch (dbErr: any) {
       console.warn('[DeepgramVoiceAgent] Error checking existing call record:', dbErr?.message || dbErr);
     }
 
     // Atomic claim on voice_sessions
-    try {
-      await db.execute(
-        `UPDATE voice_sessions
-         SET status = 'FINALIZING', updated_at = CURRENT_TIMESTAMP
-         WHERE call_id = $1 AND status = 'ACTIVE'`,
-        [callId]
-      );
-    } catch {}
-
-    // Record call and consume allowance ONLY if actual conversation took place
-    if (actualDurationSec > 0) {
+    if (!callRecordAlreadyExists) {
       try {
-        await VoiceService.handleCallEnded({
-          callId,
-          fromNumber: tracked?.fromNumber || '+15550001111',
-          toNumber: '',
-          startedAt: tracked ? new Date(tracked.startedAt).toISOString() : new Date().toISOString(),
-          endedAt: new Date().toISOString(),
-          durationSeconds: actualDurationSec,
-          durationMinutes,
-          transcript: transcript || '',
-          metadata: {
-            organizationId,
-            assistantId: `deepgram_${organizationId}`,
-            channel: 'WEB',
-            reason: reason || 'NORMAL_CLOSURE',
-          },
-        });
-      } catch (err: any) {
-        console.warn('[DeepgramVoiceAgent] Error recording completed call record:', err?.message || err);
+        await db.execute(
+          `UPDATE voice_sessions
+           SET status = 'FINALIZING', updated_at = CURRENT_TIMESTAMP
+           WHERE call_id = $1 AND status = 'ACTIVE'`,
+          [callId]
+        );
+      } catch {}
+
+      // Record call and consume allowance ONLY if actual conversation took place
+      if (actualDurationSec > 0) {
+        try {
+          await VoiceService.handleCallEnded({
+            callId,
+            fromNumber: tracked?.fromNumber || '+15550001111',
+            toNumber: '',
+            startedAt: tracked ? new Date(tracked.startedAt).toISOString() : new Date().toISOString(),
+            endedAt: new Date().toISOString(),
+            durationSeconds: actualDurationSec,
+            durationMinutes,
+            transcript: transcript || '',
+            metadata: {
+              organizationId,
+              assistantId: `deepgram_${organizationId}`,
+              channel: 'WEB',
+              reason: reason || 'NORMAL_CLOSURE',
+            },
+          });
+        } catch (err: any) {
+          console.warn('[DeepgramVoiceAgent] Error recording completed call record:', err?.message || err);
+        }
       }
+
+      // Mark finalized in persistent voice_sessions
+      try {
+        await db.execute(
+          `UPDATE voice_sessions
+           SET status = 'FINALIZED', ended_at = CURRENT_TIMESTAMP, finalization_reason = $1, updated_at = CURRENT_TIMESTAMP
+           WHERE call_id = $2`,
+          [reason || 'NORMAL_CLOSURE', callId]
+        );
+      } catch {}
     }
 
-    // Mark finalized in persistent voice_sessions
+    // Process unbooked lead recovery safely (idempotent per call_id; never triggers if appointment booked)
+    const bookedRecord =
+      confirmedBookingSnapshot ||
+      (await LeadRecoveryService.findBookedAppointmentForSession(organizationId, callId));
+    let leadRecovery: LeadRecoveryDispatchResult = {
+      attempted: false,
+      emailSent: false,
+      recipientEmailConfigured: false,
+      status: bookedRecord ? 'SKIPPED_BOOKED' : 'NOT_APPLICABLE',
+    };
     try {
-      await db.execute(
-        `UPDATE voice_sessions
-         SET status = 'FINALIZED', ended_at = CURRENT_TIMESTAMP, finalization_reason = $1, updated_at = CURRENT_TIMESTAMP
-         WHERE call_id = $2`,
-        [reason || 'NORMAL_CLOSURE', callId]
-      );
+      leadRecovery = await LeadRecoveryService.processUnbookedSessionLead({
+        organizationId,
+        callId,
+        reason: reason || 'NORMAL_CLOSURE',
+        sessionStartedAt: sessionStartedAtIso,
+        bookingState: bookingStateSnapshot,
+        sessionMetadata,
+      });
+    } catch (leadErr: any) {
+      console.error('[DeepgramVoiceAgent] Lead recovery failed safely without breaking session cleanup:', leadErr?.message || leadErr);
+      leadRecovery = {
+        attempted: true,
+        emailSent: false,
+        recipientEmailConfigured: false,
+        status: 'FAILED',
+        error: leadErr?.message || 'Lead recovery error',
+      };
+    }
+
+    let orgName = 'the business';
+    try {
+      const orgRow = await db.getOne<{ name?: string }>('SELECT name FROM organizations WHERE id = $1', [organizationId]);
+      if (orgRow?.name) orgName = orgRow.name;
     } catch {}
+
+    let closingMessage: string;
+    if (bookedRecord) {
+      const svcLabel = (bookedRecord as any).serviceName || 'your service';
+      closingMessage = `Your appointment for ${svcLabel} is confirmed! Thank you for speaking with ${orgName}.`;
+    } else if (leadRecovery.emailSent) {
+      closingMessage = `Our 5-minute voice session has ended. Your details have been shared with ${orgName} so the team can follow up with you using the contact information you provided.`;
+    } else {
+      closingMessage = `Our 5-minute voice session has ended. Please use the Book Appointment option or contact ${orgName} directly to complete your booking.`;
+    }
 
     // Clean up in-flight tracker & modular voice session state
     VoiceService.activeCalls.delete(callId);
     this.clearModularSessionState(callId);
 
-    return { success: true, recordedDurationSeconds: actualDurationSec };
+    return {
+      success: true,
+      recordedDurationSeconds: actualDurationSec,
+      booked: Boolean(bookedRecord),
+      appointmentId: (bookedRecord as any)?.appointmentId || (bookedRecord as any)?.id,
+      closingMessage,
+      leadRecovery,
+    };
   }
 }

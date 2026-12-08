@@ -3,10 +3,17 @@ import { v4 as uuidv4 } from 'uuid';
 import { config } from '../../config';
 import { db } from '../../db';
 import { KnowledgeService } from '../KnowledgeService';
-import { isGenuineServiceId } from '../AppointmentService';
+import { AppointmentService, isGenuineServiceId } from '../AppointmentService';
 import { VoiceService } from './VoiceService';
 import { DeepgramSessionTicketPayload } from './DeepgramVoiceAgentService';
+import { LeadRecoveryService } from './LeadRecoveryService';
 import { aiProvider, ChatMessageParam } from '../AIProvider';
+import {
+  ValidatedPreCallIntake,
+  validateAndNormalizeCustomerName,
+  validateAndNormalizeEmailAddress,
+  validateAndNormalizePhoneNumber,
+} from '@onceclic/shared';
 import {
   addDaysToDateStr,
   getDateStrWeekday,
@@ -87,6 +94,10 @@ export interface CallBookingState {
   awaitingCustomerContact?: boolean;
   presentedServiceOrder?: string[];
   serviceCatalogOfferedInClarification?: boolean;
+  intakeSubmitted?: boolean;
+  bookingAttempted?: boolean;
+  awaitingBookingConfirmation?: boolean;
+  lastFailureReason?: string;
   bookingConfirmed?: boolean;
   appointmentId?: string;
 }
@@ -110,6 +121,11 @@ export class ModularVoiceService {
   private static callHistory = new Map<string, Array<{ role: 'user' | 'assistant'; content: string }>>();
   // Booking state machine per tenant session (${organizationId}:${callId} -> CallBookingState)
   private static callBookingState = new Map<string, CallBookingState>();
+  // Confirmed booking summary per tenant session (retained until clearSession)
+  private static confirmedSessions = new Map<
+    string,
+    { appointmentId: string; serviceName: string; displayDate?: string; timeStr?: string }
+  >();
   // Per-session execution tail so overlapping/barge-in turns never race on callBookingState or callHistory
   private static sessionTurnQueues = new Map<string, Promise<void>>();
 
@@ -142,6 +158,90 @@ export class ModularVoiceService {
     return state ? { ...state } : undefined;
   }
 
+  static getConfirmedBooking(
+    organizationId: string,
+    callId: string
+  ): { appointmentId: string; serviceName: string; displayDate?: string; timeStr?: string } | undefined {
+    if (!organizationId || !callId) return undefined;
+    return this.confirmedSessions.get(`${organizationId}:${callId}`);
+  }
+
+  /**
+   * Seed validated pre-call customer intake & optional initial availability results
+   * into the tenant + session scoped booking context so Luna never re-asks validated fields.
+   */
+  static seedSessionIntake(
+    organizationId: string,
+    callId: string,
+    intake: ValidatedPreCallIntake,
+    options?: {
+      organizationTimezone?: string;
+      availableSlots?: Array<{ startTime: string; endTime?: string; displayTime: string }>;
+      matchedSlot?: { startTime: string; endTime?: string; displayTime: string } | null;
+      noSlotsOnPreferredDate?: boolean;
+      availabilityError?: string;
+    }
+  ): CallBookingState {
+    const sessionScopeKey = `${organizationId}:${callId}`;
+    const displayDate = intake.preferredDate ? this.formatDisplayDate(intake.preferredDate) : undefined;
+    const matchedSlot = options?.matchedSlot || null;
+    const availableSlots = options?.availableSlots;
+
+    const state: CallBookingState = {
+      intakeSubmitted: true,
+      customerName: intake.customerName,
+      customerPhone: intake.customerPhone,
+      customerEmail: intake.customerEmail,
+      serviceId: intake.serviceId,
+      serviceName: intake.serviceName,
+      servicePrice: intake.servicePrice,
+      durationMinutes: intake.durationMinutes,
+      organizationTimezone: options?.organizationTimezone || 'UTC',
+      pendingIntent: 'BOOKING',
+      bookingAttempted: Boolean(intake.preferredDate || intake.preferredTimeHhmm),
+    };
+
+    if (intake.preferredDate && !options?.noSlotsOnPreferredDate) {
+      state.dateStr = intake.preferredDate;
+      state.displayDate = displayDate;
+    }
+
+    if (matchedSlot) {
+      state.availableSlots = availableSlots;
+      state.presentedSlots = availableSlots?.slice(0, 3);
+      state.requestedTimeHhmm = intake.preferredTimeHhmm;
+      state.requestedTimeDisplay = matchedSlot.displayTime || intake.preferredTimeDisplay;
+      state.startTimeIso = matchedSlot.startTime;
+      state.timeStr = matchedSlot.displayTime || intake.preferredTimeDisplay;
+      // Preferred time in popup NEVER auto-books: require explicit confirmation in voice session
+      state.awaitingBookingConfirmation = true;
+      state.bookingStatus = 'AWAITING_DETAILS';
+      state.missingField = null;
+    } else if (intake.preferredDate && availableSlots && availableSlots.length > 0) {
+      state.availableSlots = availableSlots;
+      state.presentedSlots = availableSlots.slice(0, 3);
+      state.awaitingSlotSelection = true;
+      state.bookingStatus = 'AWAITING_SLOT';
+      state.missingField = 'TIME';
+    } else {
+      if (intake.preferredTimeHhmm && !intake.preferredDate) {
+        state.requestedTimeHhmm = intake.preferredTimeHhmm;
+        state.requestedTimeDisplay = intake.preferredTimeDisplay;
+      }
+      state.awaitingDate = true;
+      state.bookingStatus = 'COLLECTING';
+      state.missingField = 'DATE';
+      if (options?.noSlotsOnPreferredDate) {
+        state.lastFailureReason = `No available slots on preferred date (${intake.preferredDate}).`;
+      } else if (options?.availabilityError) {
+        state.lastFailureReason = options.availabilityError;
+      }
+    }
+
+    this.callBookingState.set(sessionScopeKey, state);
+    return { ...state };
+  }
+
   /**
    * Seed the initial spoken greeting into conversation history once so Turn 1 LLM responses
    * maintain continuity and never repeat the opening welcome greeting.
@@ -164,6 +264,7 @@ export class ModularVoiceService {
     this.deleteByCallScope(this.completedTurnIdsCache, callId);
     this.deleteByCallScope(this.callHistory, callId);
     this.deleteByCallScope(this.callBookingState, callId);
+    this.deleteByCallScope(this.confirmedSessions, callId);
     this.deleteByCallScope(this.inFlightTurns, callId);
     this.deleteByCallScope(this.sessionTurnQueues, callId);
   }
@@ -517,7 +618,8 @@ export class ModularVoiceService {
     const sanitized = dateNormalized
       .replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ')
       .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, ' ')
-      .replace(/(?:\+?\d[\d\s\-\(\)]{6,}\d)/g, ' ')
+      .replace(/(?:phone|number|cell|mobile|tel|call\s+me\s+at|reach\s+me\s+at)\s*(?:is|to|at|:)?\s*\+?\d[\d\s\-().]*\d/gi, ' ')
+      .replace(/(?:\+?\d[\d\s\-().]{6,}\d)/g, ' ')
       .replace(/\$\s*\d+(?:\.\d{1,2})?/g, ' ')
       .replace(/\b(?:[a-z-]+\s+){0,2}(?:dollars?|bucks?|usd)\b/gi, ' ')
       .replace(
@@ -1023,21 +1125,140 @@ export class ModularVoiceService {
     const withoutDatesAndEmails = utterance
       .replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ')
       .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, ' ');
-    const phoneMatch = withoutDatesAndEmails.match(/(\+?\d[\d\s\-\(\)]{5,}\d)/);
+    const phoneMatch = withoutDatesAndEmails.match(/(\+?\d[\d\s\-().]{5,}\d)/);
 
     let phone: string | undefined;
     if (phoneMatch) {
-      const normalized = phoneMatch[1].replace(/[\s\-\(\)]/g, '');
-      const digitCount = normalized.replace(/\D/g, '').length;
-      if (digitCount >= 7) {
-        phone = normalized;
+      const phoneCheck = validateAndNormalizePhoneNumber(phoneMatch[1]);
+      if (phoneCheck.valid && phoneCheck.value) {
+        phone = phoneCheck.value;
+      }
+    }
+
+    let email: string | undefined;
+    if (emailMatch) {
+      const emailCheck = validateAndNormalizeEmailAddress(emailMatch[0]);
+      if (emailCheck.valid && emailCheck.value) {
+        email = emailCheck.value;
+      }
+    }
+
+    return { email, phone };
+  }
+
+  /**
+   * Detect explicit attempts to provide or correct email/phone/name and validate strictly
+   * before updating session customer context (never silently accepting invalid corrections).
+   */
+  private static validateExplicitDetailUpdate(
+    utterance: string,
+    awaitingCustomerContact: boolean,
+    awaitingCustomerName: boolean,
+    availableServiceNames: string[]
+  ): {
+    validationError?: string;
+    updatedName?: string;
+    updatedPhone?: string;
+    updatedEmail?: string;
+  } {
+    const trimmed = (utterance || '').trim();
+    if (!trimmed) return {};
+
+    // Check explicit email update intent
+    const explicitEmailUpdate = trimmed.match(
+      /(?:(?:my|new|updated|correct)\s+)?(?:e-?mail(?:\s+address)?)\s+(?:is|to|:)\s+([^\s,;]+@[^\s,;]*|[^\s,;]+)/i
+    );
+    if (explicitEmailUpdate || (awaitingCustomerContact && trimmed.includes('@'))) {
+      const candidateEmail = (explicitEmailUpdate ? explicitEmailUpdate[1] : trimmed)
+        .replace(/[.,!?]+$/, '')
+        .trim();
+      const check = validateAndNormalizeEmailAddress(candidateEmail);
+      if (!check.valid || !check.value) {
+        return {
+          validationError: check.error || 'That email address does not look valid. Please share a valid email address.',
+        };
+      }
+    }
+
+    // Check explicit phone update intent
+    const explicitPhoneUpdate = trimmed.match(
+      /(?:(?:my|new|updated|correct)\s+)?(?:phone(?:\s+number)?|mobile(?:\s+number)?|cell(?:\s+number)?|number)\s+(?:is|to|:)\s+([+\d\s\-().]+)/i
+    );
+    if (explicitPhoneUpdate) {
+      const candidatePhone = explicitPhoneUpdate[1].trim();
+      const check = validateAndNormalizePhoneNumber(candidatePhone);
+      if (!check.valid || !check.value) {
+        return {
+          validationError:
+            check.error || 'That phone number does not look valid. Please provide a 7 to 15 digit phone number.',
+        };
+      }
+    } else if (
+      awaitingCustomerContact &&
+      !trimmed.includes('@') &&
+      /\d/.test(trimmed) &&
+      !/\b(am|pm|a\.m\.|p\.m\.|o'?clock)\b/i.test(trimmed) &&
+      !/\d{1,2}:\d{2}/.test(trimmed)
+    ) {
+      const check = validateAndNormalizePhoneNumber(trimmed);
+      if (!check.valid || !check.value) {
+        return {
+          validationError:
+            check.error || 'Please provide a valid phone number (7 to 15 digits) or email address.',
+        };
+      }
+    }
+
+    // Check explicit name update intent
+    const explicitNameUpdate = trimmed.match(
+      /(?:change|update|correct)\s+(?:my\s+)?name\s+(?:to|is)\s+([^\.,!?]+)/i
+    );
+    if (explicitNameUpdate) {
+      const candidateName = explicitNameUpdate[1].trim();
+      const nameCheck = validateAndNormalizeCustomerName(candidateName);
+      if (!nameCheck.valid || !nameCheck.value) {
+        return {
+          validationError: nameCheck.error || 'Please provide a valid full name without numbers.',
+        };
+      }
+      return { updatedName: nameCheck.value };
+    }
+
+    const contact = this.extractCustomerContact(trimmed);
+    const name = this.extractCustomerName(trimmed, awaitingCustomerName, availableServiceNames);
+
+    if (awaitingCustomerName && !name && !contact.phone && !contact.email && /\d/.test(trimmed)) {
+      const nameCheck = validateAndNormalizeCustomerName(trimmed);
+      if (!nameCheck.valid) {
+        return {
+          validationError: nameCheck.error || 'Please state your full name without numbers.',
+        };
       }
     }
 
     return {
-      email: emailMatch ? emailMatch[0] : undefined,
-      phone,
+      updatedName: name || undefined,
+      updatedPhone: contact.phone,
+      updatedEmail: contact.email,
     };
+  }
+
+  private static isExplicitBookingConfirmationPhrase(utterance: string): boolean {
+    const lower = (utterance || '').toLowerCase().trim();
+    if (!lower) return false;
+    if (/\b(no|nope|don'?t|do not|not now|not yet|wait|cancel|change|different|another|instead)\b/i.test(lower)) {
+      return false;
+    }
+    if (lower.includes('?')) return false;
+    return /\b(yes|yeah|yep|yup|sure|confirm|confirmed|please confirm|book it|book that|book now|go ahead|please do|sounds good|that works|lock it in|perfect|ok|okay|do it)\b/i.test(
+      lower
+    );
+  }
+
+  private static isExplicitBookingDeclinePhrase(utterance: string): boolean {
+    const lower = (utterance || '').toLowerCase().trim();
+    if (!lower) return false;
+    return /^(no|nope|not yet|don'?t book|do not book|wait|cancel)\b/i.test(lower);
   }
 
   private static formatTime24To12(timeStr: string): string {
@@ -1760,7 +1981,13 @@ export class ModularVoiceService {
       id: string;
       organization_id: string;
       status: string;
-    }>('SELECT id, organization_id, status FROM voice_sessions WHERE call_id = $1', [callId]);
+      started_at?: string;
+      max_duration_seconds?: number;
+      metadata?: any;
+    }>(
+      'SELECT id, organization_id, status, started_at, max_duration_seconds, metadata FROM voice_sessions WHERE call_id = $1',
+      [callId]
+    );
 
     if (persistedSession) {
       if (persistedSession.organization_id !== organizationId) {
@@ -1769,6 +1996,67 @@ export class ModularVoiceService {
       if (persistedSession.status === 'FINALIZING' || persistedSession.status === 'FINALIZED' || persistedSession.status === 'RECONCILED') {
         return { success: false, error: 'Voice session has ended and cannot accept new turns' };
       }
+    }
+
+    // 2b. Server-side 300-second (5-minute) hard limit enforcement (never resettable or bypassable)
+    let sessionMetadata: Record<string, any> | null = null;
+    if (persistedSession?.metadata) {
+      try {
+        sessionMetadata =
+          typeof persistedSession.metadata === 'string'
+            ? JSON.parse(persistedSession.metadata)
+            : persistedSession.metadata;
+      } catch {
+        sessionMetadata = null;
+      }
+    }
+    const trackedCall = VoiceService.activeCalls.get(callId);
+    const effectiveStartedAtMs = trackedCall?.startedAt
+      ? trackedCall.startedAt
+      : persistedSession?.started_at
+        ? new Date(persistedSession.started_at).getTime()
+        : undefined;
+    const effectiveMaxSec = Math.min(
+      300,
+      payload.maxDurationSeconds || persistedSession?.max_duration_seconds || trackedCall?.maxDurationSeconds || 300
+    );
+    if (effectiveStartedAtMs && Number.isFinite(effectiveStartedAtMs)) {
+      const elapsedSec = Math.floor((Date.now() - effectiveStartedAtMs) / 1000);
+      if (elapsedSec >= effectiveMaxSec) {
+        await db.execute(
+          `UPDATE voice_sessions
+           SET status = 'FINALIZING', ended_at = CURRENT_TIMESTAMP, finalization_reason = 'MAX_DURATION_EXCEEDED', updated_at = CURRENT_TIMESTAMP
+           WHERE call_id = $1 AND status = 'ACTIVE'`,
+          [callId]
+        ).catch(() => { });
+        await VoiceService.terminateCall({
+          callId,
+          organizationId,
+          reason: `Maximum call duration limit of ${effectiveMaxSec} seconds exceeded`,
+        }).catch(() => { });
+        const sessionStateForLead = this.callBookingState.get(`${organizationId}:${callId}`);
+        await LeadRecoveryService.processUnbookedSessionLead({
+          organizationId,
+          callId,
+          reason: 'MAX_DURATION_EXCEEDED',
+          sessionStartedAt: new Date(effectiveStartedAtMs).toISOString(),
+          bookingState: sessionStateForLead,
+          sessionMetadata,
+        }).catch(() => { });
+        return {
+          success: false,
+          callEnded: true,
+          error: 'Voice session has expired (300-second limit reached) and cannot accept new booking requests.',
+        };
+      }
+    }
+
+    // Rehydrate booking state from persistent voice_sessions.metadata.intake if cold cache
+    const preHydrateKey = `${organizationId}:${callId}`;
+    if (!this.callBookingState.has(preHydrateKey) && sessionMetadata?.intake) {
+      this.seedSessionIntake(organizationId, callId, sessionMetadata.intake, {
+        organizationTimezone: sessionMetadata.organizationTimezone,
+      });
     }
 
     const cleanTranscript = (userTranscript || '').trim();
@@ -2221,17 +2509,67 @@ export class ModularVoiceService {
         const matchedTurnStaff = [...activeStaffList]
           .sort((a, b) => b.name.length - a.name.length)
           .find((st) => lower.includes(st.name.toLowerCase()));
-        const turnTimeProbe = this.parseRequestedTime(cleanTranscript);
-        const turnSlotOrdinal = this.extractSlotOrdinalIndex(cleanTranscript, bookingState, turnDateProbe.isMentioned);
-        const turnAnySlotRequested = this.isFlexibleAnySlotRequest(cleanTranscript);
+        const turnContactProbe = this.extractCustomerContact(cleanTranscript);
+        const turnDetailValidation = this.validateExplicitDetailUpdate(
+          cleanTranscript,
+          Boolean(bookingState.awaitingCustomerContact),
+          Boolean(bookingState.awaitingCustomerName),
+          availableServiceNames
+        );
+        const rawTimeProbe = this.parseRequestedTime(cleanTranscript);
+        const hasExplicitTimeCueOnContactTurn =
+          /\b(am|pm|a\.m\.|p\.m\.|o'?clock|morning|afternoon|evening|night|slot)\b/i.test(lower) ||
+          /\b(?:[01]?\d|2[0-3]):[0-5]\d\b/.test(cleanTranscript);
+        const suppressTimeFromContactDigits = Boolean(
+          (turnContactProbe.phone || turnContactProbe.email || turnDetailValidation.validationError) &&
+          !hasExplicitTimeCueOnContactTurn
+        );
+        const turnTimeProbe = suppressTimeFromContactDigits ? ({ status: 'NONE' } as const) : rawTimeProbe;
+        const turnSlotOrdinal = suppressTimeFromContactDigits
+          ? null
+          : this.extractSlotOrdinalIndex(cleanTranscript, bookingState, turnDateProbe.isMentioned);
+        const turnAnySlotRequested = suppressTimeFromContactDigits
+          ? false
+          : this.isFlexibleAnySlotRequest(cleanTranscript);
         const hasSlotSelectionSignal = Boolean(
           turnTimeProbe.status !== 'NONE' || turnSlotOrdinal !== null || turnAnySlotRequested
         );
-        const turnContactProbe = this.extractCustomerContact(cleanTranscript);
         const turnNameProbe = this.extractCustomerName(
           cleanTranscript,
           Boolean(bookingState.awaitingCustomerName) && !hasSlotSelectionSignal && !turnDateProbe.isMentioned,
           availableServiceNames
+        );
+        const isSwitchingServiceTurn = Boolean(
+          unavailablePresentedService ||
+          matchedInactiveServiceName ||
+          (matchedTurnService &&
+            bookingState.serviceName &&
+            matchedTurnService.toLowerCase() !== bookingState.serviceName.toLowerCase()) ||
+          (/\b(?:the\s+other\s+(?:service|one|option)|(?:switch|change|swap)\s+(?:my\s+|the\s+)?(?:service|services|to\s+(?:the\s+)?other)|(?:other|another|different)\s+(?:service|option)\s+(?:instead|rather|please))\b/i.test(
+            lower
+          ) &&
+            Boolean(bookingState.serviceName))
+        );
+        const hasBookingConfirmConfirmation = Boolean(
+          bookingState.awaitingBookingConfirmation &&
+          bookingState.startTimeIso &&
+          this.isExplicitBookingConfirmationPhrase(cleanTranscript) &&
+          !turnDateProbe.isMentioned &&
+          !hasSlotSelectionSignal &&
+          !isSwitchingServiceTurn
+        );
+        const hasBookingConfirmDecline = Boolean(
+          bookingState.awaitingBookingConfirmation &&
+          this.isExplicitBookingDeclinePhrase(cleanTranscript) &&
+          !turnDateProbe.isMentioned &&
+          !hasSlotSelectionSignal &&
+          !isSwitchingServiceTurn &&
+          !turnDetailValidation.validationError &&
+          !turnDetailValidation.updatedName &&
+          !turnDetailValidation.updatedPhone &&
+          !turnDetailValidation.updatedEmail &&
+          !turnContactProbe.phone &&
+          !turnContactProbe.email
         );
 
         const isBookingInProgress = Boolean(
@@ -2248,17 +2586,6 @@ export class ModularVoiceService {
           bookingState.dateStr
         );
         const hasExplicitBookingVerb = /\b(book|schedule|reserve|appointment)\b/.test(lower);
-        const isSwitchingServiceTurn = Boolean(
-          unavailablePresentedService ||
-          matchedInactiveServiceName ||
-          (matchedTurnService &&
-            bookingState.serviceName &&
-            matchedTurnService.toLowerCase() !== bookingState.serviceName.toLowerCase()) ||
-          (/\b(?:the\s+other\s+(?:service|one|option)|(?:switch|change|swap)\s+(?:my\s+|the\s+)?(?:service|services|to\s+(?:the\s+)?other)|(?:other|another|different)\s+(?:service|option)\s+(?:instead|rather|please))\b/i.test(
-            lower
-          ) &&
-            Boolean(bookingState.serviceName))
-        );
         const isOpeningHoursQuery =
           /\b(opening|business|office|salon|clinic|store)\s+hours\b/.test(lower) ||
           /\bwhen\s+(do|are)\s+you\s+(open|close)\b/.test(lower);
@@ -2307,6 +2634,9 @@ export class ModularVoiceService {
           turnContactProbe.phone ||
           turnContactProbe.email ||
           turnNameProbe ||
+          Boolean(turnDetailValidation.validationError) ||
+          hasBookingConfirmConfirmation ||
+          hasBookingConfirmDecline ||
           (bookingState.awaitingDateClarification && /\b(yes|yeah|yep|sure|that's right|correct|right)\b/i.test(lower)) ||
           (bookingState.awaitingTimeClarification && /\b(am|a\.m\.|morning|pm|p\.m\.|afternoon|evening|night)\b/i.test(lower)) ||
           (bookingState.awaitingDstClarification && /\b(first|earlier|second|later|edt|est)\b/i.test(lower))
@@ -2759,7 +3089,7 @@ export class ModularVoiceService {
               }
             }
 
-            const parsedTime = this.parseRequestedTime(cleanTranscript);
+            const parsedTime = suppressTimeFromContactDigits ? ({ status: 'NONE' } as const) : this.parseRequestedTime(cleanTranscript);
             const resolvedTurnTime = this.resolveParsedTimeAgainstSlots(
               parsedTime,
               bookingState.availableSlots,
@@ -2770,6 +3100,39 @@ export class ModularVoiceService {
             let outOfRangeSlotMessage: string | null = null;
             let unavailableBothLabel: string | null = null;
             const pad2Time = (n: number) => n.toString().padStart(2, '0');
+
+            // Confirming or declining a pre-proposed slot (e.g. from pre-call intake or slot summary)
+            const confirmedProposedSlotThisTurn = Boolean(
+              bookingState.awaitingBookingConfirmation &&
+              bookingState.startTimeIso &&
+              hasBookingConfirmConfirmation &&
+              !turnDateProbe.isMentioned &&
+              turnSlotOrdinal === null &&
+              resolvedTurnTime.status === 'NONE'
+            );
+            if (confirmedProposedSlotThisTurn) {
+              bookingState.awaitingBookingConfirmation = false;
+              bookingState.bookingAttempted = true;
+              bookingProgressMade = true;
+            } else if (
+              bookingState.awaitingBookingConfirmation &&
+              (hasBookingConfirmDecline ||
+                turnDateProbe.isMentioned ||
+                turnSlotOrdinal !== null ||
+                resolvedTurnTime.status !== 'NONE' ||
+                turnAnySlotRequested ||
+                isSwitchingServiceTurn)
+            ) {
+              bookingState.awaitingBookingConfirmation = false;
+              if (hasBookingConfirmDecline) {
+                bookingState.startTimeIso = undefined;
+                bookingState.timeStr = undefined;
+                bookingState.requestedTimeHhmm = undefined;
+                bookingState.requestedTimeDisplay = undefined;
+                bookingState.awaitingSlotSelection = Boolean(bookingState.availableSlots?.length);
+                bookingProgressMade = true;
+              }
+            }
             const setRequestedSlotTarget = (slot: { startTime: string; displayTime: string }) => {
               const dt = new Date(slot.startTime);
               if (!isNaN(dt.getTime())) {
@@ -2890,28 +3253,60 @@ export class ModularVoiceService {
               anySlotCheckNeeded = true;
             }
 
-            const extractedName = this.extractCustomerName(
-              cleanTranscript,
-              Boolean(bookingState.awaitingCustomerName) && !hasSlotSelectionSignal && !turnDateProbe.isMentioned,
-              availableServiceNames
-            );
-            if (extractedName) {
-              bookingState.customerName = extractedName;
-              bookingState.awaitingCustomerName = false;
-              bookingProgressMade = true;
+            if (turnDetailValidation.validationError) {
+              assistantText = turnDetailValidation.validationError;
+            } else {
+              if (turnDetailValidation.updatedName) {
+                bookingState.customerName = turnDetailValidation.updatedName;
+                bookingState.awaitingCustomerName = false;
+                bookingProgressMade = true;
+              } else {
+                const extractedName = this.extractCustomerName(
+                  cleanTranscript,
+                  Boolean(bookingState.awaitingCustomerName) && !hasSlotSelectionSignal && !turnDateProbe.isMentioned,
+                  availableServiceNames
+                );
+                if (extractedName) {
+                  const nameCheck = validateAndNormalizeCustomerName(extractedName);
+                  if (nameCheck.valid && nameCheck.value) {
+                    bookingState.customerName = nameCheck.value;
+                    bookingState.awaitingCustomerName = false;
+                    bookingProgressMade = true;
+                  }
+                }
+              }
+
+              if (turnDetailValidation.updatedPhone) {
+                bookingState.customerPhone = turnDetailValidation.updatedPhone;
+                bookingState.awaitingCustomerContact = false;
+                bookingProgressMade = true;
+              } else if (turnContactProbe.phone) {
+                bookingState.customerPhone = turnContactProbe.phone;
+                bookingState.awaitingCustomerContact = false;
+                bookingProgressMade = true;
+              }
+              if (turnDetailValidation.updatedEmail) {
+                bookingState.customerEmail = turnDetailValidation.updatedEmail;
+                bookingState.awaitingCustomerContact = false;
+                bookingProgressMade = true;
+              } else if (turnContactProbe.email) {
+                bookingState.customerEmail = turnContactProbe.email;
+                bookingState.awaitingCustomerContact = false;
+                bookingProgressMade = true;
+              }
             }
 
-            const extractedContact = this.extractCustomerContact(cleanTranscript);
-            if (extractedContact.phone) {
-              bookingState.customerPhone = extractedContact.phone;
-              bookingState.awaitingCustomerContact = false;
-              bookingProgressMade = true;
-            }
-            if (extractedContact.email) {
-              bookingState.customerEmail = extractedContact.email;
-              bookingState.awaitingCustomerContact = false;
-              bookingProgressMade = true;
-            }
+            const contactUpdateOnlyWithoutSlot = Boolean(
+              !turnDetailValidation.validationError &&
+              (turnDetailValidation.updatedName ||
+                turnDetailValidation.updatedPhone ||
+                turnDetailValidation.updatedEmail) &&
+              !turnDateProbe.isMentioned &&
+              !hasSlotSelectionSignal &&
+              !confirmedProposedSlotThisTurn &&
+              !hasExplicitBookingVerb &&
+              (bookingState.awaitingBookingConfirmation || !bookingState.startTimeIso)
+            );
 
             // Date resolution & clarification handling (strict calendar + timezone validation)
             let calendarFailedMessage: string | null = null;
@@ -3191,7 +3586,11 @@ export class ModularVoiceService {
                     bookingState.awaitingSlotSelection = false;
                     bookingState.lastPromptKey = undefined;
                     bookingState.clarificationCount = 0;
+                    bookingState.bookingAttempted = true;
                     bookingProgressMade = true;
+                    if (bookingState.intakeSubmitted) {
+                      bookingState.awaitingBookingConfirmation = true;
+                    }
                   }
                 }
               } else if (!bookingState.startTimeIso && bookingState.requestedTimeHhmm && bookingState.requestedTimeDisplay && bookingState.dateStr) {
@@ -3226,12 +3625,17 @@ export class ModularVoiceService {
                     bookingState.awaitingSlotSelection = false;
                     bookingState.lastPromptKey = undefined;
                     bookingState.clarificationCount = 0;
+                    bookingState.bookingAttempted = true;
                     bookingProgressMade = true;
+                    if (bookingState.intakeSubmitted) {
+                      bookingState.awaitingBookingConfirmation = true;
+                    }
                   } else {
                     slotRejectedMessage = `I'm sorry, ${bookingState.requestedTimeDisplay} is not available on ${bookingState.displayDate || bookingState.dateStr}. Available times include ${offered}. Which of those times would you prefer?`;
                     bookingState.requestedTimeHhmm = undefined;
                     bookingState.requestedTimeDisplay = undefined;
                     bookingState.awaitingSlotSelection = true;
+                    bookingState.lastFailureReason = `Requested time ${bookingState.requestedTimeDisplay} was unavailable.`;
                   }
                 }
               }
@@ -3317,6 +3721,22 @@ export class ModularVoiceService {
                   bookingState.clarificationCount = 1;
                   assistantText = `Thank you, ${bookingState.customerName}. What is the best phone number or email address to reach you at?`;
                 }
+              } else if (contactUpdateOnlyWithoutSlot) {
+                const updatedParts: string[] = [];
+                if (turnDetailValidation.updatedName) updatedParts.push(`name (${bookingState.customerName})`);
+                if (turnDetailValidation.updatedPhone) updatedParts.push(`phone number (${bookingState.customerPhone})`);
+                if (turnDetailValidation.updatedEmail) updatedParts.push(`email (${bookingState.customerEmail})`);
+                const nextQuestion = bookingState.awaitingBookingConfirmation && bookingState.timeStr
+                  ? `Would you like me to go ahead and confirm your ${bookingState.serviceName} appointment on ${bookingState.displayDate || bookingState.dateStr} at ${bookingState.timeStr}?`
+                  : !bookingState.dateStr
+                    ? `Which date would you prefer for ${bookingState.serviceName}?`
+                    : bookingState.presentedSlots?.length
+                      ? `Which time works best for you on ${bookingState.displayDate || bookingState.dateStr}?`
+                      : `How would you like to proceed with your ${bookingState.serviceName} appointment?`;
+                assistantText = `Got it, I've updated your ${updatedParts.join(' and ')}. ${nextQuestion}`;
+              } else if (bookingState.awaitingBookingConfirmation && bookingState.startTimeIso && !confirmedProposedSlotThisTurn) {
+                bookingState.bookingStatus = 'AWAITING_DETAILS';
+                assistantText = `Would you like me to confirm your ${bookingState.serviceName} appointment on ${bookingState.displayDate || bookingState.dateStr} at ${bookingState.timeStr}?`;
               } else {
                 // All details present -> REVALIDATE live availability & exact configured service duration right before insert
                 // whenever availability came from a prior turn.
@@ -3350,15 +3770,32 @@ export class ModularVoiceService {
                   });
                 }
 
+                let slotStillValid = Boolean(
+                  freshAvail.ok &&
+                  freshAvail.hasAvailableSlots &&
+                  freshAvail.slots.some((s) => s.startTime === bookingState.startTimeIso)
+                );
+                if (
+                  !slotStillValid &&
+                  freshAvail.ok &&
+                  freshAvail.hasAvailableSlots &&
+                  bookingState.intakeSubmitted &&
+                  bookingState.startTimeIso &&
+                  !bookingState.staffId
+                ) {
+                  slotStillValid = await AppointmentService.isExactSlotAvailable({
+                    organizationId,
+                    startTimeIso: bookingState.startTimeIso,
+                    durationMinutes: resolvedDurationMinutes,
+                  });
+                }
+
                 if (!freshAvail.ok) {
                   toolExecuted = 'check_calendar_availability';
                   toolResult = freshAvail.raw || { error: freshAvail.error };
                   assistantText = `I'm sorry, I am currently unable to verify calendar availability before confirming. Your appointment has NOT been booked. Please contact ${businessName} directly.`;
                   bookingState = {};
-                } else if (
-                  !freshAvail.hasAvailableSlots ||
-                  !freshAvail.slots.some((s) => s.startTime === bookingState.startTimeIso)
-                ) {
+                } else if (!slotStillValid) {
                   toolExecuted = 'check_calendar_availability';
                   toolResult = freshAvail.raw || { error: freshAvail.error };
                   bookingState.availableSlots = freshAvail.slots;
@@ -3423,6 +3860,13 @@ export class ModularVoiceService {
                         bookingState.bookingStatus = 'CONFIRMED';
                         bookingState.bookingConfirmed = true;
                         bookingState.appointmentId = apptId;
+                        bookingState.awaitingBookingConfirmation = false;
+                        this.confirmedSessions.set(sessionScopeKey, {
+                          appointmentId: apptId,
+                          serviceName: finalServiceValidation.serviceName,
+                          displayDate: bookingState.displayDate || bookingState.dateStr,
+                          timeStr: bookingState.timeStr,
+                        });
                         assistantText = `You are all set, ${bookingState.customerName}! Your appointment for ${finalServiceValidation.serviceName} is confirmed for ${bookingState.displayDate || bookingState.dateStr} at ${bookingState.timeStr}. Your confirmation number is ${apptId}.`;
                         bookingState = {};
                       } else {
@@ -3612,8 +4056,8 @@ ${servicesListText}
 
 VERIFIED BUSINESS KNOWLEDGE & POLICIES:
 ${knowledgeContext || 'No additional documents or FAQ notes configured.'}
-${isBookingInProgress && (bookingState.serviceName || bookingState.displayDate)
-                    ? `\nACTIVE BOOKING CONTEXT (PRESERVE UNLESS CUSTOMER CHANGES IT): Service=${bookingState.serviceName || 'not yet chosen'}${bookingState.servicePrice !== undefined ? ` ($${bookingState.servicePrice})` : ''}, Date=${bookingState.displayDate || 'not yet chosen'}. Answer the caller's current question directly first without repeating previous booking prompts.`
+${(isBookingInProgress || bookingState.customerName || bookingState.serviceName)
+                    ? `\nVALIDATED SESSION & BOOKING CONTEXT (PRESERVE UNLESS CUSTOMER EXPLICITLY CHANGES IT — DO NOT RE-ASK FOR THESE ALREADY PROVIDED FIELDS): Customer Name=${bookingState.customerName || 'not provided'}, Phone=${bookingState.customerPhone ? 'provided' : 'not provided'}, Email=${bookingState.customerEmail ? 'provided' : 'not provided'}, Service=${bookingState.serviceName || 'not yet chosen'}${bookingState.servicePrice !== undefined ? ` ($${bookingState.servicePrice})` : ''}, Date=${bookingState.displayDate || bookingState.dateStr || 'not yet chosen'}, Time=${bookingState.timeStr || bookingState.requestedTimeDisplay || 'not yet chosen'}. Answer the caller's current question directly first without repeating previous booking prompts.`
                     : ''
                   }
 
@@ -3682,8 +4126,35 @@ CRITICAL RESPONSE RULES:
         }
       }
 
-      // Save updated booking state
+      // Save updated booking state & persist summary into voice_sessions.metadata for crash/expiry durability
       this.callBookingState.set(sessionScopeKey, bookingState);
+      if (persistedSession) {
+        const confirmedSummary = this.confirmedSessions.get(sessionScopeKey);
+        const mergedMetadata = {
+          ...(sessionMetadata || {}),
+          organizationTimezone: orgTimezone,
+          bookingAttempted: Boolean(
+            bookingState.bookingAttempted ||
+            bookingState.dateStr ||
+            bookingState.requestedTimeDisplay ||
+            sessionMetadata?.bookingAttempted
+          ),
+          bookedAppointmentId: confirmedSummary?.appointmentId || sessionMetadata?.bookedAppointmentId,
+          bookingConfirmed: Boolean(confirmedSummary || sessionMetadata?.bookingConfirmed),
+          intake: sessionMetadata?.intake
+            ? {
+              ...sessionMetadata.intake,
+              customerName: bookingState.customerName || sessionMetadata.intake.customerName,
+              customerPhone: bookingState.customerPhone || sessionMetadata.intake.customerPhone,
+              customerEmail: bookingState.customerEmail || sessionMetadata.intake.customerEmail,
+            }
+            : sessionMetadata?.intake,
+        };
+        await db.execute(
+          `UPDATE voice_sessions SET metadata = $1, updated_at = CURRENT_TIMESTAMP WHERE call_id = $2`,
+          [JSON.stringify(mergedMetadata), callId]
+        ).catch(() => { });
+      }
 
       // Save turn to conversational history (keep last 10 messages)
       history.push({ role: 'user', content: cleanTranscript });

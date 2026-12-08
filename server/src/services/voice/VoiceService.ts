@@ -76,21 +76,21 @@ export class VoiceService {
 
   /**
    * Validate and sanitize max call duration seconds.
-   * Default and maximum ceiling for AI receptionist calls is 180 seconds (3 minutes).
-   * Invalid (negative, zero, NaN, non-finite, null) inputs safely fall back to 180s.
+   * Default and maximum ceiling for AI receptionist calls is 300 seconds (5 minutes).
+   * Invalid (negative, zero, NaN, non-finite, null) inputs safely fall back to 300s.
    */
   static validateMaxCallDuration(seconds: any): number {
     const parsed = typeof seconds === 'number' ? seconds : parseInt(String(seconds || ''), 10);
     if (!Number.isFinite(parsed) || isNaN(parsed) || parsed <= 0) {
-      return 180;
+      return 300;
     }
-    // Hard ceiling for AI receptionist call duration is 180 seconds (3 minutes)
-    return Math.min(parsed, 180);
+    // Hard ceiling for AI receptionist call duration is 300 seconds (5 minutes)
+    return Math.min(parsed, 300);
   }
 
   /**
    * Resolve effective max call duration for an organization.
-   * Checks organization's business_settings.voice_max_duration_seconds with fallback to server default (120s).
+   * Checks organization's business_settings.voice_max_duration_seconds with fallback to server default (300s).
    */
   static async resolveMaxCallDuration(organizationId?: string): Promise<number> {
     const platformDefault = this.validateMaxCallDuration(config.voice.maxCallDurationSeconds);
@@ -155,36 +155,147 @@ export class VoiceService {
   }
 
   /**
-   * Check if an active call has reached or exceeded its maximum allowed duration (120s default).
+   * Check if an active call has reached or exceeded its maximum allowed duration (300s hard ceiling).
+   * Falls back to persisted voice_sessions state when in-memory activeCalls tracking is absent (e.g. after server restart).
    */
   static async checkCallDurationLimit(params: {
     callId: string;
     elapsedSeconds?: number;
     organizationId?: string;
-  }): Promise<{ exceeded: boolean; elapsedSeconds: number; maxDurationSeconds: number }> {
+    requirePersistedSession?: boolean;
+  }): Promise<{ exceeded: boolean; elapsedSeconds: number; maxDurationSeconds: number; reason?: string }> {
+    if (!params.callId || typeof params.callId !== 'string') {
+      return {
+        exceeded: true,
+        elapsedSeconds: 300,
+        maxDurationSeconds: 300,
+        reason: 'MISSING_CALL_ID',
+      };
+    }
+
     const tracked = this.activeCalls.get(params.callId);
-    const maxDuration = tracked?.maxDurationSeconds || (await this.resolveMaxCallDuration(params.organizationId));
+    let persisted: {
+      organization_id: string;
+      started_at: string | Date | null;
+      ended_at: string | Date | null;
+      max_duration_seconds: number | null;
+      status: string | null;
+    } | null = null;
+
+    try {
+      persisted = await db.getOne<{
+        organization_id: string;
+        started_at: string | Date | null;
+        ended_at: string | Date | null;
+        max_duration_seconds: number | null;
+        status: string | null;
+      }>(
+        `SELECT organization_id, started_at, ended_at, max_duration_seconds, status
+         FROM voice_sessions
+         WHERE call_id = $1`,
+        [params.callId]
+      );
+    } catch {
+      persisted = null;
+    }
+
+    const effectiveOrgId = params.organizationId || tracked?.organizationId || persisted?.organization_id;
+    const orgMax = Math.min(await this.resolveMaxCallDuration(effectiveOrgId), 300);
+
+    let maxDuration = tracked?.maxDurationSeconds
+      ? Math.min(this.validateMaxCallDuration(tracked.maxDurationSeconds), orgMax, 300)
+      : orgMax;
+    if (persisted?.max_duration_seconds !== undefined && persisted?.max_duration_seconds !== null) {
+      maxDuration = Math.min(maxDuration, this.validateMaxCallDuration(persisted.max_duration_seconds), 300);
+    }
+    maxDuration = Math.min(maxDuration, 300);
+
+    // Tenant and call ownership check across tracked and persisted state
+    if (tracked && params.organizationId && tracked.organizationId !== params.organizationId) {
+      return {
+        exceeded: true,
+        elapsedSeconds: maxDuration,
+        maxDurationSeconds: maxDuration,
+        reason: 'TENANT_MISMATCH',
+      };
+    }
+    if (persisted && params.organizationId && persisted.organization_id !== params.organizationId) {
+      return {
+        exceeded: true,
+        elapsedSeconds: maxDuration,
+        maxDurationSeconds: maxDuration,
+        reason: 'TENANT_MISMATCH',
+      };
+    }
 
     if (this.terminatedCallIds.has(params.callId) || tracked?.terminated) {
-      return { exceeded: true, elapsedSeconds: maxDuration, maxDurationSeconds: maxDuration };
+      return {
+        exceeded: true,
+        elapsedSeconds: maxDuration,
+        maxDurationSeconds: maxDuration,
+        reason: 'CALL_TERMINATED',
+      };
+    }
+
+    // Enforce persisted session lifecycle state when a voice_sessions record exists
+    if (persisted) {
+      const persistedStatus = String(persisted.status || '').trim().toUpperCase();
+      if (persistedStatus !== 'ACTIVE' || persisted.ended_at != null) {
+        return {
+          exceeded: true,
+          elapsedSeconds: maxDuration,
+          maxDurationSeconds: maxDuration,
+          reason: persistedStatus ? `SESSION_${persistedStatus}` : 'SESSION_ENDED',
+        };
+      }
+    } else if (!tracked && params.requirePersistedSession) {
+      return {
+        exceeded: true,
+        elapsedSeconds: maxDuration,
+        maxDurationSeconds: maxDuration,
+        reason: 'MISSING_PERSISTED_SESSION',
+      };
     }
 
     let elapsed = params.elapsedSeconds;
     if (elapsed === undefined) {
       if (tracked) {
-        elapsed = Math.floor((Date.now() - tracked.startedAt) / 1000);
+        elapsed = Math.max(0, Math.floor((Date.now() - tracked.startedAt) / 1000));
+      } else if (persisted) {
+        const startedAtMs = persisted.started_at ? new Date(persisted.started_at).getTime() : NaN;
+        if (!Number.isFinite(startedAtMs) || startedAtMs <= 0) {
+          return {
+            exceeded: true,
+            elapsedSeconds: maxDuration,
+            maxDurationSeconds: maxDuration,
+            reason: 'INVALID_SESSION_STARTED_AT',
+          };
+        }
+        elapsed = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
       } else {
         elapsed = 0;
       }
+    } else if (!Number.isFinite(elapsed) || elapsed < 0) {
+      return {
+        exceeded: true,
+        elapsedSeconds: maxDuration,
+        maxDurationSeconds: maxDuration,
+        reason: 'INVALID_ELAPSED_SECONDS',
+      };
     }
 
     if (elapsed >= maxDuration) {
       await this.terminateCall({
         callId: params.callId,
-        organizationId: params.organizationId || tracked?.organizationId,
+        organizationId: effectiveOrgId,
         reason: `Maximum call duration limit of ${maxDuration} seconds exceeded (elapsed: ${elapsed}s)`,
       });
-      return { exceeded: true, elapsedSeconds: elapsed, maxDurationSeconds: maxDuration };
+      return {
+        exceeded: true,
+        elapsedSeconds: elapsed,
+        maxDurationSeconds: maxDuration,
+        reason: 'MAX_DURATION_EXCEEDED',
+      };
     }
 
     return { exceeded: false, elapsedSeconds: elapsed, maxDurationSeconds: maxDuration };
@@ -2452,7 +2563,7 @@ export class VoiceService {
     const isTrial = planTier === 'TRIAL' || sub?.status === SubscriptionStatus.TRIALING;
 
     // ── Minute limits ─────────────────────────────────────────────────────
-    const includedMinutes = config.voice.planLimits[planTier] || DEFAULT_VOICE_PLAN_LIMITS[planTier] || (isTrial ? 30 : 200);
+    const includedMinutes = config.voice.planLimits[planTier] || DEFAULT_VOICE_PLAN_LIMITS[planTier] || (isTrial ? 50 : 299);
 
     // ── Call count limits (authoritative phone call ceiling) ───────────────
     const maxMonthlyCalls = PLAN_MONTHLY_CALL_LIMITS[planTier];
@@ -2462,7 +2573,7 @@ export class VoiceService {
 
     // ── Billing period window ─────────────────────────────────────────────
     const now = new Date();
-    // For trial customers, the 30-minute allowance is for the entire 14-day trial period and does NOT reset monthly.
+    // For trial customers, the 50-minute allowance is for the entire 14-day trial period and does NOT reset monthly.
     // Count all calls from trial inception up to trial expiration.
     let periodStart: Date;
     let periodEnd: Date;
@@ -2739,10 +2850,17 @@ export class VoiceService {
   /**
    * Start a browser voice session for website visitors or dashboard test.
    * Validates organization plan allowance, ensures receptionist is configured,
-   * enforces 180s conversation limit, checks concurrent active sessions,
+   * enforces 300s conversation limit, checks concurrent active sessions,
    * generates temporary Deepgram token and dynamic tenant settings.
    */
-  static async startBrowserVoiceSession(organizationId: string, options?: { isGuest?: boolean }): Promise<{
+  static async startBrowserVoiceSession(
+    organizationId: string,
+    options?: {
+      isGuest?: boolean;
+      intake?: import('@onceclic/shared').ValidatedPreCallIntake;
+      organizationTimezone?: string;
+    }
+  ): Promise<{
     allowed: boolean;
     reason?: string;
     provider?: string;
@@ -2769,10 +2887,13 @@ export class VoiceService {
     voiceEngine?: string;
     intelligenceEngine?: string;
     isMock?: boolean;
+    intakeApplied?: boolean;
   }> {
     return DeepgramVoiceAgentService.createSessionTicket({
       organizationId,
       isGuest: options?.isGuest,
+      intake: options?.intake,
+      organizationTimezone: options?.organizationTimezone,
     });
   }
 
@@ -2902,6 +3023,7 @@ export class VoiceService {
     toolName: string;
     args: Record<string, any>;
     organizationId?: string;
+    requirePersistedSession?: boolean;
   }): Promise<any> {
     const { toolName, args, toolCallId } = params;
     let orgId: string | undefined;
@@ -2933,6 +3055,20 @@ export class VoiceService {
       }
     }
 
+    // 2b. Fall back to persisted voice_sessions (survives server restarts when activeCalls is cleared)
+    if (!orgId) {
+      const voiceSession = await db.getOne<{ organization_id: string }>(
+        'SELECT organization_id FROM voice_sessions WHERE call_id = $1',
+        [params.callId]
+      );
+      if (voiceSession?.organization_id) {
+        if (params.organizationId && params.organizationId !== voiceSession.organization_id) {
+          throw new Error(`Tenant isolation violation: supplied organizationId does not match voice session owner for callId=${params.callId}`);
+        }
+        orgId = voiceSession.organization_id;
+      }
+    }
+
     // 3. Last resort: explicit organizationId verified to exist in DB (no guessing)
     if (!orgId && params.organizationId) {
       const orgExists = await db.getOne<{ id: string }>(
@@ -2950,16 +3086,22 @@ export class VoiceService {
       throw new Error('Could not securely resolve organization for voice tool call. Call is not tracked and no verified organizationId was supplied.');
     }
 
-    // Server-side call duration limit enforcement (120-second / 2-minute maximum ceiling)
+    // Server-side call duration limit enforcement (300-second / 5-minute maximum ceiling)
     const limitCheck = await this.checkCallDurationLimit({
       callId: params.callId,
       organizationId: orgId,
+      requirePersistedSession: params.requirePersistedSession,
     });
     if (limitCheck.exceeded) {
-      console.warn(`[VoiceService] Call ${params.callId} exceeded maximum duration (${limitCheck.elapsedSeconds}s >= ${limitCheck.maxDurationSeconds}s). Tool execution blocked.`);
+      console.warn(`[VoiceService] Call ${params.callId} blocked before tool execution (${limitCheck.reason || 'DURATION_LIMIT'}, elapsed=${limitCheck.elapsedSeconds}s, max=${limitCheck.maxDurationSeconds}s).`);
+      const errorMsg =
+        limitCheck.reason && !['MAX_DURATION_EXCEEDED', 'CALL_TERMINATED'].includes(limitCheck.reason)
+          ? `Voice session is missing, expired, or no longer active (${limitCheck.reason}).`
+          : `The maximum call duration of ${limitCheck.maxDurationSeconds} seconds has been reached. Please conclude the call politely with the customer.`;
       return {
-        error: `The maximum call duration of ${limitCheck.maxDurationSeconds} seconds has been reached. Please conclude the call politely with the customer.`,
+        error: errorMsg,
         callTerminated: true,
+        reason: limitCheck.reason,
       };
     }
 

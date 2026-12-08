@@ -279,48 +279,48 @@ export async function runDeepgramVoiceAgentTests() {
   console.log('  -> PASS: Zero-duration session consumed zero minutes');
 
   // --------------------------------------------------------------------------
-  // Test 12: Trial 30-minute hard limit enforcement
+  // Test 12: Trial 50-minute hard limit enforcement
   // --------------------------------------------------------------------------
-  console.log('Test 12: Trial 30-minute limit enforcement');
-  // Artificially insert call records totaling 30 minutes
+  console.log('Test 12: Trial 50-minute limit enforcement');
+  // Artificially insert call records totaling 50 minutes
   await db.execute(
     `INSERT INTO voice_call_records (id, organization_id, call_id, from_number, to_number, started_at, ended_at, duration_seconds, duration_minutes, status, counted_for_limit, created_at)
-     VALUES ($1, $2, $3, '+15551112222', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1800, 30.0, 'COMPLETED', TRUE, CURRENT_TIMESTAMP)`,
+     VALUES ($1, $2, $3, '+15551112222', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 3000, 50.0, 'COMPLETED', TRUE, CURRENT_TIMESTAMP)`,
     [uuidv4(), orgId, `exhaust_call_${Date.now()}`]
   );
   const exhaustedSession = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: orgId });
-  assert.strictEqual(exhaustedSession.allowed, false, 'Session must be blocked when 30 minutes exhausted');
-  assert.ok(exhaustedSession.reason?.includes('30 minutes'), 'Reason mentions 30 minutes allowance exhausted');
-  console.log('  -> PASS: Trial allowance (30m) hard-blocks new sessions');
+  assert.strictEqual(exhaustedSession.allowed, false, 'Session must be blocked when 50 minutes exhausted');
+  assert.ok(exhaustedSession.reason?.includes('50 minutes'), 'Reason mentions 50 minutes allowance exhausted');
+  console.log('  -> PASS: Trial allowance (50m) hard-blocks new sessions');
 
   // --------------------------------------------------------------------------
-  // Test 13: Paid plan limits (Starter 50, Pro 200, Business 500)
+  // Test 13: Paid plan limits (Starter 149, Pro 299, Business 499)
   // --------------------------------------------------------------------------
   console.log('Test 13: Paid plan limits');
-  assert.strictEqual(config.creem.plans.STARTER.voiceMinutes, 50);
-  assert.strictEqual(config.creem.plans.PRO.voiceMinutes, 200);
-  assert.strictEqual(config.creem.plans.BUSINESS.voiceMinutes, 500);
-  console.log('  -> PASS: Paid plan minutes verified: Starter=50, Pro=200, Business=500');
+  assert.strictEqual(config.creem.plans.STARTER.voiceMinutes, 149);
+  assert.strictEqual(config.creem.plans.PRO.voiceMinutes, 299);
+  assert.strictEqual(config.creem.plans.BUSINESS.voiceMinutes, 499);
+  console.log('  -> PASS: Paid plan minutes verified: Starter=149, Pro=299, Business=499');
 
   // --------------------------------------------------------------------------
-  // Test 14: 180-second session limit & 120-second reminder
+  // Test 14: 300-second session limit & 120-second reminder
   // --------------------------------------------------------------------------
-  console.log('Test 14: 180s session limit and 120s appointment reminder');
+  console.log('Test 14: 300s session limit and 120s appointment reminder');
   // Reset usage for Org B
   const sessionOrgB = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: orgBId });
-  assert.strictEqual(sessionOrgB.maxConversationSeconds, 180, 'Max conversation seconds is 180');
+  assert.strictEqual(sessionOrgB.maxConversationSeconds, 300, 'Max conversation seconds is 300');
   assert.strictEqual(sessionOrgB.appointmentReminderSeconds, 120, 'Reminder seconds is 120');
   VoiceService.activeCalls.delete(sessionOrgB.callId!);
-  console.log('  -> PASS: Universal 180s ceiling and 120s booking reminder configured');
+  console.log('  -> PASS: Universal 300s ceiling and 120s booking reminder configured');
 
   // --------------------------------------------------------------------------
   // Test 15: Concurrent session protection
   // --------------------------------------------------------------------------
   console.log('Test 15: Concurrent session protection');
-  // Org B has 30m. Let's consume 29.5m
+  // Org B has 50m. Let's consume 49.5m
   await db.execute(
     `INSERT INTO voice_call_records (id, organization_id, call_id, from_number, to_number, started_at, ended_at, duration_seconds, duration_minutes, status, counted_for_limit, created_at)
-     VALUES ($1, $2, $3, '+15551112222', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1770, 29.5, 'COMPLETED', TRUE, CURRENT_TIMESTAMP)`,
+     VALUES ($1, $2, $3, '+15551112222', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 2970, 49.5, 'COMPLETED', TRUE, CURRENT_TIMESTAMP)`,
     [uuidv4(), orgBId, `limit_call_${Date.now()}`]
   );
   // First in-flight call uses remaining 0.5m
@@ -347,9 +347,18 @@ export async function runDeepgramVoiceAgentTests() {
   // Test 17: Tenant isolation & configured-service enforcement
   // --------------------------------------------------------------------------
   console.log('Test 17: Tenant isolation enforcement');
+  await db.execute(
+    "DELETE FROM voice_call_records WHERE organization_id = $1 AND call_id LIKE 'exhaust_call_%'",
+    [orgId]
+  );
+  const test17Session = await DeepgramVoiceAgentService.createSessionTicket({
+    organizationId: orgId,
+    isGuest: true,
+  });
+  assert.ok(test17Session.allowed && test17Session.sessionTicket);
   // Unconfigured service name on an org with configured services must be rejected cleanly
   const unconfiguredExec = await DeepgramVoiceAgentService.executeTool({
-    sessionTicket: session.sessionTicket!,
+    sessionTicket: test17Session.sessionTicket!,
     toolName: 'book_appointment',
     args: {
       customerName: `Unconfigured_${Date.now()}`,
@@ -364,7 +373,7 @@ export async function runDeepgramVoiceAgentTests() {
   // Execute tool using Org A's session ticket with Org A's configured service -> strictly scoped to orgId
   const hackerCustomerName = `Hacker_${orgId.substring(0, 8)}_${Date.now()}`;
   const crossTenantExec = await DeepgramVoiceAgentService.executeTool({
-    sessionTicket: session.sessionTicket!,
+    sessionTicket: test17Session.sessionTicket!,
     toolName: 'book_appointment',
     args: {
       customerName: hackerCustomerName,
@@ -381,6 +390,16 @@ export async function runDeepgramVoiceAgentTests() {
     [hackerCustomerName]
   );
   assert.strictEqual(hackedAppt?.organization_id, orgId, 'Appointment must be isolated to token owner');
+  await DeepgramVoiceAgentService.endSession({
+    sessionTicket: test17Session.sessionTicket!,
+    durationSeconds: 0,
+    reason: 'TEST_CLEANUP',
+  });
+  await db.execute(
+    `INSERT INTO voice_call_records (id, organization_id, call_id, from_number, to_number, started_at, ended_at, duration_seconds, duration_minutes, status, counted_for_limit, created_at)
+     VALUES ($1, $2, $3, '+15551112222', '', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 3000, 50.0, 'COMPLETED', TRUE, CURRENT_TIMESTAMP)`,
+    [uuidv4(), orgId, `exhaust_call_restore_${Date.now()}`]
+  );
   console.log('  -> PASS: Tenant isolation strictly enforced on tool execution');
 
   // --------------------------------------------------------------------------
@@ -397,9 +416,9 @@ export async function runDeepgramVoiceAgentTests() {
   // --------------------------------------------------------------------------
   console.log('Test 19: Public widget session creation');
   const publicSession = await VoiceService.startBrowserVoiceSession(orgId, { isGuest: true });
-  // Notice: Org A has 30m exhausted earlier, so allowed is false
+  // Notice: Org A has 50m exhausted earlier, so allowed is false
   assert.strictEqual(publicSession.allowed, false);
-  assert.ok(publicSession.reason?.includes('30 minutes'));
+  assert.ok(publicSession.reason?.includes('50 minutes'));
 
   // Test for a fresh tenant with minutes remaining
   const freshOrgEmail = `fresh_${Date.now()}@test.com`;
@@ -2744,7 +2763,7 @@ export async function runDeepgramVoiceAgentTests() {
       `UPDATE voice_sessions
        SET started_at = $1
        WHERE call_id = $2`,
-      [new Date(Date.now() - 200000).toISOString(), callId]
+      [new Date(Date.now() - 320000).toISOString(), callId]
     );
 
     // Run durable reconciliation worker directly against PostgreSQL
@@ -2770,7 +2789,7 @@ export async function runDeepgramVoiceAgentTests() {
     );
     assert.ok(dbRecord, 'DB record created by reconciler after server reboot');
     assert.ok(dbRecord.duration_seconds > 0, 'Duration is recorded');
-    assert.ok(dbRecord.duration_seconds <= 180, 'Duration bounded by 180s ceiling');
+    assert.ok(dbRecord.duration_seconds <= 300, 'Duration bounded by 300s ceiling');
 
     console.log('  -> PASS: Server reboot survived; reconciler discovered and finalized session directly from persistent DB');
   }
@@ -2786,7 +2805,7 @@ export async function runDeepgramVoiceAgentTests() {
       `UPDATE voice_sessions
        SET started_at = $1
        WHERE call_id = $2`,
-      [new Date(Date.now() - 200000).toISOString(), callId]
+      [new Date(Date.now() - 320000).toISOString(), callId]
     );
 
     // Run 1
@@ -2817,7 +2836,7 @@ export async function runDeepgramVoiceAgentTests() {
       `UPDATE voice_sessions
        SET started_at = $1
        WHERE call_id = $2`,
-      [new Date(Date.now() - 200000).toISOString(), callId]
+      [new Date(Date.now() - 320000).toISOString(), callId]
     );
 
     // Launch 2 concurrent workers attempting to reconcile the exact same session
@@ -2847,7 +2866,7 @@ export async function runDeepgramVoiceAgentTests() {
       callId: fakeCallId,
       organizationId: 'other_tenant_id',
       startedAt: Date.now(),
-      maxDurationSeconds: 180,
+      maxDurationSeconds: 300,
     });
 
     let isolationViolationCaught = false;
@@ -2876,7 +2895,7 @@ export async function runDeepgramVoiceAgentTests() {
       `UPDATE voice_sessions
        SET started_at = $1
        WHERE call_id = $2`,
-      [new Date(Date.now() - 200000).toISOString(), callId]
+      [new Date(Date.now() - 320000).toISOString(), callId]
     );
 
     await VoiceSessionReconciliationWorker.reconcileStaleSessions({ forceCallId: callId });
@@ -4162,11 +4181,11 @@ export async function runDeepgramVoiceAgentTests() {
     VoiceService.activeCalls.clear();
     const sharedCallId = `call_shared_edge_${Date.now()}`;
     const ticketOrgA = jwt.sign(
-      { type: 'deepgram_voice_session', organizationId: modularOrgId, callId: sharedCallId, maxDurationSeconds: 180, createdAt: Date.now() },
+      { type: 'deepgram_voice_session', organizationId: modularOrgId, callId: sharedCallId, maxDurationSeconds: 300, createdAt: Date.now() },
       config.jwtSecret
     );
     const ticketOrgB = jwt.sign(
-      { type: 'deepgram_voice_session', organizationId: orgBId, callId: sharedCallId, maxDurationSeconds: 180, createdAt: Date.now() },
+      { type: 'deepgram_voice_session', organizationId: orgBId, callId: sharedCallId, maxDurationSeconds: 300, createdAt: Date.now() },
       config.jwtSecret
     );
 

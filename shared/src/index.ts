@@ -137,6 +137,8 @@ export enum AuditAction {
   VOICE_NUMBER_CONNECTED = 'VOICE_NUMBER_CONNECTED',
   VOICE_NUMBER_DISCONNECTED = 'VOICE_NUMBER_DISCONNECTED',
   VOICE_LIMIT_REACHED = 'VOICE_LIMIT_REACHED',
+  VOICE_LEAD_RECOVERY_SENT = 'VOICE_LEAD_RECOVERY_SENT',
+  VOICE_LEAD_RECOVERY_FAILED = 'VOICE_LEAD_RECOVERY_FAILED',
   PASSWORD_RESET_REQUESTED = 'PASSWORD_RESET_REQUESTED',
   PASSWORD_RESET_COMPLETED = 'PASSWORD_RESET_COMPLETED',
 }
@@ -367,6 +369,7 @@ export interface BusinessSettings {
   services: ServiceItem[];
   reservationSettings?: RestaurantReservationSettings;
   widgetSettings?: WidgetSettings;
+  notificationEmail?: string | null;
   cancellationPolicy?: string;
   contactInstructions?: string;
   websiteChatEnabled: boolean;
@@ -919,11 +922,11 @@ export const SUBSCRIPTION_PLANS: Record<PlanTier, PlanDetails> = {
     name: '14-Day Free Trial',
     priceUsd: 0,
     billingPeriod: 'month',
-    voiceMinutes: 15,
+    voiceMinutes: 50,
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 5,
     features: [
-      '15 AI Voice Minutes (trial)',
+      '50 AI Voice Minutes (trial)',
       'Website AI Voice Receptionist',
       'One-Click Website Embed',
       'Business Knowledge Base',
@@ -937,11 +940,11 @@ export const SUBSCRIPTION_PLANS: Record<PlanTier, PlanDetails> = {
     name: 'Starter',
     priceUsd: 19,
     billingPeriod: 'month',
-    voiceMinutes: 50,
+    voiceMinutes: 149,
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 20,
     features: [
-      '50 AI Voice Minutes / month',
+      '149 AI Voice Minutes / month',
       'Website AI Voice Receptionist',
       'One-Click Website Embed',
       'Business Knowledge Base',
@@ -955,13 +958,13 @@ export const SUBSCRIPTION_PLANS: Record<PlanTier, PlanDetails> = {
     name: 'ONCEClic Pro',
     priceUsd: 49,
     billingPeriod: 'month',
-    voiceMinutes: 200,
+    voiceMinutes: 299,
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 50,
     highlight: true,
     badge: 'Most Popular',
     features: [
-      '200 AI Voice Minutes / month',
+      '299 AI Voice Minutes / month',
       'Everything in Starter',
       'Advanced Voice Agent Configuration',
       'Real-Time Appointment Booking',
@@ -975,11 +978,11 @@ export const SUBSCRIPTION_PLANS: Record<PlanTier, PlanDetails> = {
     name: 'Business',
     priceUsd: 99,
     billingPeriod: 'month',
-    voiceMinutes: 500,
+    voiceMinutes: 499,
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 100,
     features: [
-      '500 AI Voice Minutes / month',
+      '499 AI Voice Minutes / month',
       'Everything in Pro',
       'Higher Usage Allowance',
       'Advanced Business Configuration',
@@ -1016,10 +1019,10 @@ export const PLAN_MONTHLY_CALL_LIMITS: Record<PlanTier, number> = {
  * Maximum duration for a single AI phone call, in seconds.
  * Enforced at the platform level on both server (VoiceService) and Vapi provider.
  */
-export const MAX_CALL_DURATION_SECONDS = 180;
-export const CONVERSATION_MAX_DURATION_SECONDS = 180;
+export const MAX_CALL_DURATION_SECONDS = 300;
+export const CONVERSATION_MAX_DURATION_SECONDS = 300;
 export const APPOINTMENT_REMINDER_SECONDS = 120;
-export const DEFAULT_TRIAL_VOICE_MINUTES = 30;
+export const DEFAULT_TRIAL_VOICE_MINUTES = 50;
 export const DEFAULT_TRIAL_PERIOD_DAYS = 14;
 
 export interface CustomerPlanConfig {
@@ -1608,10 +1611,10 @@ export interface VoicePlanLimit {
 }
 
 export const DEFAULT_VOICE_PLAN_LIMITS: Record<'TRIAL' | 'STARTER' | 'PRO' | 'BUSINESS', number> = {
-  TRIAL: 30,
-  STARTER: 50,
-  PRO: 200,
-  BUSINESS: 500,
+  TRIAL: 50,
+  STARTER: 149,
+  PRO: 299,
+  BUSINESS: 499,
 };
 
 export interface CustomerVoiceUsage {
@@ -1720,4 +1723,278 @@ export interface VoiceAnalyticsSummary {
   appointmentsRescheduled: number;
   appointmentsCanceled: number;
   generalInquiries: number;
+}
+
+// ------------------------------------------
+// Pre-Call Voice Intake & Lead Recovery
+// ------------------------------------------
+
+export interface PreCallIntakeInput {
+  customerName: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  serviceId: string;
+  serviceName?: string;
+  preferredDate?: string;
+  preferredTime?: string;
+  consentAccepted: boolean;
+}
+
+export interface ValidatedPreCallIntake {
+  customerName: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  serviceId: string;
+  serviceName: string;
+  servicePrice?: number;
+  durationMinutes: number;
+  preferredDate?: string;
+  preferredTimeHhmm?: string;
+  preferredTimeDisplay?: string;
+  consentAccepted: true;
+  consentAcceptedAt: string;
+}
+
+export type VoiceLeadNotificationStatus =
+  | 'SENT'
+  | 'SIMULATED'
+  | 'FAILED'
+  | 'SKIPPED_BOOKED'
+  | 'SKIPPED_NO_RECIPIENT';
+
+export interface VoiceLeadNotificationRecord {
+  id: string;
+  organizationId: string;
+  callId: string;
+  recipientEmail?: string | null;
+  status: VoiceLeadNotificationStatus;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  customerEmail?: string | null;
+  serviceId?: string | null;
+  serviceName?: string | null;
+  preferredDate?: string | null;
+  preferredTime?: string | null;
+  sessionTimestamp: string;
+  bookingAttempted: boolean;
+  bookingStatus?: string | null;
+  failureReason?: string | null;
+  providerMessageId?: string | null;
+  errorMessage?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IntakeFieldValidationResult<T = string> {
+  valid: boolean;
+  value?: T;
+  error?: string;
+}
+
+const STRICT_EMAIL_RE = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/;
+
+export function validateAndNormalizeCustomerName(raw: unknown): IntakeFieldValidationResult<string> {
+  if (typeof raw !== 'string') {
+    return { valid: false, error: 'Please enter your full name.' };
+  }
+  const normalized = raw.replace(/\s+/g, ' ').trim();
+  if (normalized.length < 2) {
+    return { valid: false, error: 'Full name must be at least 2 characters.' };
+  }
+  if (normalized.length > 120) {
+    return { valid: false, error: 'Full name must be 120 characters or fewer.' };
+  }
+  if (/\d/.test(normalized) || !/[A-Za-zÀ-ÖØ-öø-ÿ]{2,}/.test(normalized)) {
+    return { valid: false, error: 'Please enter a valid full name without numbers.' };
+  }
+  if (/[^\p{L}\s'\-.]/u.test(normalized)) {
+    return { valid: false, error: 'Full name contains invalid characters.' };
+  }
+  return { valid: true, value: normalized };
+}
+
+export function validateAndNormalizeEmailAddress(raw: unknown): IntakeFieldValidationResult<string> {
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+    return { valid: true, value: undefined };
+  }
+  if (typeof raw !== 'string') {
+    return { valid: false, error: 'Please enter a valid email address.' };
+  }
+  const normalized = normalizeEmail(raw);
+  if (normalized.length > 254 || normalized.includes('..') || !STRICT_EMAIL_RE.test(normalized)) {
+    return { valid: false, error: 'Please enter a valid email address (e.g. name@example.com).' };
+  }
+  const [, domain = ''] = normalized.split('@');
+  const domainParts = domain.split('.');
+  if (domainParts.some((p) => !p || p.length === 0) || (domainParts[domainParts.length - 1] || '').length < 2) {
+    return { valid: false, error: 'Please enter a valid email address domain.' };
+  }
+  return { valid: true, value: normalized };
+}
+
+export function validateAndNormalizePhoneNumber(raw: unknown): IntakeFieldValidationResult<string> {
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+    return { valid: true, value: undefined };
+  }
+  if (typeof raw !== 'string') {
+    return { valid: false, error: 'Please enter a valid phone number.' };
+  }
+  const trimmed = raw.trim();
+  if (/[A-Za-z]/.test(trimmed)) {
+    return { valid: false, error: 'Phone number cannot contain letters.' };
+  }
+  if (!/^[+\d\s\-().]+$/.test(trimmed)) {
+    return { valid: false, error: 'Phone number contains invalid characters.' };
+  }
+  const plusCount = (trimmed.match(/\+/g) || []).length;
+  if (plusCount > 1 || (plusCount === 1 && !trimmed.startsWith('+'))) {
+    return { valid: false, error: 'Plus sign (+) may only appear at the start of a phone number.' };
+  }
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length < 7 || digits.length > 15) {
+    return { valid: false, error: 'Please enter a valid phone number (7 to 15 digits).' };
+  }
+  if (/^(\d)\1+$/.test(digits)) {
+    return { valid: false, error: 'Please enter a real phone number.' };
+  }
+  const normalized = trimmed.startsWith('+') ? `+${digits}` : digits;
+  return { valid: true, value: normalized };
+}
+
+export function normalizePreferredTimeInput(
+  raw: unknown
+): IntakeFieldValidationResult<{ hhmm: string; displayTime: string }> {
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+    return { valid: true, value: undefined };
+  }
+  if (typeof raw !== 'string') {
+    return { valid: false, error: 'Please choose a valid preferred appointment time.' };
+  }
+  const trimmed = raw.trim();
+  let h24 = -1;
+  let min = -1;
+
+  const ampmMatch = trimmed.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)$/i);
+  if (ampmMatch) {
+    const h12 = parseInt(ampmMatch[1], 10);
+    min = ampmMatch[2] ? parseInt(ampmMatch[2], 10) : 0;
+    const mer = ampmMatch[3].toLowerCase().replace(/\./g, '');
+    if (h12 >= 1 && h12 <= 12 && min >= 0 && min <= 59) {
+      h24 = mer === 'pm' ? (h12 < 12 ? h12 + 12 : 12) : h12 === 12 ? 0 : h12;
+    }
+  } else {
+    const hmMatch = trimmed.match(/^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/);
+    if (hmMatch) {
+      h24 = parseInt(hmMatch[1], 10);
+      min = parseInt(hmMatch[2], 10);
+    }
+  }
+
+  if (h24 < 0 || h24 > 23 || min < 0 || min > 59) {
+    return { valid: false, error: 'Preferred time must be a valid clock time (e.g. 14:30 or 2:30 PM).' };
+  }
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const hhmm = `${pad(h24)}:${pad(min)}`;
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const period = h24 >= 12 ? 'PM' : 'AM';
+  return {
+    valid: true,
+    value: {
+      hhmm,
+      displayTime: `${h12}:${pad(min)} ${period}`,
+    },
+  };
+}
+
+export function isValidIntakeCalendarDateStr(dateStr: unknown): dateStr is string {
+  if (typeof dateStr !== 'string') return false;
+  const trimmed = dateStr.trim();
+  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const day = parseInt(match[3], 10);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
+
+export interface ClientIntakeValidationResult {
+  valid: boolean;
+  errors: Record<string, string>;
+  normalized?: PreCallIntakeInput;
+}
+
+export function validatePreCallIntakeForm(
+  input: Partial<PreCallIntakeInput>,
+  options?: { todayIso?: string }
+): ClientIntakeValidationResult {
+  const errors: Record<string, string> = {};
+
+  const nameRes = validateAndNormalizeCustomerName(input.customerName);
+  if (!nameRes.valid || !nameRes.value) {
+    errors.customerName = nameRes.error || 'Full name is required.';
+  }
+
+  const phoneRes = validateAndNormalizePhoneNumber(input.customerPhone);
+  if (!phoneRes.valid) {
+    errors.customerPhone = phoneRes.error || 'Invalid phone number.';
+  }
+
+  const emailRes = validateAndNormalizeEmailAddress(input.customerEmail);
+  if (!emailRes.valid) {
+    errors.customerEmail = emailRes.error || 'Invalid email address.';
+  }
+
+  if (phoneRes.valid && emailRes.valid && !phoneRes.value && !emailRes.value) {
+    errors.contact = 'Please provide at least a valid phone number or email address.';
+  }
+
+  const serviceId = typeof input.serviceId === 'string' ? input.serviceId.trim() : '';
+  if (!serviceId || /^cfg_/i.test(serviceId)) {
+    errors.serviceId = 'Please select a desired service before starting.';
+  }
+
+  const rawDate = typeof input.preferredDate === 'string' ? input.preferredDate.trim() : '';
+  if (rawDate) {
+    if (!isValidIntakeCalendarDateStr(rawDate)) {
+      errors.preferredDate = 'Please select a valid preferred appointment date.';
+    } else if (options?.todayIso && rawDate < options.todayIso) {
+      errors.preferredDate = `Preferred date cannot be in the past (earliest ${options.todayIso}).`;
+    }
+  }
+
+  const timeRes = normalizePreferredTimeInput(input.preferredTime);
+  if (!timeRes.valid) {
+    errors.preferredTime = timeRes.error || 'Invalid preferred appointment time.';
+  }
+
+  if (input.consentAccepted !== true) {
+    errors.consentAccepted =
+      'Please agree to share your contact details with the business for appointment handling and follow-up.';
+  }
+
+  if (Object.keys(errors).length > 0) {
+    return { valid: false, errors };
+  }
+
+  return {
+    valid: true,
+    errors: {},
+    normalized: {
+      customerName: nameRes.value!,
+      customerPhone: phoneRes.value,
+      customerEmail: emailRes.value,
+      serviceId,
+      serviceName: typeof input.serviceName === 'string' ? input.serviceName.trim() : undefined,
+      preferredDate: rawDate || undefined,
+      preferredTime: timeRes.value?.hhmm,
+      consentAccepted: true,
+    },
+  };
 }
