@@ -65,6 +65,15 @@ export interface CallBookingState {
   displayDate?: string; // e.g. "Thursday, December 10th"
   requestedTimeHhmm?: string; // e.g. "14:00"
   requestedTimeDisplay?: string; // e.g. "2:00 PM"
+  pendingTimeRange?: {
+    kind: 'AFTER' | 'ON_OR_AFTER' | 'BETWEEN';
+    startMinutes: number;
+    endMinutes?: number;
+    startDisplay: string;
+    endDisplay?: string;
+    preferEarliest: boolean;
+    rangeDescription: string;
+  };
   timeStr?: string; // e.g. "2:00 PM"
   startTimeIso?: string; // ISO 8601 UTC string
   staffId?: string;
@@ -597,25 +606,11 @@ export class ModularVoiceService {
    * Parse clock time from customer speech (digits, space-separated STT digits, and spoken English words).
    * Rejects ambiguous bare hour/"o'clock" values instead of silently guessing AM vs PM when slots are unknown.
    */
-  private static parseRequestedTime(utterance: string):
-    | {
-      status: 'RESOLVED';
-      hour24: number;
-      minute: number;
-      hhmm: string;
-      displayTime: string;
-    }
-    | {
-      status: 'AMBIGUOUS';
-      hour12: number;
-      minute: number;
-      clarificationQuestion: string;
-    }
-    | { status: 'NONE' } {
+  private static sanitizeUtteranceForTimeParsing(utterance: string): string {
     const dateNormalized = this.normalizeSpokenDateText(utterance);
     const monthNamesPattern =
       'january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sept|sep|october|oct|november|nov|december|dec';
-    const sanitized = dateNormalized
+    return dateNormalized
       .replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ')
       .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, ' ')
       .replace(/(?:phone|number|cell|mobile|tel|call\s+me\s+at|reach\s+me\s+at)\s*(?:is|to|at|:)?\s*\+?\d[\d\s\-().]*\d/gi, ' ')
@@ -635,6 +630,474 @@ export class ModularVoiceService {
         /\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fourty|fifty|sixty)(?:[-\s]+(?:one|two|three|four|five|six|seven|eight|nine))?\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|days?|weeks?|months?)\b/gi,
         ' '
       );
+  }
+
+  private static formatHourMinute12(hour24: number, minute: number): {
+    hour24: number;
+    minute: number;
+    hhmm: string;
+    displayTime: string;
+    minutesFromMidnight: number;
+  } {
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    const hhmm = `${pad(hour24)}:${pad(minute)}`;
+    const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+    const period = hour24 >= 12 ? 'PM' : 'AM';
+    return {
+      hour24,
+      minute,
+      hhmm,
+      displayTime: `${hour12}:${pad(minute)} ${period}`,
+      minutesFromMidnight: hour24 * 60 + minute,
+    };
+  }
+
+  private static parseTimeEndpointToken(fragment: string):
+    | {
+        kind: 'RESOLVED';
+        hour24: number;
+        minute: number;
+        hhmm: string;
+        displayTime: string;
+        minutesFromMidnight: number;
+        explicitPeriod: 'am' | 'pm' | '24h';
+      }
+    | {
+        kind: 'AMBIGUOUS';
+        hour12: number;
+        minute: number;
+      }
+    | { kind: 'NONE' } {
+    const text = (fragment || '').trim();
+    if (!text) return { kind: 'NONE' };
+
+    const resolvePeriod = (h12: number, m: number, rawCue?: string) => {
+      if (!rawCue) return null;
+      const normCue = rawCue.toLowerCase().replace(/\./g, '').trim();
+      if (normCue === 'am' || normCue.includes('morning')) {
+        const h24 = h12 === 12 ? 0 : h12;
+        return { kind: 'RESOLVED' as const, ...this.formatHourMinute12(h24, m), explicitPeriod: 'am' as const };
+      }
+      if (normCue === 'pm' || normCue.includes('afternoon') || normCue.includes('evening') || normCue.includes('night')) {
+        const h24 = h12 < 12 ? h12 + 12 : 12;
+        return { kind: 'RESOLVED' as const, ...this.formatHourMinute12(h24, m), explicitPeriod: 'pm' as const };
+      }
+      return null;
+    };
+
+    const exact = this.parseRequestedTimeFromSanitized(text);
+    if (exact.status === 'RESOLVED') {
+      return {
+        kind: 'RESOLVED',
+        hour24: exact.hour24,
+        minute: exact.minute,
+        hhmm: exact.hhmm,
+        displayTime: exact.displayTime,
+        minutesFromMidnight: exact.hour24 * 60 + exact.minute,
+        explicitPeriod: exact.hour24 >= 12 ? 'pm' : 'am',
+      };
+    }
+    if (exact.status === 'AMBIGUOUS') {
+      return { kind: 'AMBIGUOUS', hour12: exact.hour12, minute: exact.minute };
+    }
+
+    const spokenHours: Record<string, number> = {
+      one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
+      seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+    };
+    const bareNumeric = text.match(/^(\d{1,2})(?::([0-5]\d))?(?:\s*(in\s+the\s+(?:morning|afternoon|evening)|at\s+night))?$/i);
+    if (bareNumeric) {
+      const h = parseInt(bareNumeric[1], 10);
+      const m = bareNumeric[2] ? parseInt(bareNumeric[2], 10) : 0;
+      if (h >= 13 && h <= 23 && m >= 0 && m <= 59) {
+        return { kind: 'RESOLVED', ...this.formatHourMinute12(h, m), explicitPeriod: '24h' };
+      }
+      if (h === 0 && m >= 0 && m <= 59) {
+        return { kind: 'RESOLVED', ...this.formatHourMinute12(0, m), explicitPeriod: '24h' };
+      }
+      if (h >= 1 && h <= 12 && m >= 0 && m <= 59) {
+        const res = resolvePeriod(h, m, bareNumeric[3]);
+        if (res) return res;
+        return { kind: 'AMBIGUOUS', hour12: h, minute: m };
+      }
+    }
+
+    const bareWord = text.match(/^(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)$/i);
+    if (bareWord) {
+      const h = spokenHours[bareWord[1].toLowerCase()];
+      if (h) return { kind: 'AMBIGUOUS', hour12: h, minute: 0 };
+    }
+
+    return { kind: 'NONE' };
+  }
+
+  private static parseAvailabilityTimeRequest(utterance: string):
+    | { kind: 'NONE' }
+    | {
+        kind: 'AMBIGUOUS';
+        hour12: number;
+        minute: number;
+        mode: 'EXACT' | 'AFTER' | 'ON_OR_AFTER' | 'BETWEEN';
+        clarificationQuestion: string;
+      }
+    | {
+        kind: 'EXACT';
+        hour24: number;
+        minute: number;
+        hhmm: string;
+        displayTime: string;
+        minutesFromMidnight: number;
+      }
+    | {
+        kind: 'AFTER';
+        startMinutes: number;
+        startDisplay: string;
+        preferEarliest: boolean;
+        rangeDescription: string;
+      }
+    | {
+        kind: 'ON_OR_AFTER';
+        startMinutes: number;
+        startDisplay: string;
+        preferEarliest: boolean;
+        rangeDescription: string;
+      }
+    | {
+        kind: 'BETWEEN';
+        startMinutes: number;
+        endMinutes: number;
+        startDisplay: string;
+        endDisplay: string;
+        preferEarliest: boolean;
+        rangeDescription: string;
+      }
+    | {
+        kind: 'INVALID_RANGE';
+        errorMessage: string;
+      } {
+    const sanitized = this.sanitizeUtteranceForTimeParsing(utterance);
+    const preferEarliest = /\b(?:earliest|soonest|first\s+available|next\s+available)\b/i.test(sanitized);
+
+    const resolvePeriodFromSibling = (
+      hour12: number,
+      minute: number,
+      siblingPeriod: 'am' | 'pm' | '24h',
+      siblingHour24: number,
+      isStartEndpoint: boolean
+    ) => {
+      const makeResolved = (h24: number, m: number) => ({
+        kind: 'RESOLVED' as const,
+        ...this.formatHourMinute12(h24, m),
+        explicitPeriod: (h24 >= 12 ? 'pm' : 'am') as 'am' | 'pm',
+      });
+      if (siblingPeriod === 'pm' || (siblingPeriod === '24h' && siblingHour24 >= 12)) {
+        const siblingH12 = siblingHour24 % 12 === 0 ? 12 : siblingHour24 % 12;
+        if (isStartEndpoint) {
+          // "between 11 and 2 PM" -> 11 AM to 2 PM; "between 2 and 5 PM" -> 2 PM to 5 PM; "between 12 and 3 PM" -> 12 PM to 3 PM
+          const h24 =
+            hour12 === 12
+              ? 12
+              : siblingH12 !== 12 && hour12 <= siblingH12
+              ? hour12 + 12
+              : hour12;
+          return makeResolved(h24, minute);
+        }
+        const h24 = hour12 < 12 ? hour12 + 12 : 12;
+        return makeResolved(h24, minute);
+      }
+      // sibling is AM
+      if (!isStartEndpoint && hour12 < (siblingHour24 === 0 ? 12 : siblingHour24)) {
+        // "11 AM to 2" -> 11 AM to 2 PM
+        const h24 = hour12 < 12 ? hour12 + 12 : 12;
+        return makeResolved(h24, minute);
+      }
+      const h24 = hour12 === 12 ? 0 : hour12;
+      return makeResolved(h24, minute);
+    };
+
+    const trailingStopPattern =
+      '(?=$|[.,?!;]|\\b(?:on|for|next|tomorrow|today|this|please|works?|would|could|with|available|open|free|slots?)\\b)';
+
+    // 1. Bounded range: "between X and Y", "from X to Y", "X to Y", "X - Y"
+    const boundedPatterns: RegExp[] = [
+      new RegExp(`\\bbetween\\s+(.+?)\\s+(?:and|to|through|-|–)\\s+(.+?)${trailingStopPattern}`, 'i'),
+      new RegExp(`\\bfrom\\s+(.+?)\\s+(?:to|through|until|till|-|–)\\s+(.+?)${trailingStopPattern}`, 'i'),
+      /\b(\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.)?)\s*(?:to|through|-|–)\s*(\d{1,2}(?::[0-5]\d)?\s*(?:am|pm|a\.m\.|p\.m\.))\b/i,
+    ];
+
+    for (const pat of boundedPatterns) {
+      const m = sanitized.match(pat);
+      if (!m) continue;
+      const left = this.parseTimeEndpointToken(m[1]);
+      const right = this.parseTimeEndpointToken(m[2]);
+      if (left.kind === 'NONE' || right.kind === 'NONE') continue;
+
+      let startFmt = left.kind === 'RESOLVED' ? left : null;
+      let endFmt = right.kind === 'RESOLVED' ? right : null;
+
+      if (!startFmt && left.kind === 'AMBIGUOUS' && right.kind === 'RESOLVED') {
+        startFmt = resolvePeriodFromSibling(left.hour12, left.minute, right.explicitPeriod, right.hour24, true);
+      }
+      if (!endFmt && right.kind === 'AMBIGUOUS' && startFmt && left.kind === 'RESOLVED') {
+        endFmt = resolvePeriodFromSibling(right.hour12, right.minute, left.explicitPeriod, left.hour24, false);
+      }
+
+      if (!startFmt && !endFmt) {
+        return {
+          kind: 'AMBIGUOUS',
+          hour12: left.kind === 'AMBIGUOUS' ? left.hour12 : 12,
+          minute: left.kind === 'AMBIGUOUS' ? left.minute : 0,
+          mode: 'BETWEEN',
+          clarificationQuestion: 'Could you clarify AM or PM for that time range?',
+        };
+      }
+      if (startFmt && endFmt) {
+        if (startFmt.minutesFromMidnight > endFmt.minutesFromMidnight) {
+          return {
+            kind: 'INVALID_RANGE',
+            errorMessage: `The requested range (${startFmt.displayTime} to ${endFmt.displayTime}) has a start time later than its end time. Please specify a valid start and end time.`,
+          };
+        }
+        return {
+          kind: 'BETWEEN',
+          startMinutes: startFmt.minutesFromMidnight,
+          endMinutes: endFmt.minutesFromMidnight,
+          startDisplay: startFmt.displayTime,
+          endDisplay: endFmt.displayTime,
+          preferEarliest,
+          rangeDescription: `between ${startFmt.displayTime} and ${endFmt.displayTime}`,
+        };
+      }
+    }
+
+    // Helper for single-boundary range phrases ("at or after X", "from X onwards", "after X")
+    const parseBoundary = (
+      regex: RegExp,
+      mode: 'ON_OR_AFTER' | 'AFTER'
+    ): ReturnType<typeof ModularVoiceService.parseAvailabilityTimeRequest> | null => {
+      const match = sanitized.match(regex);
+      if (!match) return null;
+      const endpoint = this.parseTimeEndpointToken(match[1]);
+      if (endpoint.kind === 'NONE') return null;
+      if (endpoint.kind === 'AMBIGUOUS') {
+        const pad = (n: number) => n.toString().padStart(2, '0');
+        const prefix = mode === 'AFTER' ? 'after' : 'from';
+        const suffix = mode === 'ON_OR_AFTER' ? ' onwards' : '';
+        return {
+          kind: 'AMBIGUOUS',
+          hour12: endpoint.hour12,
+          minute: endpoint.minute,
+          mode,
+          clarificationQuestion: `Did you mean ${prefix} ${endpoint.hour12}:${pad(endpoint.minute)} AM${suffix} or ${endpoint.hour12}:${pad(endpoint.minute)} PM${suffix}?`,
+        };
+      }
+      return {
+        kind: mode,
+        startMinutes: endpoint.minutesFromMidnight,
+        startDisplay: endpoint.displayTime,
+        preferEarliest,
+        rangeDescription:
+          mode === 'AFTER'
+            ? `after ${endpoint.displayTime}`
+            : `from ${endpoint.displayTime} onwards`,
+      };
+    };
+
+    const endpointCore =
+      '(?:noon|midday|midnight|(?:half|a\\s+quarter|quarter)\\s+(?:past|to|til|till|of|before)\\s+(?:1[0-2]|0?[1-9]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\\s*(?:am|pm|a\\.m\\.|p\\.m\\.|in\\s+the\\s+(?:morning|afternoon|evening)|at\\s+night))?|\\d{1,2}(?::[0-5]\\d)?(?:\\s*(?:am|pm|a\\.m\\.|p\\.m\\.|o\'?clock|in\\s+the\\s+(?:morning|afternoon|evening)|at\\s+night))?|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:[-\\s]+(?:oh|o|zero|twenty|thirty|forty|fourty|fifty|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine){1,2}|\\s*o\'?clock)?(?:\\s*(?:am|pm|a\\.m\\.|p\\.m\\.|in\\s+the\\s+(?:morning|afternoon|evening)|at\\s+night))?)';
+
+    // 2. Inclusive "from X onwards", "at or after X", "X onwards", "X or later", "starting at/from X", "from X"
+    const inclusivePatterns: RegExp[] = [
+      new RegExp(`\\b(?:at\\s+or\\s+after|starting\\s+(?:at|from)|from)\\s+(${endpointCore})(?:\\s+onwards?)?\\b`, 'i'),
+      new RegExp(`\\b(${endpointCore})\\s+(?:onwards|or\\s+later|and\\s+later|and\\s+onwards)\\b`, 'i'),
+    ];
+    for (const pat of inclusivePatterns) {
+      const parsed = parseBoundary(pat, 'ON_OR_AFTER');
+      if (parsed) return parsed;
+    }
+
+    // 3. Strict "after X" / "later than X"
+    const strictAfterPatterns: RegExp[] = [
+      new RegExp(`\\b(?:after|later\\s+than)\\s+(${endpointCore})\\b`, 'i'),
+    ];
+    for (const pat of strictAfterPatterns) {
+      const parsed = parseBoundary(pat, 'AFTER');
+      if (parsed) return parsed;
+    }
+
+    // 4. Exact single-time request fallback
+    const exact = this.parseRequestedTimeFromSanitized(sanitized);
+    if (exact.status === 'RESOLVED') {
+      return {
+        kind: 'EXACT',
+        hour24: exact.hour24,
+        minute: exact.minute,
+        hhmm: exact.hhmm,
+        displayTime: exact.displayTime,
+        minutesFromMidnight: exact.hour24 * 60 + exact.minute,
+      };
+    }
+    if (exact.status === 'AMBIGUOUS') {
+      return {
+        kind: 'AMBIGUOUS',
+        hour12: exact.hour12,
+        minute: exact.minute,
+        mode: 'EXACT',
+        clarificationQuestion: exact.clarificationQuestion,
+      };
+    }
+
+    return { kind: 'NONE' };
+  }
+
+  private static filterSlotsByTimeRequest(
+    slots: Array<{ startTime: string; endTime?: string; displayTime: string }>,
+    range: {
+      kind: 'AFTER' | 'ON_OR_AFTER' | 'BETWEEN';
+      startMinutes: number;
+      endMinutes?: number;
+    },
+    timeZone: string
+  ): Array<{ startTime: string; endTime?: string; displayTime: string }> {
+    const tz = normalizeTimezone(timeZone);
+    const withMinutes = slots
+      .map((slot) => {
+        const dt = new Date(slot.startTime);
+        if (isNaN(dt.getTime())) return null;
+        const lp = getLocalDateParts(dt, tz);
+        const mins = lp.hour * 60 + lp.minute;
+        return { slot, ms: dt.getTime(), mins };
+      })
+      .filter((x): x is { slot: { startTime: string; endTime?: string; displayTime: string }; ms: number; mins: number } => x !== null)
+      .sort((a, b) => a.ms - b.ms);
+
+    return withMinutes
+      .filter(({ mins }) => {
+        if (range.kind === 'AFTER') {
+          return mins > range.startMinutes;
+        }
+        if (range.kind === 'ON_OR_AFTER') {
+          return mins >= range.startMinutes;
+        }
+        const endMin = range.endMinutes ?? range.startMinutes;
+        return mins >= range.startMinutes && mins <= endMin;
+      })
+      .map(({ slot }) => slot);
+  }
+
+  private static applyTimeRangeResolution(params: {
+    slots: Array<{ startTime: string; endTime?: string; displayTime: string }>;
+    range: NonNullable<CallBookingState['pendingTimeRange']>;
+    bookingState: CallBookingState;
+    displayDate: string;
+    serviceName?: string;
+    timeZone: string;
+  }): {
+    assistantText: string;
+    earliestMatched: boolean;
+    preferEarliest: boolean;
+  } {
+    const { slots, range, bookingState, displayDate, serviceName, timeZone } = params;
+    const serviceLabel = serviceName ? ` for ${serviceName}` : '';
+    const matching = this.filterSlotsByTimeRequest(slots, range, timeZone);
+
+    bookingState.availableSlots = slots;
+
+    if (matching.length === 0) {
+      const outsideAlternatives = slots.slice(0, 3);
+      bookingState.presentedSlots = outsideAlternatives;
+      bookingState.startTimeIso = undefined;
+      bookingState.timeStr = undefined;
+      bookingState.requestedTimeHhmm = undefined;
+      bookingState.requestedTimeDisplay = undefined;
+      bookingState.awaitingSlotSelection = true;
+      bookingState.bookingStatus = 'AWAITING_SLOT';
+      bookingState.missingField = 'TIME';
+      bookingState.awaitingBookingConfirmation = false;
+      const offeredText = outsideAlternatives.map((s) => s.displayTime).join(', ');
+      return {
+        assistantText: `There are no available appointment slots ${range.rangeDescription} on ${displayDate}${serviceLabel}. The only available openings that day fall outside your requested range, at ${offeredText}. Would any of those times work, or would you like to check another date?`,
+        earliestMatched: false,
+        preferEarliest: range.preferEarliest,
+      };
+    }
+
+    bookingState.presentedSlots = matching.slice(0, 3);
+
+    if (range.preferEarliest) {
+      const earliest = matching[0];
+      const pad2 = (n: number) => n.toString().padStart(2, '0');
+      const dt = new Date(earliest.startTime);
+      if (!isNaN(dt.getTime())) {
+        const lp = getLocalDateParts(dt, timeZone);
+        bookingState.requestedTimeHhmm = `${pad2(lp.hour)}:${pad2(lp.minute)}`;
+      }
+      bookingState.requestedTimeDisplay = earliest.displayTime;
+      bookingState.startTimeIso = earliest.startTime;
+      bookingState.timeStr = earliest.displayTime;
+      bookingState.awaitingSlotSelection = false;
+      bookingState.bookingStatus = 'AWAITING_DETAILS';
+      bookingState.bookingAttempted = true;
+      bookingState.awaitingBookingConfirmation = Boolean(
+        bookingState.customerName && (bookingState.customerPhone || bookingState.customerEmail)
+      );
+      const otherMatching = matching.slice(1, 3).map((s) => s.displayTime).join(', ');
+      return {
+        assistantText: `The earliest available time ${range.rangeDescription} on ${displayDate}${serviceLabel} is ${earliest.displayTime}${otherMatching ? ` (with additional matching openings at ${otherMatching})` : ''}. Would you like me to book ${earliest.displayTime}?`,
+        earliestMatched: true,
+        preferEarliest: true,
+      };
+    }
+
+    bookingState.startTimeIso = undefined;
+    bookingState.timeStr = undefined;
+    bookingState.requestedTimeHhmm = undefined;
+    bookingState.requestedTimeDisplay = undefined;
+    bookingState.awaitingSlotSelection = true;
+    bookingState.bookingStatus = 'AWAITING_SLOT';
+    bookingState.missingField = 'TIME';
+    bookingState.awaitingBookingConfirmation = false;
+    const matchingDisplay = bookingState.presentedSlots.map((s) => s.displayTime).join(', ');
+    return {
+      assistantText: `Yes, we have openings ${range.rangeDescription} on ${displayDate}${serviceLabel} at ${matchingDisplay}. Which time works best for you?`,
+      earliestMatched: false,
+      preferEarliest: false,
+    };
+  }
+
+  private static parseRequestedTime(utterance: string):
+    | {
+      status: 'RESOLVED';
+      hour24: number;
+      minute: number;
+      hhmm: string;
+      displayTime: string;
+    }
+    | {
+      status: 'AMBIGUOUS';
+      hour12: number;
+      minute: number;
+      clarificationQuestion: string;
+    }
+    | { status: 'NONE' } {
+    return this.parseRequestedTimeFromSanitized(this.sanitizeUtteranceForTimeParsing(utterance));
+  }
+
+  private static parseRequestedTimeFromSanitized(sanitized: string):
+    | {
+      status: 'RESOLVED';
+      hour24: number;
+      minute: number;
+      hhmm: string;
+      displayTime: string;
+    }
+    | {
+      status: 'AMBIGUOUS';
+      hour12: number;
+      minute: number;
+      clarificationQuestion: string;
+    }
+    | { status: 'NONE' } {
 
     const pad = (n: number) => n.toString().padStart(2, '0');
     const buildResolved = (hour24: number, minute: number) => {
@@ -2525,14 +2988,25 @@ export class ModularVoiceService {
           !hasExplicitTimeCueOnContactTurn
         );
         const turnTimeProbe = suppressTimeFromContactDigits ? ({ status: 'NONE' } as const) : rawTimeProbe;
+        const turnTimeRangeProbe = suppressTimeFromContactDigits
+          ? ({ kind: 'NONE' } as const)
+          : this.parseAvailabilityTimeRequest(cleanTranscript);
+        const isConstrainedRangeTurn =
+          turnTimeRangeProbe.kind === 'AFTER' ||
+          turnTimeRangeProbe.kind === 'ON_OR_AFTER' ||
+          turnTimeRangeProbe.kind === 'BETWEEN' ||
+          turnTimeRangeProbe.kind === 'INVALID_RANGE';
         const turnSlotOrdinal = suppressTimeFromContactDigits
           ? null
           : this.extractSlotOrdinalIndex(cleanTranscript, bookingState, turnDateProbe.isMentioned);
-        const turnAnySlotRequested = suppressTimeFromContactDigits
+        const turnAnySlotRequested = suppressTimeFromContactDigits || isConstrainedRangeTurn
           ? false
           : this.isFlexibleAnySlotRequest(cleanTranscript);
         const hasSlotSelectionSignal = Boolean(
-          turnTimeProbe.status !== 'NONE' || turnSlotOrdinal !== null || turnAnySlotRequested
+          turnTimeProbe.status !== 'NONE' ||
+            turnTimeRangeProbe.kind !== 'NONE' ||
+            turnSlotOrdinal !== null ||
+            turnAnySlotRequested
         );
         const turnNameProbe = this.extractCustomerName(
           cleanTranscript,
@@ -2589,22 +3063,26 @@ export class ModularVoiceService {
         const isOpeningHoursQuery =
           /\b(opening|business|office|salon|clinic|store)\s+hours\b/.test(lower) ||
           /\bwhen\s+(do|are)\s+you\s+(open|close)\b/.test(lower);
+        const isQuestionLike =
+          cleanTranscript.includes('?') ||
+          /^(?:what|when|where|who|why|how|tell|explain|describe|do\s+you|does\s+it|is\s+it|is\s+there|are\s+there|can\s+you\s+tell)\b/i.test(
+            lower
+          );
         const isAvailabilityPhrase =
           /\b(availab(le|ility)|openings?|slots?|time\s+slots?|free\s+time)\b/.test(lower) ||
           (/\b(free|open)\b/.test(lower) &&
-            /\b(slot|slots|load|loads|time|times|spot|spots|appointment|appointments|opening|openings|day|days|today|tomorrow|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|when)\b/.test(
+            (/\b(slot|slots|load|loads|time|times|spot|spots|appointment|appointments|opening|openings|day|days|today|tomorrow|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday|when)\b/.test(
               lower
-            )) ||
+            ) ||
+              turnTimeRangeProbe.kind !== 'NONE')) ||
           (/\b(check|see)\b/.test(lower) && /\b(availab(le|ility)|open|slots?)\b/.test(lower)) ||
           /\b(is\s+anything\s+available|anything\s+available|any\s+free\s+appointments?)\b/.test(lower) ||
-          /^(can i|could i|may i)\s+(get|have|make)\s+an?\s+appointment\b/i.test(lower);
-        const isQuestionLike =
-          cleanTranscript.includes('?') ||
-          /^(?:what|when|where|who|why|how|tell|explain|describe|do\s+you|does\s+it|is\s+it|are\s+there|can\s+you\s+tell)\b/i.test(
-            lower
-          );
+          /^(can i|could i|may i)\s+(get|have|make)\s+an?\s+appointment\b/i.test(lower) ||
+          (isConstrainedRangeTurn &&
+            (isQuestionLike || /\b(any\s+time|anything|openings?|slots?|times?|earliest)\b/.test(lower)));
         const hasExplicitSlotSelectionAction =
-          hasSlotSelectionSignal &&
+          (turnTimeProbe.status !== 'NONE' || turnSlotOrdinal !== null || turnAnySlotRequested) &&
+          !isConstrainedRangeTurn &&
           !isQuestionLike &&
           Boolean(bookingState.serviceId && (bookingState.dateStr || bookingState.availableSlots?.length));
         const isAvailabilityCheckOnly =
@@ -2612,6 +3090,7 @@ export class ModularVoiceService {
           !turnContactProbe.phone &&
           !turnContactProbe.email &&
           !hasExplicitSlotSelectionAction &&
+          !(hasExplicitBookingVerb && !isQuestionLike) &&
           isAvailabilityPhrase;
 
         const isClarificationRequest =
@@ -2765,7 +3244,31 @@ export class ModularVoiceService {
             bookingState.staffId = matchedTurnStaff.id;
             bookingState.staffName = matchedTurnStaff.name;
           }
-          if (turnTimeProbe.status === 'RESOLVED') {
+          if (
+            turnTimeRangeProbe.kind === 'AFTER' ||
+            turnTimeRangeProbe.kind === 'ON_OR_AFTER' ||
+            turnTimeRangeProbe.kind === 'BETWEEN'
+          ) {
+            bookingState.pendingTimeRange = {
+              kind: turnTimeRangeProbe.kind,
+              startMinutes: turnTimeRangeProbe.startMinutes,
+              endMinutes: turnTimeRangeProbe.kind === 'BETWEEN' ? turnTimeRangeProbe.endMinutes : undefined,
+              startDisplay: turnTimeRangeProbe.startDisplay,
+              endDisplay: turnTimeRangeProbe.kind === 'BETWEEN' ? turnTimeRangeProbe.endDisplay : undefined,
+              preferEarliest: turnTimeRangeProbe.preferEarliest,
+              rangeDescription: turnTimeRangeProbe.rangeDescription,
+            };
+            bookingState.requestedTimeHhmm = undefined;
+            bookingState.requestedTimeDisplay = undefined;
+            bookingState.startTimeIso = undefined;
+            bookingState.timeStr = undefined;
+          } else if (turnTimeRangeProbe.kind === 'EXACT') {
+            bookingState.pendingTimeRange = undefined;
+            bookingState.requestedTimeHhmm = turnTimeRangeProbe.hhmm;
+            bookingState.requestedTimeDisplay = turnTimeRangeProbe.displayTime;
+            bookingState.startTimeIso = undefined;
+          } else if (turnTimeProbe.status === 'RESOLVED') {
+            bookingState.pendingTimeRange = undefined;
             bookingState.requestedTimeHhmm = turnTimeProbe.hhmm;
             bookingState.requestedTimeDisplay = turnTimeProbe.displayTime;
             bookingState.startTimeIso = undefined;
@@ -2884,6 +3387,13 @@ export class ModularVoiceService {
             }
           } else if (requestedDate.isMentioned && requestedDate.isInvalid) {
             assistantText = requestedDate.errorMessage!;
+          } else if (turnTimeRangeProbe.kind === 'INVALID_RANGE') {
+            assistantText = turnTimeRangeProbe.errorMessage;
+          } else if (
+            turnTimeRangeProbe.kind === 'AMBIGUOUS' &&
+            turnTimeRangeProbe.mode !== 'EXACT'
+          ) {
+            assistantText = turnTimeRangeProbe.clarificationQuestion;
           } else if (!availServiceValidation.valid) {
             // Preserve any explicit or pending date while strictly requiring service selection first
             if (requestedDate.isMentioned && requestedDate.isAmbiguous) {
@@ -2963,13 +3473,25 @@ export class ModularVoiceService {
               bookingState.presentedSlots = undefined;
               bookingState.startTimeIso = undefined;
             } else {
+              const activeRange = bookingState.pendingTimeRange;
+              bookingState.pendingTimeRange = undefined;
               bookingState.availableSlots = avail.slots;
               bookingState.presentedSlots = avail.slots.slice(0, 3);
               bookingState.awaitingSlotSelection = true;
               bookingState.bookingStatus = 'AWAITING_SLOT';
               const displaySlots = avail.slots.slice(0, 3).map((s) => s.displayTime).join(', ');
 
-              if (bookingState.requestedTimeHhmm && bookingState.requestedTimeDisplay) {
+              if (activeRange) {
+                const rangeOutcome = this.applyTimeRangeResolution({
+                  slots: avail.slots,
+                  range: activeRange,
+                  bookingState,
+                  displayDate: effectiveDisplayDate || bookingState.dateStr || '',
+                  serviceName: availService,
+                  timeZone: orgTimezone,
+                });
+                assistantText = rangeOutcome.assistantText;
+              } else if (bookingState.requestedTimeHhmm && bookingState.requestedTimeDisplay) {
                 const [reqH, reqM] = bookingState.requestedTimeHhmm.split(':').map(Number);
                 const zonedTarget = zonedLocalTimeToUtc(effectiveDateStr, reqH, reqM, orgTimezone);
                 const matchedSlot = zonedTarget.ok && !zonedTarget.isAmbiguous
@@ -2988,6 +3510,9 @@ export class ModularVoiceService {
                   bookingState.timeStr = matchedSlot.displayTime;
                   bookingState.awaitingSlotSelection = false;
                   bookingState.bookingStatus = 'AWAITING_DETAILS';
+                  bookingState.awaitingBookingConfirmation = Boolean(
+                    bookingState.customerName && (bookingState.customerPhone || bookingState.customerEmail)
+                  );
                   assistantText = `Yes, ${matchedSlot.displayTime} on ${effectiveDisplayDate}${availService ? ` for ${availService}` : ''} is available. Other openings include ${displaySlots}. Would you like me to book ${matchedSlot.displayTime}?`;
                 } else {
                   bookingState.requestedTimeHhmm = undefined;
@@ -3151,6 +3676,7 @@ export class ModularVoiceService {
             };
 
             if (turnSlotOrdinal !== null) {
+              bookingState.pendingTimeRange = undefined;
               const slotChoices =
                 bookingState.presentedSlots && bookingState.presentedSlots.length > 0
                   ? bookingState.presentedSlots
@@ -3214,7 +3740,37 @@ export class ModularVoiceService {
                 bookingProgressMade = true;
                 explicitSlotSelectionThisTurn = true;
               }
+            } else if (
+              turnTimeRangeProbe.kind === 'AFTER' ||
+              turnTimeRangeProbe.kind === 'ON_OR_AFTER' ||
+              turnTimeRangeProbe.kind === 'BETWEEN'
+            ) {
+              bookingState.pendingTimeRange = {
+                kind: turnTimeRangeProbe.kind,
+                startMinutes: turnTimeRangeProbe.startMinutes,
+                endMinutes: turnTimeRangeProbe.kind === 'BETWEEN' ? turnTimeRangeProbe.endMinutes : undefined,
+                startDisplay: turnTimeRangeProbe.startDisplay,
+                endDisplay: turnTimeRangeProbe.kind === 'BETWEEN' ? turnTimeRangeProbe.endDisplay : undefined,
+                preferEarliest: turnTimeRangeProbe.preferEarliest,
+                rangeDescription: turnTimeRangeProbe.rangeDescription,
+              };
+              bookingState.requestedTimeHhmm = undefined;
+              bookingState.requestedTimeDisplay = undefined;
+              bookingState.startTimeIso = undefined;
+              bookingState.timeStr = undefined;
+              bookingState.awaitingTimeClarification = false;
+              bookingState.pendingAmbiguousHour = undefined;
+              bookingState.pendingAmbiguousMinute = undefined;
+              bookingState.awaitingDstClarification = false;
+              bookingState.pendingDstOptions = undefined;
+              bookingProgressMade = true;
+              explicitSlotSelectionThisTurn = true;
+            } else if (turnTimeRangeProbe.kind === 'INVALID_RANGE') {
+              timeClarificationPrompt = turnTimeRangeProbe.errorMessage;
+            } else if (turnTimeRangeProbe.kind === 'AMBIGUOUS' && turnTimeRangeProbe.mode !== 'EXACT') {
+              timeClarificationPrompt = turnTimeRangeProbe.clarificationQuestion;
             } else if (resolvedTurnTime.status === 'RESOLVED') {
+              bookingState.pendingTimeRange = undefined;
               bookingState.requestedTimeHhmm = resolvedTurnTime.hhmm;
               bookingState.requestedTimeDisplay = resolvedTurnTime.displayTime;
               bookingState.awaitingTimeClarification = false;
@@ -3544,6 +4100,20 @@ export class ModularVoiceService {
               if (outOfRangeSlotMessage) {
                 slotRejectedMessage = outOfRangeSlotMessage;
                 bookingState.awaitingSlotSelection = true;
+              } else if (bookingState.pendingTimeRange && bookingState.dateStr) {
+                const activeRange = bookingState.pendingTimeRange;
+                bookingState.pendingTimeRange = undefined;
+                const rangeOutcome = this.applyTimeRangeResolution({
+                  slots: bookingState.availableSlots,
+                  range: activeRange,
+                  bookingState,
+                  displayDate: bookingState.displayDate || bookingState.dateStr,
+                  serviceName: bookingState.serviceName,
+                  timeZone: orgTimezone,
+                });
+                if (!rangeOutcome.earliestMatched || !rangeOutcome.preferEarliest) {
+                  slotRejectedMessage = rangeOutcome.assistantText;
+                }
               } else if (unavailableBothLabel) {
                 slotRejectedMessage = `I'm sorry, ${unavailableBothLabel} is not available on ${bookingState.displayDate || bookingState.dateStr}. Available times include ${offered}. Which of those times would you prefer?`;
                 bookingState.awaitingSlotSelection = true;

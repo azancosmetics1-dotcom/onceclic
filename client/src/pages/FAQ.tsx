@@ -46,7 +46,7 @@ export const FAQ: React.FC = () => {
       category: 'Pricing & Trial',
       question: 'How much does ONCEClic cost?',
       answer:
-        'We offer three transparent monthly tiers: Starter ($19/mo, 1 phone number, 20 AI calls), ONCEClic Pro ($49/mo, up to 3 phone numbers, 50 AI calls), and Business ($99/mo, up to 5 phone numbers, 100 AI calls). All paid plans include 24/7 AI phone reception, embeddable website live chat, and automated calendar bookings.',
+        'We offer three transparent monthly tiers: Starter ($19/mo, 149 AI voice minutes per month), ONCEClic Pro ($49/mo, 299 AI voice minutes per month), and Business ($99/mo, 499 AI voice minutes per month). All paid plans include website AI voice reception, embeddable website live chat, and automated calendar bookings.',
     },
     {
       category: 'Pricing & Trial',

@@ -10124,6 +10124,297 @@ export async function runDeepgramVoiceAgentTests() {
     console.log('  -> PASS: Night time PM resolution and invalid slot ordinal stale-selection clearing verified');
   }
 
+  // --------------------------------------------------------------------------
+  // Tests 187-193: Availability Time-Range Filtering & Timezone Regression
+  // --------------------------------------------------------------------------
+  {
+    console.log('\nTests 187-193: Verifying availability time-range parsing & filtering (after, from onwards, between, exact, earliest, no match)...');
+    const rangeOrgEmail = `range_${Date.now()}@test.com`;
+    const rangeReg = await AuthService.register({
+      email: rangeOrgEmail,
+      password: 'Password123!',
+      fullName: 'Range Owner',
+      businessName: 'Hudson Wellness Studio',
+    });
+    const rangeOrgId = rangeReg.organization!.id;
+    const rangeSvcId = `srv_range_${uuidv4().slice(0, 8)}`;
+
+    // Pick a deterministic future winter weekday (EST = UTC-5) so EST offset behavior is verified cleanly
+    const rangeDate = new Date('2027-02-10T12:00:00.000Z'); // Wednesday
+    const rangeDateStr = rangeDate.toISOString().split('T')[0];
+
+    await db.execute(
+      `UPDATE organizations SET timezone = 'America/New_York', business_type = 'clinic' WHERE id = $1`,
+      [rangeOrgId]
+    );
+    await db.execute(
+      `UPDATE business_settings
+       SET services = $1,
+           business_hours = $2
+       WHERE organization_id = $3`,
+      [
+        JSON.stringify([
+          { id: rangeSvcId, name: 'Deep Tissue Massage', price: 95, durationMinutes: 30, isActive: true },
+        ]),
+        JSON.stringify([{ dayOfWeek: 3, openTime: '09:00', closeTime: '18:00', isClosed: false }]),
+        rangeOrgId,
+      ]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [rangeOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 3, '09:00', '18:00', 30, 0, TRUE)`,
+      [uuidv4(), rangeOrgId]
+    );
+
+    const startRangeSession = async (tag: string, withIntake = true) => {
+      const s = await DeepgramVoiceAgentService.createSessionTicket({
+        organizationId: rangeOrgId,
+        isGuest: true,
+        organizationTimezone: 'America/New_York',
+        ...(withIntake
+          ? {
+              intake: {
+                customerName: 'Nadia Karim',
+                customerEmail: 'nadia.karim@example.com',
+                serviceId: rangeSvcId,
+                serviceName: 'Deep Tissue Massage',
+                durationMinutes: 30,
+                preferredDate: rangeDateStr,
+                consentAccepted: true,
+                consentAcceptedAt: new Date().toISOString(),
+              },
+            }
+          : {}),
+      });
+      assert.ok(s.allowed && s.sessionTicket, `${tag}: range session must start`);
+      return s;
+    };
+
+    // Test 187: "Is there any time after 1 PM?" -> strict (> 1:00 PM), excludes 1:00 PM and 12:xx/morning slots
+    const sAfter = await startRangeSession('after_1pm');
+    const rAfter = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sAfter.sessionTicket!,
+      userTranscript: 'Is there any time after 1 PM?',
+      clientTurnId: 'rng_after_1',
+    });
+    assert.strictEqual(rAfter.success, true);
+    assert.ok(!/\b12:\d{2}\b/i.test(rAfter.assistantText || ''), `Must never offer 12:xx slot (got: ${rAfter.assistantText})`);
+    const stAfter = ModularVoiceService.getCallBookingState(rangeOrgId, sAfter.callId!);
+    assert.ok((stAfter?.presentedSlots || []).length > 0, 'Must present matching > 1 PM slots');
+    assert.ok(
+      stAfter!.presentedSlots!.every((sl) => {
+        const dt = new Date(sl.startTime);
+        const estHour = (dt.getUTCHours() - 5 + 24) % 24;
+        const mins = estHour * 60 + dt.getUTCMinutes();
+        return mins > 13 * 60;
+      }),
+      `All presented slots for "after 1 PM" must be strictly > 13:00 EST (got: ${JSON.stringify(stAfter?.presentedSlots?.map((s) => s.displayTime))})`
+    );
+    assert.strictEqual(stAfter?.serviceId, rangeSvcId, 'Service ID context must stay intact');
+    assert.strictEqual(stAfter?.dateStr, rangeDateStr, 'Date context must stay intact');
+    assert.strictEqual(stAfter?.customerName, 'Nadia Karim', 'Customer intake context must stay intact');
+
+    // Test 188: "Is there any time from 1 PM onwards?" -> inclusive (>= 1:00 PM), includes 1:00 PM
+    const sOnwards = await startRangeSession('from_1pm_onwards');
+    const rOnwards = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sOnwards.sessionTicket!,
+      userTranscript: 'Is there any time from 1 PM onwards?',
+      clientTurnId: 'rng_onwards_1',
+    });
+    assert.strictEqual(rOnwards.success, true);
+    const stOnwards = ModularVoiceService.getCallBookingState(rangeOrgId, sOnwards.callId!);
+    assert.strictEqual(
+      stOnwards?.presentedSlots?.[0]?.displayTime,
+      '1:00 PM',
+      `"From 1 PM onwards" must include 1:00 PM first (got: ${JSON.stringify(stOnwards?.presentedSlots?.map((s) => s.displayTime))})`
+    );
+
+    // Test 189: "Any openings between 2 PM and 5 PM?" & AM/PM propagation "between 2 and 5 PM"
+    const sBetween = await startRangeSession('between_2_5_pm');
+    const rBetween = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sBetween.sessionTicket!,
+      userTranscript: 'Any openings between 2 PM and 5 PM?',
+      clientTurnId: 'rng_between_1',
+    });
+    assert.strictEqual(rBetween.success, true);
+    const stBetween = ModularVoiceService.getCallBookingState(rangeOrgId, sBetween.callId!);
+    assert.ok((stBetween?.presentedSlots || []).length > 0);
+    assert.ok(
+      stBetween!.presentedSlots!.every((sl) => {
+        const dt = new Date(sl.startTime);
+        const estHour = (dt.getUTCHours() - 5 + 24) % 24;
+        const mins = estHour * 60 + dt.getUTCMinutes();
+        return mins >= 14 * 60 && mins <= 17 * 60;
+      }),
+      `Slots must fall inside [14:00, 17:00] EST`
+    );
+
+    const sBetweenProp = await startRangeSession('between_2_and_5_pm_prop');
+    const rBetweenProp = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sBetweenProp.sessionTicket!,
+      userTranscript: 'Do you have anything between 2 and 5 PM?',
+      clientTurnId: 'rng_between_prop_1',
+    });
+    assert.strictEqual(rBetweenProp.success, true);
+    const stBetweenProp = ModularVoiceService.getCallBookingState(rangeOrgId, sBetweenProp.callId!);
+    assert.strictEqual(stBetweenProp?.presentedSlots?.[0]?.displayTime, '2:00 PM');
+
+    // Test 190: "Is 5 PM available?" checks exact 5:00 PM (and rejects 5:00 PM specifically once booked even if 4:30 / 5:30 open)
+    const sExact5 = await startRangeSession('exact_5pm_open');
+    const rExact5 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sExact5.sessionTicket!,
+      userTranscript: 'Is 5 PM available?',
+      clientTurnId: 'rng_exact5_1',
+    });
+    assert.strictEqual(rExact5.success, true);
+    assert.ok(rExact5.assistantText!.includes('5:00 PM') && rExact5.assistantText!.toLowerCase().includes('available'));
+    assert.strictEqual(
+      ModularVoiceService.getCallBookingState(rangeOrgId, sExact5.callId!)?.timeStr,
+      '5:00 PM'
+    );
+
+    // Book 5:00 PM EST (22:00Z on 2027-02-10) so 5:00 PM becomes unavailable while 4:30 PM & 5:30 PM remain open
+    await AppointmentService.bookAppointment({
+      organizationId: rangeOrgId,
+      serviceId: rangeSvcId,
+      serviceName: 'Deep Tissue Massage',
+      customerName: 'Blocker FivePM',
+      customerEmail: 'blocker@example.com',
+      startTime: `${rangeDateStr}T22:00:00.000Z`,
+      endTime: `${rangeDateStr}T22:30:00.000Z`,
+      source: 'WEB',
+    });
+    const sExact5Blocked = await startRangeSession('exact_5pm_blocked');
+    const rExact5Blocked = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sExact5Blocked.sessionTicket!,
+      userTranscript: 'Is 5 PM available?',
+      clientTurnId: 'rng_exact5_blocked_1',
+    });
+    assert.strictEqual(rExact5Blocked.success, true);
+    assert.ok(
+      rExact5Blocked.assistantText!.includes('5:00 PM is not available'),
+      `Must explicitly reject unavailable 5:00 PM instead of picking nearby slot (got: ${rExact5Blocked.assistantText})`
+    );
+    assert.strictEqual(
+      ModularVoiceService.getCallBookingState(rangeOrgId, sExact5Blocked.callId!)?.startTimeIso,
+      undefined
+    );
+
+    // Test 191: "What's the earliest available time after 1 PM?" -> selects 1:30 PM (not 9 AM, not 1:00 PM) and books on "Yes"
+    const sEarliest = await startRangeSession('earliest_after_1pm');
+    const rEarliest = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sEarliest.sessionTicket!,
+      userTranscript: "What's the earliest available time after 1 PM?",
+      clientTurnId: 'rng_earliest_1',
+    });
+    assert.strictEqual(rEarliest.success, true);
+    assert.ok(
+      rEarliest.assistantText!.includes('1:30 PM') && rEarliest.assistantText!.toLowerCase().includes('earliest'),
+      `Must return 1:30 PM as earliest after 1:00 PM (got: ${rEarliest.assistantText})`
+    );
+    assert.strictEqual(
+      ModularVoiceService.getCallBookingState(rangeOrgId, sEarliest.callId!)?.timeStr,
+      '1:30 PM'
+    );
+    const rConfirmEarliest = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sEarliest.sessionTicket!,
+      userTranscript: 'Yes please confirm it',
+      clientTurnId: 'rng_earliest_2',
+    });
+    assert.strictEqual(rConfirmEarliest.toolExecuted, 'book_appointment');
+    assert.strictEqual((rConfirmEarliest.toolResult as any)?.success, true);
+    const nadiaBooked = await db.getOne<{ start_time: string; end_time: string }>(
+      `SELECT start_time, end_time FROM appointments WHERE organization_id = $1 AND customer_name = 'Nadia Karim'`,
+      [rangeOrgId]
+    );
+    assert.strictEqual(new Date(nadiaBooked!.start_time).toISOString(), `${rangeDateStr}T18:30:00.000Z`, '1:30 PM EST must store as 18:30Z');
+    assert.strictEqual(
+      (new Date(nadiaBooked!.end_time).getTime() - new Date(nadiaBooked!.start_time).getTime()) / 60000,
+      30
+    );
+
+    // Test 192: No matching slots -> clear explanation + outside-range identification + genuine alternatives
+    const morningOrgReg = await AuthService.register({
+      email: `morning_${Date.now()}@test.com`,
+      password: 'Password123!',
+      fullName: 'Morning Owner',
+      businessName: 'Morning Only Dental',
+    });
+    const morningOrgId = morningOrgReg.organization!.id;
+    const morningSvcId = `srv_morn_${uuidv4().slice(0, 8)}`;
+    await db.execute(
+      `UPDATE organizations SET timezone = 'America/Chicago', business_type = 'clinic' WHERE id = $1`,
+      [morningOrgId]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1, business_hours = $2 WHERE organization_id = $3`,
+      [
+        JSON.stringify([{ id: morningSvcId, name: 'Express Checkup', price: 60, durationMinutes: 30, isActive: true }]),
+        JSON.stringify([{ dayOfWeek: 3, openTime: '09:00', closeTime: '11:30', isClosed: false }]),
+        morningOrgId,
+      ]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [morningOrgId]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 3, '09:00', '11:30', 30, 0, TRUE)`,
+      [uuidv4(), morningOrgId]
+    );
+    const sNoMatch = await DeepgramVoiceAgentService.createSessionTicket({
+      organizationId: morningOrgId,
+      isGuest: true,
+      organizationTimezone: 'America/Chicago',
+      intake: {
+        customerName: 'Bilal Asghar',
+        customerPhone: '+15553339999',
+        serviceId: morningSvcId,
+        serviceName: 'Express Checkup',
+        durationMinutes: 30,
+        preferredDate: rangeDateStr,
+        consentAccepted: true,
+        consentAcceptedAt: new Date().toISOString(),
+      },
+    });
+    const rNoMatch = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sNoMatch.sessionTicket!,
+      userTranscript: 'Is there any time after 1 PM?',
+      clientTurnId: 'rng_nomatch_1',
+    });
+    assert.strictEqual(rNoMatch.success, true);
+    assert.ok(
+      rNoMatch.assistantText!.toLowerCase().includes('no available appointment slots after 1:00 pm'),
+      `Must clearly state no slots match after 1 PM (got: ${rNoMatch.assistantText})`
+    );
+    assert.ok(
+      rNoMatch.assistantText!.toLowerCase().includes('outside your requested range') &&
+        rNoMatch.assistantText!.includes('9:00 AM'),
+      `Must clearly identify genuine alternatives fall outside requested range (got: ${rNoMatch.assistantText})`
+    );
+
+    // Test 193: AM/PM propagation ("between 9 and 11 AM") & ambiguous boundary ("after 9")
+    const rAmRange = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sNoMatch.sessionTicket!,
+      userTranscript: 'Any openings between 9 and 11 AM?',
+      clientTurnId: 'rng_amrange_1',
+    });
+    assert.strictEqual(rAmRange.success, true);
+    assert.ok(rAmRange.assistantText!.includes('between 9:00 AM and 11:00 AM') && rAmRange.assistantText!.includes('9:00 AM'));
+
+    const rAmbigAfter = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sNoMatch.sessionTicket!,
+      userTranscript: 'What about after 9?',
+      clientTurnId: 'rng_ambig_after_1',
+    });
+    assert.strictEqual(rAmbigAfter.success, true);
+    assert.ok(
+      rAmbigAfter.assistantText!.includes('9:00 AM') && rAmbigAfter.assistantText!.includes('9:00 PM'),
+      `Ambiguous "after 9" must ask AM/PM clarification (got: ${rAmbigAfter.assistantText})`
+    );
+
+    console.log('  -> PASS: All 7 availability time-range & timezone scenarios passed (Tests 187-193)');
+  }
+
   // Restore global mocks
   (globalThis as any).window = origWindow;
   (globalThis as any).AudioContext = origAudioContext;
@@ -10134,7 +10425,7 @@ export async function runDeepgramVoiceAgentTests() {
   global.fetch = origFetch;
 
   console.log('\n========================================================================');
-  console.log('  ALL 186 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
+  console.log('  ALL 193 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
   console.log('========================================================================\n');
 }
 

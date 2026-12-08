@@ -340,7 +340,7 @@ export function toCustomerVoiceConfig(config: any) {
       : [],
     voiceUsage: {
       planTier: String(usage.planTier || 'PRO'),
-      includedMinutes: Number(usage.includedMinutes) || 200,
+      includedMinutes: Number(usage.includedMinutes) || 299,
       usedMinutes: Number(usage.usedMinutes) || 0,
       remainingMinutes: Number(usage.remainingMinutes) || 0,
       percentageUsed: Number(usage.percentageUsed) || 0,

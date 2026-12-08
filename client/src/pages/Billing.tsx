@@ -196,7 +196,7 @@ export const BillingPage: React.FC = () => {
           <span>Billing &amp; Subscription</span>
         </h1>
         <p className="text-xs text-slate-400 mt-1">
-          Manage your ONCEClic subscription tier, AI call allowance, and Creem merchant-of-record billing.
+          Manage your ONCEClic subscription tier, AI voice minute allowance, and Creem merchant-of-record billing.
         </p>
       </div>
 
@@ -265,8 +265,8 @@ export const BillingPage: React.FC = () => {
               </div>
               <p className="text-xs font-semibold text-emerald-400">
                 {isTrial && !hasPaidSubscriptionId
-                  ? `14-Day Free Trial • ${activePlanMeta.maxMonthlyCalls ?? 5} AI Calls • No credit card required`
-                  : `${activePlanMeta.name} • ${activePlanMeta.maxMonthlyCalls ?? 50} AI Calls/month • Cancel anytime`}
+                  ? `14-Day Free Trial • ${activePlanMeta.voiceMinutes} AI voice minutes • No credit card required`
+                  : `${activePlanMeta.name} • ${activePlanMeta.voiceMinutes} AI voice minutes per month • Cancel anytime`}
               </p>
             </div>
 
@@ -283,16 +283,16 @@ export const BillingPage: React.FC = () => {
                   ) : billingStatus?.aiUsageStatus === 'LIMITED' ? (
                     <span className="text-amber-400">Trial Allocation</span>
                   ) : (
-                    <span className="text-emerald-400">Active ({activePlanMeta.maxMonthlyCalls ?? activePlanMeta.voiceMinutes} calls)</span>
+                    <span className="text-emerald-400">Active ({activePlanMeta.voiceMinutes} voice min)</span>
                   )}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
                 {billingStatus?.aiUsageStatus === 'LIMIT_REACHED'
-                  ? "You've reached your monthly AI call limit. Upgrade your subscription below to increase your capacity."
+                  ? "You've reached your monthly AI voice minute allowance. Upgrade your subscription below to increase your capacity."
                   : isTrial && !hasPaidSubscriptionId
-                  ? 'Includes 5 AI calls during your cardless trial. Upgrade below for 20 to 100 calls/month.'
-                  : `Includes ${activePlanMeta.maxMonthlyCalls ?? 50} monthly AI calls subject to reasonable-use limits.`}
+                  ? 'Includes 50 AI voice minutes during your 14-day cardless trial. Upgrade below for 149 to 499 AI voice minutes per month.'
+                  : `Includes ${activePlanMeta.voiceMinutes} AI voice minutes per month subject to reasonable-use limits.`}
               </p>
             </div>
 
@@ -470,10 +470,7 @@ export const BillingPage: React.FC = () => {
                     <div className="mt-2 flex items-center gap-3">
                       <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/20 rounded-lg text-xs font-semibold text-emerald-400">
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>{plan.maxMonthlyCalls ?? plan.voiceMinutes} AI Calls / mo</span>
-                      </div>
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-800 border border-slate-700 rounded-lg text-xs font-semibold text-slate-300">
-                        <span>{plan.maxPhoneNumbers ?? 1} phone{(plan.maxPhoneNumbers ?? 1) !== 1 ? 's' : ''}</span>
+                        <span>{planConfig?.voiceMinutes ?? plan.voiceMinutes} AI voice minutes per month</span>
                       </div>
                     </div>
                   </div>

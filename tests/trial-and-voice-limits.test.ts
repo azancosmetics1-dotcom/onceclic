@@ -18,6 +18,8 @@ process.env.NODE_ENV = 'test';
 process.env.AI_PROVIDER = 'mock';
 
 import assert from 'assert';
+import fs from 'fs';
+import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../server/src/db';
 import { config } from '../server/src/config';
@@ -30,9 +32,11 @@ import { VoiceAssistantProvisioningService } from '../server/src/services/voice/
 import { KnowledgeService } from '../server/src/services/KnowledgeService';
 import { AppointmentService } from '../server/src/services/AppointmentService';
 import { CreemBillingService } from '../server/src/services/CreemBillingService';
+import { toCustomerBillingConfig, toCustomerVoiceConfig } from '../server/src/serializers/customerSerializers';
 import {
   DEFAULT_VOICE_PLAN_LIMITS,
   MAX_CALL_DURATION_SECONDS,
+  SUBSCRIPTION_PLANS,
   CONVERSATION_MAX_DURATION_SECONDS,
   APPOINTMENT_REMINDER_SECONDS,
   DEFAULT_TRIAL_VOICE_MINUTES,
@@ -456,8 +460,82 @@ export async function runTrialAndVoiceLimitsTests() {
   (VoiceService as any).activeCalls.delete(activeCallId);
   console.log('  ✓ 24. Concurrent session protection prevents exceeding remaining minute allowance');
 
+  // -------------------------------------------------------------------------
+  // 25. Billing config, serialized voice usage, and enforced allowances match (149 / 299 / 499)
+  // -------------------------------------------------------------------------
+  const customerBillingCfg = toCustomerBillingConfig(config);
+  assert.strictEqual(customerBillingCfg.plans.STARTER.priceUsd, 19);
+  assert.strictEqual(customerBillingCfg.plans.STARTER.voiceMinutes, 149);
+  assert.strictEqual(customerBillingCfg.plans.PRO.priceUsd, 49);
+  assert.strictEqual(customerBillingCfg.plans.PRO.voiceMinutes, 299);
+  assert.strictEqual(customerBillingCfg.plans.BUSINESS.priceUsd, 99);
+  assert.strictEqual(customerBillingCfg.plans.BUSINESS.voiceMinutes, 499);
+  assert.strictEqual(SUBSCRIPTION_PLANS.STARTER.voiceMinutes, 149);
+  assert.strictEqual(SUBSCRIPTION_PLANS.PRO.voiceMinutes, 299);
+  assert.strictEqual(SUBSCRIPTION_PLANS.BUSINESS.voiceMinutes, 499);
+  const serializedFallbackVoice = toCustomerVoiceConfig({ voiceUsage: {} });
+  assert.strictEqual(serializedFallbackVoice.voiceUsage.includedMinutes, 299, 'Default fallback allowance must be 299');
+  console.log('  ✓ 25. Displayed billing/serializer allowances match backend entitlements (149 / 299 / 499)');
+
+  // -------------------------------------------------------------------------
+  // 26. No customer-facing AI call-count limits or stale minute claims in UI pages
+  // -------------------------------------------------------------------------
+  const billingSrc = fs.readFileSync(path.join(process.cwd(), 'client/src/pages/Billing.tsx'), 'utf8');
+  const pricingSrc = fs.readFileSync(path.join(process.cwd(), 'client/src/pages/Pricing.tsx'), 'utf8');
+  const faqSrc = fs.readFileSync(path.join(process.cwd(), 'client/src/pages/FAQ.tsx'), 'utf8');
+  for (const [label, src] of [
+    ['Billing.tsx', billingSrc],
+    ['Pricing.tsx', pricingSrc],
+    ['FAQ.tsx', faqSrc],
+  ] as const) {
+    assert.ok(!/\b(?:5|20|50|100)\s+AI\s+calls?\b/i.test(src), `${label} must not advertise AI call-count limits`);
+    assert.ok(!/AI\s+Calls\s*\/\s*mo(?:nth)?/i.test(src), `${label} must not show AI Calls/month`);
+    assert.ok(!/Active\s*\([^)]*calls\)/i.test(src), `${label} must not show Active (... calls)`);
+    assert.ok(!/Starter:\s*50\s*min|Pro:\s*200\s*min|Business:\s*500\s*min/i.test(src), `${label} must not contain stale 50/200/500 minute copy`);
+  }
+  assert.ok(pricingSrc.includes('Starter: 149 min, Pro: 299 min, Business: 499 min'));
+  assert.ok(billingSrc.includes('AI voice minutes per month'));
+  assert.ok(faqSrc.includes('149 AI voice minutes per month') && faqSrc.includes('299 AI voice minutes per month') && faqSrc.includes('499 AI voice minutes per month'));
+  console.log('  ✓ 26. Customer-facing Pricing, Billing, and FAQ pages show voice minutes only with zero call-count claims');
+
+  // -------------------------------------------------------------------------
+  // 27. Existing subscription renewal/scheduled-cancel preserves usage without reset
+  // -------------------------------------------------------------------------
+  const orgPreserve = await createTestOrg('preserve_usage');
+  await CreemBillingService.handleWebhookEvent({
+    id: `evt_act_pres_${Date.now()}`,
+    eventType: 'subscription.active',
+    object: {
+      id: `sub_pres_${Date.now()}`,
+      customer: { id: `cus_pres_${Date.now()}` },
+      current_period_start_date: new Date(Date.now() - 86400000).toISOString(),
+      current_period_end_date: new Date(Date.now() + 29 * 86400000).toISOString(),
+      metadata: { organization_id: orgPreserve.organizationId, plan_tier: 'PRO' },
+    },
+  });
+  await db.execute(
+    `INSERT INTO voice_call_records (
+       id, organization_id, provider, provider_call_id, caller_phone, direction,
+       started_at, ended_at, duration_seconds, duration_minutes, status, outcome,
+       counted_for_limit, created_at
+     ) VALUES ($1, $2, 'mock', $3, '+15551234567', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1800, 30.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
+    [uuidv4(), orgPreserve.organizationId, `call_pres_${Date.now()}`]
+  );
+  await CreemBillingService.handleWebhookEvent({
+    id: `evt_sched_cancel_${Date.now()}`,
+    eventType: 'subscription.scheduled_cancel',
+    object: {
+      id: `sub_pres_${Date.now()}`,
+      metadata: { organization_id: orgPreserve.organizationId },
+    },
+  });
+  const usageAfterScheduleCancel = await VoiceService.getVoiceUsage(orgPreserve.organizationId);
+  assert.strictEqual(usageAfterScheduleCancel.usedMinutes, 30, 'Scheduled cancel must preserve existing usage without reset');
+  assert.strictEqual(usageAfterScheduleCancel.includedMinutes, 299, 'Pro allowance remains 299 minutes until period end');
+  console.log('  ✓ 27. Scheduled cancel and billing lifecycle preserve existing voice-minute usage');
+
   console.log('\n================================================================');
-  console.log('  All 24 Trial, Voice Limits & Booking Tests Passed Successfully!');
+  console.log('  All 27 Trial, Voice Limits & Booking Tests Passed Successfully!');
   console.log('================================================================\n');
 }
 

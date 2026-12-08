@@ -36,7 +36,7 @@ export const Pricing: React.FC = () => {
     },
     {
       q: 'What happens when my included minutes run out?',
-      a: 'Usage is subject to the monthly included voice allowance (Starter: 50 min, Pro: 200 min, Business: 500 min). All plans feature strict usage caps with zero surprise charges or automated overage fees. When your monthly allowance is reached, voice sessions are safely paused until the next billing cycle or until you upgrade your plan.',
+      a: 'Usage is subject to the monthly included voice allowance (Starter: 149 min, Pro: 299 min, Business: 499 min). All plans feature strict usage caps with zero surprise charges or automated overage fees. When your monthly allowance is reached, voice sessions are safely paused until the next billing cycle or until you upgrade your plan.',
     },
     {
       q: 'Does ONCEClic support appointment booking?',
@@ -360,7 +360,7 @@ export const Pricing: React.FC = () => {
             <div>
               <h3 className="text-sm font-bold text-white">Strict Allowance Policy</h3>
               <p className="text-xs text-slate-300 mt-0.5">
-                Every plan includes a generous browser voice allowance (Starter: 50 min, Pro: 200 min, Business: 500 min).
+                Every plan includes a generous browser voice allowance (Starter: 149 min, Pro: 299 min, Business: 499 min).
               </p>
               <p className="text-[11px] text-slate-400 mt-1">
                 Usage is strictly capped at your plan's included allowance with zero automated overage charges. When minutes are exhausted, sessions pause safely until your next billing date or plan upgrade.
