@@ -17,7 +17,9 @@ import { ResendEmailService } from '../server/src/services/ResendEmailService';
 import appointmentRoutes from '../server/src/routes/appointmentRoutes';
 import publicChatRoutes from '../server/src/routes/publicChatRoutes';
 import voiceRoutes from '../server/src/routes/voiceRoutes';
-import { SubscriptionStatus, KnowledgeSourceType } from '@onceclic/shared';
+import { EventEmitter } from 'events';
+import { SubscriptionStatus, KnowledgeSourceType, AuditAction } from '@onceclic/shared';
+import { registerGracefulShutdown } from '../server/src/index';
 import { KnowledgeService } from '../server/src/services/KnowledgeService';
 import { DeepgramVoiceClient } from '../client/src/utils/deepgramVoiceClient';
 import { VoiceSessionReconciliationWorker } from '../server/src/services/voice/VoiceSessionReconciliationWorker';
@@ -3610,7 +3612,7 @@ export async function runDeepgramVoiceAgentTests() {
     assert.strictEqual(turn2.toolExecuted, undefined, 'Must STILL not invoke availability until a service is selected');
     assert.ok(
       turn2.assistantText!.toLowerCase().includes('which of our services') ||
-        turn2.assistantText!.toLowerCase().includes('which service'),
+      turn2.assistantText!.toLowerCase().includes('which service'),
       `Must continue asking which service, got: ${turn2.assistantText}`
     );
     assert.strictEqual(
@@ -6848,7 +6850,7 @@ export async function runDeepgramVoiceAgentTests() {
     assert.strictEqual(t2.toolExecuted, undefined, 'Availability check without service/date must NOT call calendar tool');
     assert.ok(
       t2.assistantText!.includes('Modern Hairstyle') &&
-        t2.assistantText!.toLowerCase().includes('open appointment slots'),
+      t2.assistantText!.toLowerCase().includes('open appointment slots'),
       `Follow-up availability check without service must guide caller with real options once without repeating t1, got: ${t2.assistantText}`
     );
     assert.notStrictEqual(t2.assistantText, t1.assistantText);
@@ -7089,7 +7091,7 @@ export async function runDeepgramVoiceAgentTests() {
     assert.strictEqual(r2.toolExecuted, undefined, '"Which load is free?" without service must not call calendar');
     assert.ok(
       r2.assistantText!.includes('Modern Hairstyle') &&
-        r2.assistantText!.toLowerCase().includes('open appointment slots'),
+      r2.assistantText!.toLowerCase().includes('open appointment slots'),
       `Second turn asking availability without service must progress without repeating r1, got: ${r2.assistantText}`
     );
     assert.notStrictEqual(r2.assistantText, r1.assistantText);
@@ -7445,7 +7447,7 @@ export async function runDeepgramVoiceAgentTests() {
       assert.strictEqual(client.getStatus(), 'listening', 'Listening must resume after non-abort backend error');
       assert.ok(
         client.getDiagnostics().lastError?.toLowerCase().includes('connection issue') &&
-          statusEvents.some((e) => e.status === 'listening' && Boolean(e.error)),
+        statusEvents.some((e) => e.status === 'listening' && Boolean(e.error)),
         'Recoverable error status must be surfaced while resuming listening cleanly'
       );
 
@@ -7680,7 +7682,7 @@ export async function runDeepgramVoiceAgentTests() {
       assert.strictEqual(toolCalls167, 0, 'Availability tool must NOT run when service has no genuine ID');
       assert.ok(
         availRes167.assistantText!.toLowerCase().includes('contact') &&
-          availRes167.assistantText!.toLowerCase().includes('broken config studio'),
+        availRes167.assistantText!.toLowerCase().includes('broken config studio'),
         `Expected business-contact configuration error, got: ${availRes167.assistantText}`
       );
 
@@ -7694,7 +7696,7 @@ export async function runDeepgramVoiceAgentTests() {
       assert.strictEqual(toolCalls167, 0, 'Booking/availability tools must NOT run when service has no genuine ID');
       assert.ok(
         bookRes167.assistantText!.toLowerCase().includes('contact') &&
-          !bookRes167.assistantText!.toLowerCase().includes('confirmed'),
+        !bookRes167.assistantText!.toLowerCase().includes('confirmed'),
         `Must refuse booking with contact-business error, got: ${bookRes167.assistantText}`
       );
     } finally {
@@ -9245,7 +9247,7 @@ export async function runDeepgramVoiceAgentTests() {
     assert.strictEqual(pickFirstDead.toolExecuted, undefined);
     assert.ok(
       pickFirstDead.assistantText!.toLowerCase().includes('no longer available') &&
-        pickFirstDead.assistantText!.includes('Dental Cleaning'),
+      pickFirstDead.assistantText!.includes('Dental Cleaning'),
       `Must notify that Dental Cleaning is no longer available, got: ${pickFirstDead.assistantText}`
     );
 
@@ -9303,7 +9305,7 @@ export async function runDeepgramVoiceAgentTests() {
     assert.strictEqual(midDeactTurn.toolExecuted, undefined, 'Must not run availability for newly deactivated service');
     assert.ok(
       midDeactTurn.assistantText!.toLowerCase().includes('no longer available') &&
-        midDeactTurn.assistantText!.includes('Simple Hair Styles'),
+      midDeactTurn.assistantText!.includes('Simple Hair Styles'),
       `Must explain deactivated service and offer remaining active services, got: ${midDeactTurn.assistantText}`
     );
     const stateAfterMidDeact = ModularVoiceService.getCallBookingState(org180Id, sess180b.callId!);
@@ -9436,7 +9438,7 @@ export async function runDeepgramVoiceAgentTests() {
     assert.strictEqual(tSwitchAmbOther.toolExecuted, undefined, 'Must not guess between multiple other services');
     assert.ok(
       tSwitchAmbOther.assistantText!.includes('Simple Hair Styles') &&
-        tSwitchAmbOther.assistantText!.includes('Teeth Whitening'),
+      tSwitchAmbOther.assistantText!.includes('Teeth Whitening'),
       `Must ask clarification listing the other services, got: ${tSwitchAmbOther.assistantText}`
     );
     console.log('  -> PASS: All service switch flows update metadata, clear stale times, and re-fetch availability cleanly');
@@ -10174,17 +10176,17 @@ export async function runDeepgramVoiceAgentTests() {
         organizationTimezone: 'America/New_York',
         ...(withIntake
           ? {
-              intake: {
-                customerName: 'Nadia Karim',
-                customerEmail: 'nadia.karim@example.com',
-                serviceId: rangeSvcId,
-                serviceName: 'Deep Tissue Massage',
-                durationMinutes: 30,
-                preferredDate: rangeDateStr,
-                consentAccepted: true,
-                consentAcceptedAt: new Date().toISOString(),
-              },
-            }
+            intake: {
+              customerName: 'Nadia Karim',
+              customerEmail: 'nadia.karim@example.com',
+              serviceId: rangeSvcId,
+              serviceName: 'Deep Tissue Massage',
+              durationMinutes: 30,
+              preferredDate: rangeDateStr,
+              consentAccepted: true,
+              consentAcceptedAt: new Date().toISOString(),
+            },
+          }
           : {}),
       });
       assert.ok(s.allowed && s.sessionTicket, `${tag}: range session must start`);
@@ -10388,7 +10390,7 @@ export async function runDeepgramVoiceAgentTests() {
     );
     assert.ok(
       rNoMatch.assistantText!.toLowerCase().includes('outside your requested range') &&
-        rNoMatch.assistantText!.includes('9:00 AM'),
+      rNoMatch.assistantText!.includes('9:00 AM'),
       `Must clearly identify genuine alternatives fall outside requested range (got: ${rNoMatch.assistantText})`
     );
 
@@ -10415,6 +10417,961 @@ export async function runDeepgramVoiceAgentTests() {
     console.log('  -> PASS: All 7 availability time-range & timezone scenarios passed (Tests 187-193)');
   }
 
+  // --------------------------------------------------------------------------
+  // Tests 194-198: Global Automatic Booking Confirmation, State Preservation,
+  // Turn Recovery & General-Question Intent Protection
+  // --------------------------------------------------------------------------
+  {
+    console.log('\nTests 194-198: Verifying automatic confirmation, post-commit latency, timeout/barge-in recovery, status queries, general questions, & failures...');
+
+    // Fixture Tenant 1 (America/New_York, native calendar, NO popularity info in KB)
+    const t1Reg = await AuthService.register({
+      email: `confirm_t1_${Date.now()}@example.com`,
+      password: 'Password123!',
+      fullName: 'Tenant One Owner',
+      businessName: 'Lumina Skin Studio',
+    });
+    const t1Id = t1Reg.organization!.id;
+    const t1SvcId = `srv_t1_${uuidv4().slice(0, 8)}`;
+    const t1Svc2Id = `srv_t1b_${uuidv4().slice(0, 8)}`;
+    const targetBookDateStr = '2027-02-17'; // Wednesday
+
+    await db.execute(
+      `UPDATE organizations SET timezone = 'America/New_York', business_type = 'clinic', address = '410 Madison Ave, Suite 300' WHERE id = $1`,
+      [t1Id]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1, business_hours = $2 WHERE organization_id = $3`,
+      [
+        JSON.stringify([
+          { id: t1SvcId, name: 'Microderm Polish', price: 85, durationMinutes: 30, isActive: true },
+          { id: t1Svc2Id, name: 'Hydra Calm Mask', price: 65, durationMinutes: 30, isActive: true },
+        ]),
+        JSON.stringify([{ dayOfWeek: 3, openTime: '10:00', closeTime: '17:00', isClosed: false }]),
+        t1Id,
+      ]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [t1Id]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 3, '10:00', '17:00', 30, 0, TRUE)`,
+      [uuidv4(), t1Id]
+    );
+
+    // Fixture Tenant 2 (Europe/London, KB explicitly mentions popular service)
+    const t2Reg = await AuthService.register({
+      email: `confirm_t2_${Date.now()}@example.com`,
+      password: 'Password123!',
+      fullName: 'Tenant Two Owner',
+      businessName: 'Thames Botanical Spa',
+    });
+    const t2Id = t2Reg.organization!.id;
+    const t2SvcId = `srv_t2_${uuidv4().slice(0, 8)}`;
+    await db.execute(
+      `UPDATE organizations SET timezone = 'Europe/London', business_type = 'salon', address = '22 Baker Street, London' WHERE id = $1`,
+      [t2Id]
+    );
+    await db.execute(
+      `UPDATE business_settings SET services = $1, business_hours = $2 WHERE organization_id = $3`,
+      [
+        JSON.stringify([{ id: t2SvcId, name: 'Deep Scalp Ritual', price: 110, durationMinutes: 45, isActive: true }]),
+        JSON.stringify([{ dayOfWeek: 3, openTime: '09:00', closeTime: '17:00', isClosed: false }]),
+        t2Id,
+      ]
+    );
+    await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [t2Id]);
+    await db.execute(
+      `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+       VALUES ($1, $2, 3, '09:00', '17:00', 45, 0, TRUE)`,
+      [uuidv4(), t2Id]
+    );
+    await db.execute(
+      `INSERT INTO knowledge_chunks (id, organization_id, source_type, chunk_content, created_at)
+       VALUES ($1, $2, 'FAQ', $3, CURRENT_TIMESTAMP)`,
+      [uuidv4(), t2Id, 'Our Deep Scalp Ritual is our most popular service and includes a 45 minute aromatherapy treatment.']
+    );
+
+    // Test 197a: General questions during active pendingIntent='BOOKING' stay grounded and preserve state
+    const sess194 = await DeepgramVoiceAgentService.createSessionTicket({
+      organizationId: t1Id,
+      isGuest: true,
+      organizationTimezone: 'America/New_York',
+      intake: {
+        customerName: 'Zainab Farooq',
+        customerEmail: 'zainab.farooq@example.com',
+        serviceId: t1SvcId,
+        serviceName: 'Microderm Polish',
+        durationMinutes: 30,
+        preferredDate: targetBookDateStr,
+        consentAccepted: true,
+        consentAcceptedAt: new Date().toISOString(),
+      },
+    });
+    assert.ok(sess194.allowed && sess194.sessionTicket && sess194.callId);
+
+    const gHow = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: 'How are you?',
+      clientTurnId: 't194_how',
+    });
+    assert.strictEqual(gHow.success, true);
+    assert.ok(!gHow.assistantText!.toLowerCase().includes('which service'), 'Must not ask for service on "How are you?"');
+
+    const gWho = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: 'Who created you?',
+      clientTurnId: 't194_who',
+    });
+    assert.strictEqual(gWho.success, true);
+    assert.ok(gWho.assistantText!.toLowerCase().includes('luna') && gWho.assistantText!.toLowerCase().includes('onceclic'));
+
+    const gPopT1 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: 'Which service is most popular?',
+      clientTurnId: 't194_pop1',
+    });
+    assert.strictEqual(gPopT1.success, true);
+    assert.ok(
+      gPopT1.assistantText!.toLowerCase().includes('has not provided') || gPopT1.assistantText!.toLowerCase().includes('not provided'),
+      `Tenant 1 without popularity KB must not invent a popular service (got: ${gPopT1.assistantText})`
+    );
+
+    const gPrice = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: 'How much does this service cost?',
+      clientTurnId: 't194_price',
+    });
+    assert.strictEqual(gPrice.success, true);
+    assert.ok(gPrice.assistantText!.includes('$85') && gPrice.assistantText!.includes('Microderm Polish'));
+
+    const gAddr = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: 'Where are you located?',
+      clientTurnId: 't194_addr',
+    });
+    assert.strictEqual(gAddr.success, true);
+    assert.ok(gAddr.assistantText!.includes('410 Madison Ave'));
+
+    // Tenant 2 KB answers popularity truthfully and remains isolated from Tenant 1
+    const sessT2 = await DeepgramVoiceAgentService.createSessionTicket({
+      organizationId: t2Id,
+      isGuest: true,
+      organizationTimezone: 'Europe/London',
+      intake: {
+        customerName: 'Arthur Pendelton',
+        customerEmail: 'arthur@example.co.uk',
+        serviceId: t2SvcId,
+        serviceName: 'Deep Scalp Ritual',
+        durationMinutes: 45,
+        consentAccepted: true,
+        consentAcceptedAt: new Date().toISOString(),
+      },
+    });
+    const gPopT2 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sessT2.sessionTicket!,
+      userTranscript: 'Which service is most popular?',
+      clientTurnId: 't197_t2_pop',
+    });
+    assert.strictEqual(gPopT2.success, true);
+    assert.ok(gPopT2.assistantText!.includes('Deep Scalp Ritual') && !gPopT2.assistantText!.includes('Microderm Polish'));
+
+    // Continue booking flow seamlessly on Tenant 1 after general questions
+    const pickSlot194 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: 'I want 3:00 PM please',
+      clientTurnId: 't194_slot',
+    });
+    assert.strictEqual(pickSlot194.success, true);
+    assert.strictEqual(ModularVoiceService.getCallBookingState(t1Id, sess194.callId!)?.timeStr, '3:00 PM');
+
+    // Test 194: Explicit "Yes" triggers immediate concise confirmation without raw UUID & non-blocking email dispatch
+    const origSendEmail194 = ResendEmailService.sendEmail;
+    let delayedEmailCount194 = 0;
+    ResendEmailService.sendEmail = async () => {
+      await new Promise((r) => setTimeout(r, 80));
+      delayedEmailCount194++;
+      return { success: true, id: `sim_194_${delayedEmailCount194}` };
+    };
+    let confirmedApptId194 = '';
+    try {
+      const confirmRes194 = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: sess194.sessionTicket!,
+        userTranscript: 'Yes.',
+        clientTurnId: 't194_confirm_yes',
+      });
+      assert.strictEqual(confirmRes194.success, true);
+      assert.strictEqual(confirmRes194.toolExecuted, 'book_appointment');
+      assert.strictEqual(confirmRes194.toolResult?.success, true);
+      assert.ok(confirmRes194.toolResult?.appointmentId);
+      confirmedApptId194 = confirmRes194.toolResult.appointmentId;
+      assert.strictEqual(confirmRes194.confirmedBooking?.appointmentId, confirmedApptId194);
+      assert.ok(
+        confirmRes194.assistantText!.includes('Microderm Polish') &&
+        confirmRes194.assistantText!.includes('3:00 PM') &&
+        confirmRes194.assistantText!.toLowerCase().includes('confirmed'),
+        `Confirmation must state service, time, and confirmed status (got: ${confirmRes194.assistantText})`
+      );
+      assert.ok(
+        !confirmRes194.assistantText!.includes(confirmedApptId194),
+        'Confirmation TTS text must NEVER speak raw UUID aloud'
+      );
+      await AppointmentService.flushPostBookingDispatches();
+      assert.strictEqual(delayedEmailCount194, 2, 'Deferred customer + owner confirmation emails both completed after commit');
+    } finally {
+      ResendEmailService.sendEmail = origSendEmail194;
+    }
+
+    // Test 195: Repeated "Yes.", vague repeat, AND post-restart recoverOnly cache/DB recovery create ZERO duplicates
+    const repeatYes195 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: 'Yes.',
+      clientTurnId: 't195_repeat_yes',
+    });
+    assert.strictEqual(repeatYes195.toolExecuted, undefined, 'Repeated "Yes." must NOT call book_appointment again');
+    assert.ok(repeatYes195.assistantText!.toLowerCase().includes('already confirmed'));
+
+    // Simulate cache retry with same clientTurnId AND cold cache DB recovery
+    const retryTurn195 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: '',
+      clientTurnId: 't194_confirm_yes',
+      recoverOnly: true,
+    });
+    assert.strictEqual(retryTurn195.success, true);
+    assert.strictEqual(retryTurn195.toolResult?.appointmentId, confirmedApptId194);
+
+    // Clear in-memory caches to simulate server restart, then recoverOnly + booking-status query
+    (ModularVoiceService as any).completedTurnIdsCache.delete(`${t1Id}:${sess194.callId}`);
+    (ModularVoiceService as any).confirmedSessions.delete(`${t1Id}:${sess194.callId}`);
+    (ModularVoiceService as any).callBookingState.delete(`${t1Id}:${sess194.callId}`);
+
+    const coldRecover195 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: '',
+      clientTurnId: 't194_confirm_yes',
+      recoverOnly: true,
+    });
+    assert.strictEqual(coldRecover195.success, true);
+    assert.strictEqual(coldRecover195.toolResult?.appointmentId, confirmedApptId194);
+    assert.ok(!coldRecover195.assistantText!.includes(confirmedApptId194));
+
+    // Test 196: Booking-status questions use real committed DB appointment and never ask "Which service would you like to book?"
+    for (const [idx, q] of [
+      'Is my appointment booked?',
+      'What time is my appointment?',
+      'What service did I book?',
+      'Can you repeat my appointment details?',
+    ].entries()) {
+      const statusResp = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: sess194.sessionTicket!,
+        userTranscript: q,
+        clientTurnId: `t196_status_${idx}`,
+      });
+      assert.strictEqual(statusResp.success, true);
+      assert.strictEqual(statusResp.toolExecuted, undefined, `Status query "${q}" must not execute booking tool`);
+      assert.ok(
+        !statusResp.assistantText!.toLowerCase().includes('which service'),
+        `Status query "${q}" must NEVER trigger missing-service prompt (got: ${statusResp.assistantText})`
+      );
+      assert.ok(
+        statusResp.assistantText!.includes('Microderm Polish') && statusResp.assistantText!.includes('3:00 PM'),
+        `Status query "${q}" must cite committed appointment details (got: ${statusResp.assistantText})`
+      );
+    }
+
+    // General questions AFTER confirmed state still work & preserve confirmed state
+    const postConfirmServices = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: 'What services do you offer?',
+      clientTurnId: 't197_post_services',
+    });
+    assert.strictEqual(postConfirmServices.success, true);
+    assert.ok(postConfirmServices.assistantText!.includes('Microderm Polish'));
+    assert.strictEqual(postConfirmServices.confirmedBooking?.appointmentId, confirmedApptId194);
+
+    // Client-side ambient StartOfTurn non-abort + timeout idempotent recovery
+    {
+      const savedWinFetch = (globalThis as any).window?.fetch;
+      const savedGlobFetch = global.fetch;
+      const mockCtx = new MockAudioContext();
+      let reqCount = 0;
+      let releaseFirst!: (v: any) => void;
+      const clientMockFetch = async (_u: any, init: any) => {
+        reqCount++;
+        const parsed = JSON.parse(init.body);
+        if (reqCount === 1) {
+          assert.strictEqual(parsed.recoverOnly, undefined);
+          return new Promise((resolve) => {
+            releaseFirst = resolve;
+          });
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            responseId: 'resp_recovered_booking_195',
+            assistantText: 'Your Microderm Polish appointment is confirmed for Wednesday, February 17th at 3:00 PM.',
+            audioBase64: Buffer.from(createPcmChunk(0.2)).toString('base64'),
+            sampleRate: 24000,
+            callEnded: false,
+            toolExecuted: 'book_appointment',
+            toolResult: { success: true, appointmentId: confirmedApptId194 },
+            confirmedBooking: {
+              appointmentId: confirmedApptId194,
+              serviceName: 'Microderm Polish',
+              displayDate: 'Wednesday, February 17th',
+              timeStr: '3:00 PM',
+              status: 'CONFIRMED',
+            },
+          }),
+        } as any;
+      };
+      if ((globalThis as any).window) (globalThis as any).window.fetch = clientMockFetch;
+      global.fetch = clientMockFetch as any;
+      try {
+        const dgClient = new DeepgramVoiceClient({
+          deepgramToken: 'tok_rec_195',
+          sessionTicket: sess194.sessionTicket!,
+          sttWsUrl: 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000',
+        });
+        (dgClient as any).audioContext = mockCtx;
+
+        const firstPromise = dgClient.submitFinalTranscript('Yes.');
+        const capturedTurnId = (dgClient as any).activeTurnToken as string;
+
+        // Ambient StartOfTurn while NO audio is playing must NOT abort the pending booking turn!
+        await (dgClient as any).handleServerEvent({
+          type: 'TurnInfo',
+          event: 'StartOfTurn',
+          turn_index: 99,
+        });
+        assert.strictEqual((dgClient as any).isSubmittingTurn, true, 'Ambient StartOfTurn must not abort in-flight booking request');
+
+        releaseFirst({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            responseId: 'resp_first_booking_195',
+            assistantText: 'Your Microderm Polish appointment is confirmed for Wednesday, February 17th at 3:00 PM.',
+            audioBase64: Buffer.from(createPcmChunk(0.2)).toString('base64'),
+            sampleRate: 24000,
+            callEnded: false,
+            toolExecuted: 'book_appointment',
+            toolResult: { success: true, appointmentId: confirmedApptId194 },
+          }),
+        });
+        const firstDone = await firstPromise;
+        assert.strictEqual(firstDone?.responseId, 'resp_first_booking_195');
+        assert.strictEqual(mockCtx.createdSources.length, 1);
+
+        // recoverTurn retrieves response cleanly without duplicating playback for an already-announced booking ID
+        const recResult = await dgClient.recoverTurn(capturedTurnId, 'Yes.');
+        assert.strictEqual(recResult?.responseId, 'resp_recovered_booking_195');
+        assert.strictEqual(mockCtx.createdSources.length, 1, 'Already-announced booking confirmation must not play a second time');
+      } finally {
+        if ((globalThis as any).window) (globalThis as any).window.fetch = savedWinFetch;
+        global.fetch = savedGlobFetch;
+      }
+    }
+
+    // Verify strictly 1 appointment exists for sess194, then test explicit second-appointment request
+    const apptsBeforeNew = await db.query<any>(
+      'SELECT id FROM appointments WHERE organization_id = $1 AND conversation_id = $2',
+      [t1Id, sess194.callId]
+    );
+    assert.strictEqual(apptsBeforeNew.rows.length, 1, 'Exactly one appointment must exist before explicit new booking request');
+
+    const askSecond195 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: 'Book another appointment for Hydra Calm Mask on February 17, 2027 at 4:00 PM',
+      clientTurnId: 't195_second_ask',
+    });
+    assert.strictEqual(askSecond195.success, true);
+    assert.strictEqual(askSecond195.toolExecuted, 'check_calendar_availability', 'New appointment must check availability and ask confirmation first');
+    const confirmSecond195 = await ModularVoiceService.handleVoiceTurn({
+      sessionTicket: sess194.sessionTicket!,
+      userTranscript: 'Yes, confirm it',
+      clientTurnId: 't195_second_yes',
+    });
+    assert.strictEqual(confirmSecond195.toolExecuted, 'book_appointment');
+    const apptsAfterSecond = await db.query<any>(
+      'SELECT id FROM appointments WHERE organization_id = $1 AND conversation_id = $2',
+      [t1Id, sess194.callId]
+    );
+    assert.strictEqual(apptsAfterSecond.rows.length, 2, 'Explicit second appointment request + explicit confirmation creates second row cleanly');
+
+    // Test 198: Failure handling — DB error / conflict never speaks success; email + GCal failure preserves committed booking
+    {
+      const sessFail = await DeepgramVoiceAgentService.createSessionTicket({
+        organizationId: t2Id,
+        isGuest: true,
+        organizationTimezone: 'Europe/London',
+        intake: {
+          customerName: 'Samir Patel',
+          customerEmail: 'samir@example.co.uk',
+          serviceId: t2SvcId,
+          serviceName: 'Deep Scalp Ritual',
+          durationMinutes: 45,
+          preferredDate: targetBookDateStr,
+          consentAccepted: true,
+          consentAcceptedAt: new Date().toISOString(),
+        },
+      });
+      await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: sessFail.sessionTicket!,
+        userTranscript: 'I want 9:45 AM',
+        clientTurnId: 't198_slot',
+      });
+
+      // Mock Resend + Google Calendar active failures
+      await db.execute(
+        `INSERT INTO calendar_connections (id, organization_id, provider, calendar_id, access_token, refresh_token, is_active, created_at, updated_at)
+         VALUES ($1, $2, 'GOOGLE_CALENDAR', 'primary', 'mock_tok', 'mock_ref', TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+        [uuidv4(), t2Id]
+      );
+      const origResend198 = ResendEmailService.sendEmail;
+      const origGcal198 = IntegrationService.createGoogleCalendarEvent;
+      ResendEmailService.sendEmail = async () => ({ success: false, error: 'Simulated Resend outage' });
+      IntegrationService.createGoogleCalendarEvent = async () => ({ success: false, error: 'Simulated GCal 503' });
+      try {
+        const bookWithSideEffectFailures = await ModularVoiceService.handleVoiceTurn({
+          sessionTicket: sessFail.sessionTicket!,
+          userTranscript: 'Yes please confirm it',
+          clientTurnId: 't198_ok_despite_side_effects',
+        });
+        assert.strictEqual(bookWithSideEffectFailures.success, true);
+        assert.strictEqual(bookWithSideEffectFailures.toolExecuted, 'book_appointment');
+        assert.strictEqual(bookWithSideEffectFailures.toolResult?.success, true);
+        assert.ok(bookWithSideEffectFailures.assistantText!.toLowerCase().includes('confirmed'));
+        await AppointmentService.flushPostBookingDispatches();
+        const savedT2 = await AppointmentService.getAppointmentById(t2Id, bookWithSideEffectFailures.toolResult.appointmentId);
+        assert.strictEqual(savedT2?.status, 'CONFIRMED', 'Email & GCal failure must never invalidate committed appointment');
+        assert.strictEqual(savedT2?.calendarSyncStatus, 'FAILED', 'External sync failure recorded cleanly on appointment');
+      } finally {
+        ResendEmailService.sendEmail = origResend198;
+        IntegrationService.createGoogleCalendarEvent = origGcal198;
+      }
+
+      // Conflict / DB error must NEVER claim confirmation
+      const sessConflict = await DeepgramVoiceAgentService.createSessionTicket({
+        organizationId: t2Id,
+        isGuest: true,
+        organizationTimezone: 'Europe/London',
+        intake: {
+          customerName: 'Lena Brooks',
+          customerEmail: 'lena@example.co.uk',
+          serviceId: t2SvcId,
+          serviceName: 'Deep Scalp Ritual',
+          durationMinutes: 45,
+          preferredDate: targetBookDateStr,
+          consentAccepted: true,
+          consentAcceptedAt: new Date().toISOString(),
+        },
+      });
+      await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: sessConflict.sessionTicket!,
+        userTranscript: 'I want 10:30 AM',
+        clientTurnId: 't198_conflict_pick',
+      });
+      // Occupy 10:30 AM before confirmation so confirmation Turn hits live conflict
+      await AppointmentService.bookAppointment({
+        organizationId: t2Id,
+        serviceId: t2SvcId,
+        serviceName: 'Deep Scalp Ritual',
+        customerName: 'Earlier Blocker',
+        customerEmail: 'blocker198@example.co.uk',
+        startTime: `${targetBookDateStr}T10:30:00.000Z`,
+        endTime: `${targetBookDateStr}T11:15:00.000Z`,
+        source: 'MANUAL',
+      });
+      const conflictResp = await ModularVoiceService.handleVoiceTurn({
+        sessionTicket: sessConflict.sessionTicket!,
+        userTranscript: 'Yes',
+        clientTurnId: 't198_conflict_yes',
+      });
+      assert.strictEqual(conflictResp.success, true);
+      assert.ok(
+        !conflictResp.assistantText!.toLowerCase().includes('is confirmed') &&
+        conflictResp.assistantText!.toLowerCase().includes('no longer available'),
+        `Conflict on confirmation must NEVER speak false success (got: ${conflictResp.assistantText})`
+      );
+    }
+
+    console.log('  -> PASS: Global auto-confirmation, turn recovery, confirmed state, general questions & failure safety passed (Tests 194-198)');
+
+    // ------------------------------------------------------------------------
+    // Tests 199-202 (Audit Fix Verification A–D):
+    //   A. Real NEWER_FINAL_UTTERANCE barge-in recovery + single playback
+    //   B. Real AbortController fetch timeout (didTimeout) recovery
+    //   C. Owner email { success: false } retry + audit logging
+    //   D. Bounded SIGTERM/SIGINT graceful shutdown flush
+    // ------------------------------------------------------------------------
+    {
+      console.log('\nTests 199-202: Verifying real barge-in recovery, real timeout recovery, owner alert retry, & shutdown flush...');
+
+      // ── Test A: Real NEWER_FINAL_UTTERANCE barge-in recovery ──────────────
+      {
+        const sessBarge = await DeepgramVoiceAgentService.createSessionTicket({
+          organizationId: t1Id,
+          isGuest: true,
+          organizationTimezone: 'America/New_York',
+          intake: {
+            customerName: 'Nadia Karim',
+            customerEmail: 'nadia.karim@example.com',
+            serviceId: t1SvcId,
+            serviceName: 'Microderm Polish',
+            durationMinutes: 30,
+            preferredDate: '2027-02-24',
+            consentAccepted: true,
+            consentAcceptedAt: new Date().toISOString(),
+          },
+        });
+        assert.ok(sessBarge.allowed && sessBarge.sessionTicket && sessBarge.callId);
+
+        await ModularVoiceService.handleVoiceTurn({
+          sessionTicket: sessBarge.sessionTicket!,
+          userTranscript: 'I want 2:00 PM please',
+          clientTurnId: 't199_slot',
+        });
+
+        const savedWinFetch = (globalThis as any).window?.fetch;
+        const savedGlobFetch = global.fetch;
+        const mockCtxA = new MockAudioContext();
+        const assistantTranscriptsA: string[] = [];
+        const recoverCallsA: string[] = [];
+        let dgA!: DeepgramVoiceClient;
+        let slowTurnPromiseA: Promise<void> | null = null;
+        let bookingRequestStartedResolve!: () => void;
+        const bookingRequestStarted = new Promise<void>((r) => {
+          bookingRequestStartedResolve = r;
+        });
+
+        const bargeFetch = async (_u: any, init: any) => {
+          const body = JSON.parse(init.body);
+          if (body.recoverOnly) {
+            recoverCallsA.push(body.clientTurnId);
+          }
+          if (body.userTranscript === 'What is your address?') {
+            assert.strictEqual(
+              (dgA as any).abortedTurnsForRecovery.size,
+              1,
+              'abortedTurnsForRecovery must preserve interrupted turn across NEWER_FINAL_UTTERANCE handleBargeIn'
+            );
+          }
+          const execPromise = (async () => {
+            const turnPromise = ModularVoiceService.handleVoiceTurn({
+              sessionTicket: body.sessionTicket,
+              userTranscript: body.userTranscript || '',
+              clientTurnId: body.clientTurnId,
+              recoverOnly: Boolean(body.recoverOnly),
+            });
+            if (body.clientTurnId && !body.recoverOnly && body.userTranscript === 'Yes.') {
+              bookingRequestStartedResolve();
+            }
+            const res = await turnPromise;
+            if (body.clientTurnId && !body.recoverOnly && body.userTranscript === 'Yes.') {
+              await new Promise((r) => setTimeout(r, 60));
+            }
+            return res;
+          })();
+          if (body.userTranscript === 'Yes.' && !body.recoverOnly) {
+            slowTurnPromiseA = execPromise.then(() => undefined);
+          }
+
+          return await new Promise<any>((resolve, reject) => {
+            const abortHandler = () => {
+              const err: any = new Error('The operation was aborted.');
+              err.name = 'AbortError';
+              reject(err);
+            };
+            if (init.signal?.aborted) {
+              abortHandler();
+              return;
+            }
+            init.signal?.addEventListener('abort', abortHandler, { once: true });
+            execPromise.then(
+              (result) => {
+                init.signal?.removeEventListener('abort', abortHandler);
+                resolve({
+                  ok: true,
+                  status: 200,
+                  json: async () => result,
+                });
+              },
+              reject
+            );
+          });
+        };
+
+        if ((globalThis as any).window) (globalThis as any).window.fetch = bargeFetch;
+        global.fetch = bargeFetch as any;
+
+        try {
+          dgA = new DeepgramVoiceClient({
+            deepgramToken: 'tok_barge_199',
+            sessionTicket: sessBarge.sessionTicket!,
+            sttWsUrl: 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000',
+            onTranscript: (role, text, id) => {
+              if (role === 'assistant' && text && !id?.startsWith('interim_')) {
+                assistantTranscriptsA.push(text);
+              }
+            },
+          });
+          (dgA as any).audioContext = mockCtxA;
+
+          const confirmPromiseA = (dgA as any).processFinalizedUtterance('Yes.');
+          await bookingRequestStarted;
+          await new Promise((r) => setTimeout(r, 15));
+
+          // Trigger a real NEWER_FINAL_UTTERANCE barge-in while Turn 1 ("Yes.") HTTP response is still in flight
+          const secondTurnA = await (dgA as any).processFinalizedUtterance('What is your address?');
+          await slowTurnPromiseA;
+          await confirmPromiseA;
+
+          assert.ok(secondTurnA && secondTurnA.success, 'Second turn should complete cleanly after server queue');
+          assert.ok(recoverCallsA.length >= 1, `Expected automatic recoverTurn call after NEWER_FINAL_UTTERANCE abort, got ${recoverCallsA.length}`);
+
+          const apptsA = await db.query<any>(
+            'SELECT id, service_name FROM appointments WHERE organization_id = $1 AND conversation_id = $2',
+            [t1Id, sessBarge.callId]
+          );
+          assert.strictEqual(apptsA.rows.length, 1, 'Exactly one appointment must exist after barge-in + recovery');
+          const confirmedIdA = apptsA.rows[0].id;
+
+          const confirmSpokenA = assistantTranscriptsA.filter(
+            (t) => t.toLowerCase().includes('confirmed') && t.includes('Microderm Polish') && t.includes('2:00 PM')
+          );
+          assert.strictEqual(
+            confirmSpokenA.length,
+            1,
+            `Confirmation must be announced exactly once after barge-in recovery (got: ${JSON.stringify(assistantTranscriptsA)})`
+          );
+
+          // Calling recoverTurn again must NOT replay confirmation audio or re-announce once announcedBookingIds recorded confirmedIdA
+          const extraRecA = await dgA.recoverTurn(recoverCallsA[0], 'Yes.');
+          assert.strictEqual(extraRecA?.confirmedBooking?.appointmentId, confirmedIdA);
+          const confirmSpokenAfterA = assistantTranscriptsA.filter(
+            (t) => t.toLowerCase().includes('confirmed') && t.includes('Microderm Polish')
+          );
+          assert.strictEqual(confirmSpokenAfterA.length, 1, 'Duplicate recovery must not re-announce booking confirmation');
+          // Turn 2 ("410 Madison Ave") + Turn 1 recovered confirmation = 2 audio chunks total (1 confirmation chunk)
+          assert.strictEqual(mockCtxA.createdSources.length, 2, 'Exactly 1 non-booking reply + 1 confirmation playback expected');
+        } finally {
+          if ((globalThis as any).window) (globalThis as any).window.fetch = savedWinFetch;
+          global.fetch = savedGlobFetch;
+        }
+      }
+
+      // ── Test B: Real AbortController timeout (didTimeout) recovery ────────
+      {
+        const sessTimeout = await DeepgramVoiceAgentService.createSessionTicket({
+          organizationId: t1Id,
+          isGuest: true,
+          organizationTimezone: 'America/New_York',
+          intake: {
+            customerName: 'Tariq Mahmood',
+            customerEmail: 'tariq.mahmood@example.com',
+            serviceId: t1SvcId,
+            serviceName: 'Microderm Polish',
+            durationMinutes: 30,
+            preferredDate: '2027-03-03',
+            consentAccepted: true,
+            consentAcceptedAt: new Date().toISOString(),
+          },
+        });
+        assert.ok(sessTimeout.allowed && sessTimeout.sessionTicket && sessTimeout.callId);
+
+        await ModularVoiceService.handleVoiceTurn({
+          sessionTicket: sessTimeout.sessionTicket!,
+          userTranscript: 'I want 1:00 PM please',
+          clientTurnId: 't200_slot',
+        });
+
+        const savedWinFetch = (globalThis as any).window?.fetch;
+        const savedGlobFetch = global.fetch;
+        const savedSetTimeout = global.setTimeout;
+        const mockCtxB = new MockAudioContext();
+        const transcriptsB: string[] = [];
+        const recoverIdsB: string[] = [];
+
+        // Shorten ONLY the 25000ms fetch timeout timer to 15ms while server work takes 45ms so didTimeout genuinely fires
+        (global as any).setTimeout = ((fn: any, ms?: number, ...args: any[]) => {
+          const adjustedMs = ms === 25000 ? 15 : ms;
+          return savedSetTimeout(fn, adjustedMs, ...args);
+        }) as typeof setTimeout;
+
+        const timeoutFetch = async (_u: any, init: any) => {
+          const body = JSON.parse(init.body);
+          if (body.recoverOnly) {
+            recoverIdsB.push(body.clientTurnId);
+          }
+          const serverWork = (async () => {
+            if (!body.recoverOnly) {
+              await new Promise((r) => savedSetTimeout(r, 45));
+            }
+            return await ModularVoiceService.handleVoiceTurn({
+              sessionTicket: body.sessionTicket,
+              userTranscript: body.userTranscript || '',
+              clientTurnId: body.clientTurnId,
+              recoverOnly: Boolean(body.recoverOnly),
+            });
+          })();
+
+          return await new Promise<any>((resolve, reject) => {
+            const abortHandler = () => {
+              const err: any = new Error('Request timed out');
+              err.name = 'AbortError';
+              reject(err);
+            };
+            if (init.signal?.aborted) {
+              abortHandler();
+              return;
+            }
+            init.signal?.addEventListener('abort', abortHandler, { once: true });
+            serverWork.then(
+              (result) => {
+                init.signal?.removeEventListener('abort', abortHandler);
+                resolve({ ok: true, status: 200, json: async () => result });
+              },
+              reject
+            );
+          });
+        };
+
+        if ((globalThis as any).window) (globalThis as any).window.fetch = timeoutFetch;
+        global.fetch = timeoutFetch as any;
+
+        try {
+          const dgB = new DeepgramVoiceClient({
+            deepgramToken: 'tok_timeout_200',
+            sessionTicket: sessTimeout.sessionTicket!,
+            sttWsUrl: 'wss://api.deepgram.com/v2/listen?model=flux-general-en&encoding=linear16&sample_rate=16000',
+            onTranscript: (role, text, id) => {
+              if (role === 'assistant' && text && !id?.startsWith('interim_')) {
+                transcriptsB.push(text);
+              }
+            },
+          });
+          (dgB as any).audioContext = mockCtxB;
+
+          const resB = await dgB.submitFinalTranscript('Yes, confirm my appointment.');
+          assert.ok(resB && resB.success, 'Real timeout must automatically recover via recoverOnly: true');
+          assert.strictEqual(recoverIdsB.length, 1, 'Exactly one automatic recoverOnly request expected');
+
+          const apptsB = await db.query<any>(
+            'SELECT id FROM appointments WHERE organization_id = $1 AND conversation_id = $2',
+            [t1Id, sessTimeout.callId]
+          );
+          assert.strictEqual(apptsB.rows.length, 1, 'Timeout recovery must result in strictly one appointment row');
+          const apptIdB = apptsB.rows[0].id;
+          assert.strictEqual(resB.confirmedBooking?.appointmentId, apptIdB);
+          assert.ok(
+            !resB.assistantText.includes(apptIdB) &&
+            resB.assistantText.includes('Microderm Polish') &&
+            resB.assistantText.includes('1:00 PM'),
+            `Recovered confirmation must cite service/time without UUID (got: ${resB.assistantText})`
+          );
+          assert.strictEqual(mockCtxB.createdSources.length, 1, 'Confirmation audio must play once on timeout recovery');
+          assert.strictEqual(transcriptsB.length, 1);
+
+          // Duplicate recoverTurn must keep playback count at 1
+          await dgB.recoverTurn(recoverIdsB[0], 'Yes, confirm my appointment.');
+          assert.strictEqual(mockCtxB.createdSources.length, 1, 'Duplicate recoverTurn must not double-play audio');
+        } finally {
+          global.setTimeout = savedSetTimeout;
+          if ((globalThis as any).window) (globalThis as any).window.fetch = savedWinFetch;
+          global.fetch = savedGlobFetch;
+        }
+      }
+
+      // ── Test C: Owner booking alert { success: false } retry & audit log ───
+      {
+        const ownerNotifEmail = `notify_owner_${Date.now()}@example.com`;
+        const ownerReg = await AuthService.register({
+          email: `owner_acct_${Date.now()}@example.com`,
+          password: 'Password123!',
+          fullName: 'Retry Clinic Owner',
+          businessName: 'Harborview Skin Clinic',
+        });
+        const retryOrgId = ownerReg.organization!.id;
+        const retrySvcId = `srv_retry_${uuidv4().slice(0, 8)}`;
+
+        await db.execute(
+          `UPDATE organizations SET timezone = 'America/New_York', business_type = 'clinic' WHERE id = $1`,
+          [retryOrgId]
+        );
+        await db.execute(
+          `UPDATE business_settings SET services = $1, notification_email = $2, business_hours = $3 WHERE organization_id = $4`,
+          [
+            JSON.stringify([{ id: retrySvcId, name: 'Vitamin Glow Peel', price: 95, durationMinutes: 30, isActive: true }]),
+            ownerNotifEmail,
+            JSON.stringify([{ dayOfWeek: 3, openTime: '09:00', closeTime: '17:00', isClosed: false }]),
+            retryOrgId,
+          ]
+        );
+        await db.execute('DELETE FROM availability_rules WHERE organization_id = $1', [retryOrgId]);
+        await db.execute(
+          `INSERT INTO availability_rules (id, organization_id, day_of_week, start_time, end_time, slot_duration_minutes, buffer_minutes, is_available)
+           VALUES ($1, $2, 3, '09:00', '17:00', 30, 0, TRUE)`,
+          [uuidv4(), retryOrgId]
+        );
+
+        const origSendEmailC = ResendEmailService.sendEmail;
+        let ownerEmailCallsC = 0;
+        let forcePermanentFailC = false;
+        ResendEmailService.sendEmail = async (opts: any) => {
+          const recipients = Array.isArray(opts.to) ? opts.to : [opts.to];
+          if (recipients.includes(ownerNotifEmail)) {
+            ownerEmailCallsC++;
+            if (forcePermanentFailC || ownerEmailCallsC === 1) {
+              return { success: false, error: 'Simulated Resend 503 transient outage' };
+            }
+            return { success: true, id: `sim_owner_retry_${ownerEmailCallsC}` };
+          }
+          return { success: true, id: `sim_cust_${Date.now()}` };
+        };
+
+        try {
+          // Case C1: Attempt 1 fails without throwing -> Attempt 2 retries & succeeds -> 1 audit log
+          const apptC1 = await AppointmentService.bookAppointment({
+            organizationId: retryOrgId,
+            serviceId: retrySvcId,
+            serviceName: 'Vitamin Glow Peel',
+            customerName: 'Maya Chen',
+            customerEmail: 'maya.chen@example.com',
+            startTime: '2027-03-10T15:00:00.000Z',
+            durationMinutes: 30,
+            verifyAvailabilityBeforeInsert: false,
+            requireConfiguredService: true,
+            deferPostBookingSideEffects: true,
+          });
+          await AppointmentService.flushPostBookingDispatches();
+
+          assert.strictEqual(ownerEmailCallsC, 2, 'Owner booking alert must retry when Resend returns { success: false }');
+          const logsC1 = await db.query<any>(
+            `SELECT id FROM audit_logs WHERE organization_id = $1 AND entity_id = $2 AND action = $3`,
+            [retryOrgId, apptC1.id, AuditAction.OWNER_NEW_BOOKING_EMAIL_SENT]
+          );
+          assert.strictEqual(logsC1.rows.length, 1, 'Successful retry must write OWNER_NEW_BOOKING_EMAIL_SENT exactly once');
+
+          // Calling sendOwnerBookingAlert again must be suppressed by idempotency
+          await AppointmentService.sendOwnerBookingAlert({
+            appointment: apptC1,
+            organizationId: retryOrgId,
+            businessName: 'Harborview Skin Clinic',
+            businessType: 'clinic',
+            timezone: 'America/New_York',
+          });
+          assert.strictEqual(ownerEmailCallsC, 2, 'Subsequent sendOwnerBookingAlert call must remain idempotent');
+
+          // Case C2: Both attempts fail -> 0 audit rows written & appointment remains CONFIRMED
+          ownerEmailCallsC = 0;
+          forcePermanentFailC = true;
+          const apptC2 = await AppointmentService.bookAppointment({
+            organizationId: retryOrgId,
+            serviceId: retrySvcId,
+            serviceName: 'Vitamin Glow Peel',
+            customerName: 'Omar Siddiq',
+            customerEmail: 'omar.siddiq@example.com',
+            startTime: '2027-03-10T16:00:00.000Z',
+            durationMinutes: 30,
+            verifyAvailabilityBeforeInsert: false,
+            requireConfiguredService: true,
+            deferPostBookingSideEffects: true,
+          });
+          await AppointmentService.flushPostBookingDispatches();
+
+          assert.strictEqual(ownerEmailCallsC, 2, 'Permanent failure must stop after maxAttempts=2');
+          const logsC2 = await db.query<any>(
+            `SELECT id FROM audit_logs WHERE organization_id = $1 AND entity_id = $2 AND action = $3`,
+            [retryOrgId, apptC2.id, AuditAction.OWNER_NEW_BOOKING_EMAIL_SENT]
+          );
+          assert.strictEqual(logsC2.rows.length, 0, 'Failed owner email must NEVER write OWNER_NEW_BOOKING_EMAIL_SENT audit log');
+          const savedC2 = await AppointmentService.getAppointmentById(retryOrgId, apptC2.id);
+          assert.strictEqual(savedC2?.status, 'CONFIRMED', 'Email retry exhaustion must never roll back committed appointment');
+        } finally {
+          ResendEmailService.sendEmail = origSendEmailC;
+        }
+      }
+
+      // ── Test D: Graceful SIGTERM/SIGINT flush & bounded timeout ────────────
+      {
+        // D1: SIGTERM + duplicate SIGINT trigger exactly one flush/close/exit(0)
+        const fakeProc1 = new EventEmitter() as any;
+        let flushCount1 = 0;
+        let stopWorkersCount1 = 0;
+        let dbCloseCount1 = 0;
+        const exitCodes1: number[] = [];
+        let releaseFlush!: () => void;
+        const flushGate = new Promise<void>((r) => {
+          releaseFlush = r;
+        });
+
+        const reg1 = registerGracefulShutdown({
+          targetProcess: fakeProc1,
+          server: { close: (cb?: any) => cb?.() },
+          timeoutMs: 500,
+          stopWorkers: () => {
+            stopWorkersCount1++;
+          },
+          flushDispatches: async () => {
+            flushCount1++;
+            await flushGate;
+          },
+          closeDatabase: async () => {
+            dbCloseCount1++;
+          },
+          onExit: (code) => exitCodes1.push(code),
+        });
+
+        try {
+          fakeProc1.emit('SIGTERM');
+          fakeProc1.emit('SIGINT');
+          await new Promise((r) => setTimeout(r, 10));
+          assert.strictEqual(flushCount1, 1, 'Duplicate signals must not start competing shutdown sequences');
+          assert.strictEqual(exitCodes1.length, 0, 'Process must wait for pending flush before exiting');
+
+          releaseFlush();
+          await reg1.shutdown('SIGTERM');
+          assert.strictEqual(flushCount1, 1);
+          assert.strictEqual(stopWorkersCount1, 1);
+          assert.strictEqual(dbCloseCount1, 1);
+          assert.deepStrictEqual(exitCodes1, [0]);
+        } finally {
+          reg1.dispose();
+        }
+
+        // D2: Bounded timeout prevents indefinite Railway shutdown hang
+        const fakeProc2 = new EventEmitter() as any;
+        const exitCodes2: number[] = [];
+        const startedTimeoutAt = Date.now();
+        const reg2 = registerGracefulShutdown({
+          targetProcess: fakeProc2,
+          server: { close: (cb?: any) => cb?.() },
+          timeoutMs: 35,
+          stopWorkers: () => { },
+          flushDispatches: () => new Promise<void>(() => { }), // intentionally hangs forever
+          closeDatabase: async () => { },
+          onExit: (code) => exitCodes2.push(code),
+        });
+
+        try {
+          await reg2.shutdown('SIGTERM');
+          const elapsed = Date.now() - startedTimeoutAt;
+          assert.strictEqual(exitCodes2.length, 1, 'Bounded timeout must terminate stalled shutdown');
+          assert.strictEqual(exitCodes2[0], 1, 'Timed-out shutdown should exit promptly via timeout handler');
+          assert.ok(elapsed < 400, `Shutdown timeout should exit promptly without hanging (took ${elapsed}ms)`);
+        } finally {
+          reg2.dispose();
+        }
+      }
+
+      console.log('  -> PASS: Real barge-in recovery, real timeout recovery, owner alert retry & shutdown flush passed (Tests 199-202)');
+    }
+  }
+
   // Restore global mocks
   (globalThis as any).window = origWindow;
   (globalThis as any).AudioContext = origAudioContext;
@@ -10425,7 +11382,7 @@ export async function runDeepgramVoiceAgentTests() {
   global.fetch = origFetch;
 
   console.log('\n========================================================================');
-  console.log('  ALL 193 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
+  console.log('  ALL 198 DEEPGRAM & BOOKING INTEGRITY TESTS PASSED SUCCESSFULLY!');
   console.log('========================================================================\n');
 }
 

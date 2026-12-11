@@ -33,6 +33,17 @@ export interface VoiceTurnRequest {
   conversationId?: string;
   orgSlug?: string;
   expectedOrganizationId?: string;
+  recoverOnly?: boolean;
+}
+
+export interface ConfirmedBookingSummary {
+  appointmentId: string;
+  serviceName: string;
+  serviceId?: string;
+  displayDate?: string;
+  timeStr?: string;
+  customerName?: string;
+  status: string;
 }
 
 export interface VoiceTurnResponse {
@@ -44,6 +55,7 @@ export interface VoiceTurnResponse {
   callEnded?: boolean;
   toolExecuted?: string;
   toolResult?: any;
+  confirmedBooking?: ConfirmedBookingSummary;
   timings?: {
     contextAndKbMs: number;
     llmMs: number;
@@ -133,7 +145,7 @@ export class ModularVoiceService {
   // Confirmed booking summary per tenant session (retained until clearSession)
   private static confirmedSessions = new Map<
     string,
-    { appointmentId: string; serviceName: string; displayDate?: string; timeStr?: string }
+    ConfirmedBookingSummary
   >();
   // Per-session execution tail so overlapping/barge-in turns never race on callBookingState or callHistory
   private static sessionTurnQueues = new Map<string, Promise<void>>();
@@ -170,9 +182,104 @@ export class ModularVoiceService {
   static getConfirmedBooking(
     organizationId: string,
     callId: string
-  ): { appointmentId: string; serviceName: string; displayDate?: string; timeStr?: string } | undefined {
+  ): ConfirmedBookingSummary | undefined {
     if (!organizationId || !callId) return undefined;
     return this.confirmedSessions.get(`${organizationId}:${callId}`);
+  }
+
+  private static async resolveSessionConfirmedBooking(
+    organizationId: string,
+    callId: string,
+    orgTimezone: string,
+    sessionMetadata?: Record<string, any> | null
+  ): Promise<ConfirmedBookingSummary | undefined> {
+    const sessionScopeKey = `${organizationId}:${callId}`;
+    const cached = this.confirmedSessions.get(sessionScopeKey);
+    if (cached?.appointmentId) {
+      return cached;
+    }
+
+    const state = this.callBookingState.get(sessionScopeKey);
+    if (state?.bookingConfirmed && state?.appointmentId && state?.serviceName) {
+      const fromState: ConfirmedBookingSummary = {
+        appointmentId: state.appointmentId,
+        serviceName: state.serviceName,
+        serviceId: state.serviceId,
+        displayDate: state.displayDate || (state.dateStr ? this.formatDisplayDate(state.dateStr) : undefined),
+        timeStr: state.timeStr,
+        customerName: state.customerName,
+        status: 'CONFIRMED',
+      };
+      this.confirmedSessions.set(sessionScopeKey, fromState);
+      return fromState;
+    }
+
+    let apptRow: {
+      id: string;
+      service_id?: string;
+      service_name: string;
+      customer_name?: string;
+      start_time: string;
+      status: string;
+    } | null = null;
+
+    if (sessionMetadata?.bookedAppointmentId) {
+      apptRow = await db.getOne<{
+        id: string;
+        service_id?: string;
+        service_name: string;
+        customer_name?: string;
+        start_time: string;
+        status: string;
+      }>(
+        `SELECT id, service_id, service_name, customer_name, start_time, status
+         FROM appointments
+         WHERE id = $1 AND organization_id = $2 AND status IN ('CONFIRMED', 'REQUESTED')
+         LIMIT 1`,
+        [String(sessionMetadata.bookedAppointmentId), organizationId]
+      ).catch(() => null);
+    }
+
+    if (!apptRow) {
+      const byConv = await LeadRecoveryService.findBookedAppointmentForSession(organizationId, callId).catch(() => null);
+      if (byConv) {
+        apptRow = {
+          id: byConv.id,
+          service_id: undefined,
+          service_name: byConv.serviceName,
+          customer_name: state?.customerName || sessionMetadata?.intake?.customerName,
+          start_time: byConv.startTime,
+          status: byConv.status,
+        };
+      }
+    }
+
+    if (!apptRow?.id) {
+      return undefined;
+    }
+
+    const dt = new Date(apptRow.start_time);
+    let displayDate: string | undefined = sessionMetadata?.bookedDisplayDate;
+    let timeStr: string | undefined = sessionMetadata?.bookedTimeStr;
+    if (!isNaN(dt.getTime())) {
+      const tz = normalizeTimezone(orgTimezone);
+      const localDate = getLocalDateString(dt, tz);
+      const localParts = getLocalDateParts(dt, tz);
+      displayDate = this.formatDisplayDate(localDate);
+      timeStr = this.formatHourMinute12(localParts.hour, localParts.minute).displayTime;
+    }
+
+    const hydrated: ConfirmedBookingSummary = {
+      appointmentId: apptRow.id,
+      serviceName: apptRow.service_name,
+      serviceId: apptRow.service_id,
+      displayDate,
+      timeStr,
+      customerName: apptRow.customer_name,
+      status: apptRow.status || 'CONFIRMED',
+    };
+    this.confirmedSessions.set(sessionScopeKey, hydrated);
+    return hydrated;
   }
 
   /**
@@ -654,19 +761,19 @@ export class ModularVoiceService {
 
   private static parseTimeEndpointToken(fragment: string):
     | {
-        kind: 'RESOLVED';
-        hour24: number;
-        minute: number;
-        hhmm: string;
-        displayTime: string;
-        minutesFromMidnight: number;
-        explicitPeriod: 'am' | 'pm' | '24h';
-      }
+      kind: 'RESOLVED';
+      hour24: number;
+      minute: number;
+      hhmm: string;
+      displayTime: string;
+      minutesFromMidnight: number;
+      explicitPeriod: 'am' | 'pm' | '24h';
+    }
     | {
-        kind: 'AMBIGUOUS';
-        hour12: number;
-        minute: number;
-      }
+      kind: 'AMBIGUOUS';
+      hour12: number;
+      minute: number;
+    }
     | { kind: 'NONE' } {
     const text = (fragment || '').trim();
     if (!text) return { kind: 'NONE' };
@@ -734,47 +841,47 @@ export class ModularVoiceService {
   private static parseAvailabilityTimeRequest(utterance: string):
     | { kind: 'NONE' }
     | {
-        kind: 'AMBIGUOUS';
-        hour12: number;
-        minute: number;
-        mode: 'EXACT' | 'AFTER' | 'ON_OR_AFTER' | 'BETWEEN';
-        clarificationQuestion: string;
-      }
+      kind: 'AMBIGUOUS';
+      hour12: number;
+      minute: number;
+      mode: 'EXACT' | 'AFTER' | 'ON_OR_AFTER' | 'BETWEEN';
+      clarificationQuestion: string;
+    }
     | {
-        kind: 'EXACT';
-        hour24: number;
-        minute: number;
-        hhmm: string;
-        displayTime: string;
-        minutesFromMidnight: number;
-      }
+      kind: 'EXACT';
+      hour24: number;
+      minute: number;
+      hhmm: string;
+      displayTime: string;
+      minutesFromMidnight: number;
+    }
     | {
-        kind: 'AFTER';
-        startMinutes: number;
-        startDisplay: string;
-        preferEarliest: boolean;
-        rangeDescription: string;
-      }
+      kind: 'AFTER';
+      startMinutes: number;
+      startDisplay: string;
+      preferEarliest: boolean;
+      rangeDescription: string;
+    }
     | {
-        kind: 'ON_OR_AFTER';
-        startMinutes: number;
-        startDisplay: string;
-        preferEarliest: boolean;
-        rangeDescription: string;
-      }
+      kind: 'ON_OR_AFTER';
+      startMinutes: number;
+      startDisplay: string;
+      preferEarliest: boolean;
+      rangeDescription: string;
+    }
     | {
-        kind: 'BETWEEN';
-        startMinutes: number;
-        endMinutes: number;
-        startDisplay: string;
-        endDisplay: string;
-        preferEarliest: boolean;
-        rangeDescription: string;
-      }
+      kind: 'BETWEEN';
+      startMinutes: number;
+      endMinutes: number;
+      startDisplay: string;
+      endDisplay: string;
+      preferEarliest: boolean;
+      rangeDescription: string;
+    }
     | {
-        kind: 'INVALID_RANGE';
-        errorMessage: string;
-      } {
+      kind: 'INVALID_RANGE';
+      errorMessage: string;
+    } {
     const sanitized = this.sanitizeUtteranceForTimeParsing(utterance);
     const preferEarliest = /\b(?:earliest|soonest|first\s+available|next\s+available)\b/i.test(sanitized);
 
@@ -798,8 +905,8 @@ export class ModularVoiceService {
             hour12 === 12
               ? 12
               : siblingH12 !== 12 && hour12 <= siblingH12
-              ? hour12 + 12
-              : hour12;
+                ? hour12 + 12
+                : hour12;
           return makeResolved(h24, minute);
         }
         const h24 = hour12 < 12 ? hour12 + 12 : 12;
@@ -1724,6 +1831,43 @@ export class ModularVoiceService {
     return /^(no|nope|not yet|don'?t book|do not book|wait|cancel)\b/i.test(lower);
   }
 
+  private static isBookingStatusQuery(lower: string): boolean {
+    if (!lower) return false;
+    if (this.isExplicitAdditionalBookingRequest(lower)) return false;
+    return (
+      /\b(?:is|was|has|did)\s+(?:my\s+|the\s+|our\s+)?(?:appointment|booking|reservation|slot)\s+(?:already\s+|actually\s+|successfully\s+|now\s+)?(?:been\s+)?(?:booked|confirmed|scheduled|created|completed|saved|made|set|done)\b/i.test(
+        lower
+      ) ||
+      /\b(?:tell\s+me|let\s+me\s+know|check|confirm|verify)\s+(?:if|whether)\s+(?:my\s+|the\s+|our\s+)?(?:appointment|booking|reservation)\s+(?:is|was|has\s+been)\s+(?:booked|confirmed|scheduled|made|set)\b/i.test(
+        lower
+      ) ||
+      /\b(?:am\s+i|are\s+we)\s+(?:actually\s+|now\s+|successfully\s+)?(?:booked|confirmed|scheduled|all\s+set)\b/i.test(
+        lower
+      ) ||
+      /\bdid\s+(?:you|it|that)\s+(?:actually\s+)?(?:book|confirm|schedule|go\s+through)\b/i.test(lower) ||
+      /\b(?:what|which)\s+(?:service|time|date|day)\s+(?:did\s+i|have\s+i|was\s+i|is\s+(?:my|the))\s*(?:book|booked|confirm|confirmed|schedule|scheduled|appointment)\b/i.test(
+        lower
+      ) ||
+      /\b(?:what\s+time|what\s+date|what\s+day|which\s+day|what\s+service)\s+(?:is|was)\s+(?:my|the)\s+(?:appointment|booking|reservation)\b/i.test(
+        lower
+      ) ||
+      /\b(?:repeat|remind\s+me(?:\s+of)?|tell\s+me|what\s+are)\s+(?:my\s+)?(?:appointment|booking|confirmation)\s+details\b/i.test(
+        lower
+      ) ||
+      /\b(?:my\s+)?(?:booking|appointment|confirmation)\s+status\b/i.test(lower)
+    );
+  }
+
+  private static isExplicitAdditionalBookingRequest(lower: string): boolean {
+    if (!lower) return false;
+    return (
+      /\b(?:book|schedule|make|add|reserve)\s+(?:another|a\s+second|one\s+more|a\s+new|an\s+additional|a\s+different)\s+(?:appointment|booking|reservation|service|slot|time)\b/i.test(
+        lower
+      ) ||
+      /\b(?:another|a\s+second|one\s+more|an\s+additional)\s+(?:appointment|booking)\b/i.test(lower)
+    );
+  }
+
   private static formatTime24To12(timeStr: string): string {
     const match = (timeStr || '').match(/^(\d{1,2}):(\d{2})$/);
     if (!match) return timeStr;
@@ -2523,7 +2667,7 @@ export class ModularVoiceService {
     }
 
     const cleanTranscript = (userTranscript || '').trim();
-    if (!cleanTranscript || !/[a-z0-9]/i.test(cleanTranscript)) {
+    if (!params.recoverOnly && (!cleanTranscript || !/[a-z0-9]/i.test(cleanTranscript))) {
       return { success: false, error: 'User transcript cannot be empty' };
     }
 
@@ -2574,6 +2718,72 @@ export class ModularVoiceService {
         clientTurnId,
       });
       return await activeInFlight;
+    }
+
+    // 3c. Explicit turn recovery when client request timed out / aborted:
+    // Wait for any serialized session turn tail, recheck cache, or fall back to persisted DB booking without creating a second booking.
+    if (params.recoverOnly && clientTurnId) {
+      const pendingTail = this.sessionTurnQueues.get(sessionScopeKey);
+      if (pendingTail) {
+        await pendingTail.catch(() => { });
+      }
+      const postWaitMatch = this.completedTurnIdsCache.get(sessionScopeKey)?.get(clientTurnId);
+      if (postWaitMatch && postWaitMatch.organizationId === organizationId) {
+        this.logDiagnostic('VOICE_TURN_RECOVERED_FROM_CACHE', {
+          callId,
+          organizationId,
+          clientTurnId,
+        });
+        return postWaitMatch.response;
+      }
+      const recoveredBooking = await this.resolveSessionConfirmedBooking(
+        organizationId,
+        callId,
+        sessionMetadata?.organizationTimezone || 'UTC',
+        sessionMetadata
+      );
+      if (recoveredBooking) {
+        const whenPart =
+          recoveredBooking.displayDate && recoveredBooking.timeStr
+            ? ` for ${recoveredBooking.displayDate} at ${recoveredBooking.timeStr}`
+            : '';
+        const recoverText = `Your ${recoveredBooking.serviceName} appointment is confirmed${whenPart}. We look forward to seeing you!`;
+        const { audioBuffer, sampleRate } = await this.synthesizeSpeech(recoverText);
+        const recoveredResp: VoiceTurnResponse = {
+          success: true,
+          responseId: `resp_${Date.now()}_${uuidv4().substring(0, 8)}`,
+          assistantText: recoverText,
+          audioBase64: audioBuffer.toString('base64'),
+          sampleRate,
+          callEnded: false,
+          toolExecuted: 'book_appointment',
+          toolResult: {
+            success: true,
+            idempotent: true,
+            appointmentId: recoveredBooking.appointmentId,
+            serviceName: recoveredBooking.serviceName,
+            status: recoveredBooking.status,
+          },
+          confirmedBooking: recoveredBooking,
+        };
+        let sessionTurns = this.completedTurnIdsCache.get(sessionScopeKey);
+        if (!sessionTurns) {
+          sessionTurns = new Map<string, CachedTurn>();
+          this.completedTurnIdsCache.set(sessionScopeKey, sessionTurns);
+        }
+        sessionTurns.set(clientTurnId, {
+          organizationId,
+          transcript: cleanTranscript,
+          clientTurnId,
+          response: recoveredResp,
+          timestamp: Date.now(),
+        });
+        return recoveredResp;
+      }
+      return {
+        success: false,
+        error: 'Turn result is unavailable for recovery.',
+      };
     }
 
     const priorSessionTurn = this.sessionTurnQueues.get(sessionScopeKey) || Promise.resolve();
@@ -2912,6 +3122,22 @@ export class ModularVoiceService {
       // Load or initialize call booking state (tenant + session scoped)
       let bookingState = this.callBookingState.get(sessionScopeKey) || {};
       bookingState.organizationTimezone = orgTimezone;
+      const confirmedSessionBooking = await this.resolveSessionConfirmedBooking(
+        organizationId,
+        callId,
+        orgTimezone,
+        sessionMetadata
+      );
+      if (confirmedSessionBooking && !bookingState.bookingConfirmed && !bookingState.pendingIntent) {
+        bookingState.bookingConfirmed = true;
+        bookingState.bookingStatus = 'CONFIRMED';
+        bookingState.appointmentId = confirmedSessionBooking.appointmentId;
+        bookingState.serviceName = bookingState.serviceName || confirmedSessionBooking.serviceName;
+        bookingState.serviceId = bookingState.serviceId || confirmedSessionBooking.serviceId;
+        bookingState.displayDate = bookingState.displayDate || confirmedSessionBooking.displayDate;
+        bookingState.timeStr = bookingState.timeStr || confirmedSessionBooking.timeStr;
+        bookingState.customerName = bookingState.customerName || confirmedSessionBooking.customerName;
+      }
 
       const lower = cleanTranscript.toLowerCase();
 
@@ -3004,9 +3230,9 @@ export class ModularVoiceService {
           : this.isFlexibleAnySlotRequest(cleanTranscript);
         const hasSlotSelectionSignal = Boolean(
           turnTimeProbe.status !== 'NONE' ||
-            turnTimeRangeProbe.kind !== 'NONE' ||
-            turnSlotOrdinal !== null ||
-            turnAnySlotRequested
+          turnTimeRangeProbe.kind !== 'NONE' ||
+          turnSlotOrdinal !== null ||
+          turnAnySlotRequested
         );
         const turnNameProbe = this.extractCustomerName(
           cleanTranscript,
@@ -3108,6 +3334,7 @@ export class ModularVoiceService {
         const suppliesBookingField = Boolean(
           turnDateProbe.isMentioned ||
           turnTimeProbe.status !== 'NONE' ||
+          turnTimeRangeProbe.kind !== 'NONE' ||
           turnSlotOrdinal !== null ||
           (turnAnySlotRequested && Boolean(bookingState.serviceId)) ||
           turnContactProbe.phone ||
@@ -3121,16 +3348,27 @@ export class ModularVoiceService {
           (bookingState.awaitingDstClarification && /\b(first|earlier|second|later|edt|est)\b/i.test(lower))
         );
 
+        const isBookingStatusQueryTurn = this.isBookingStatusQuery(lower);
+        const wantsAdditionalBookingTurn = this.isExplicitAdditionalBookingRequest(lower);
+
         const looksLikeInfoQuestion =
           !hasExplicitBookingVerb &&
           !isAvailabilityCheckOnly &&
           !isClarificationRequest &&
           !suppliesBookingField &&
           !isSwitchingServiceTurn &&
-          (/\b(tell me|can you tell|what services|which services|your services|about your services|what do you offer|which services do you offer|do you offer|what are your|how much|how long|duration|price|prices|pricing|cost|hours|open|opening|closing|where are you|location|address|policy|policies|cancel(lation)?|refund|deposit|parking|phone|email|website|contact)\b/i.test(
+          !isBookingStatusQueryTurn &&
+          (/\b(tell me|can you tell|what services|which services|which service is|most popular|popular|best seller|recommend(?:ed)?|your services|about your services|what do you offer|which services do you offer|do you offer|what are your|how much|how long|duration|price|prices|pricing|cost|hours|open|opening|closing|where are you|location|address|policy|policies|cancel(lation)?|refund|deposit|parking|phone|email|website|contact|how are you|who created you|who made you|who built you|who are you|what are you|this service)\b/i.test(
             lower
           ) ||
-            (!matchedTurnService && /\bservices\b/i.test(lower)));
+            (!matchedTurnService && /\bservices\b/i.test(lower)) ||
+            (isQuestionLike &&
+              /^(?:who|how|what|why|where|which)\b/i.test(lower) &&
+              !bookingState.awaitingCustomerName &&
+              !bookingState.awaitingCustomerContact &&
+              !bookingState.awaitingDateClarification &&
+              !bookingState.awaitingTimeClarification &&
+              !bookingState.awaitingDstClarification));
 
         const hasExplicitSelectionCue =
           /\b(?:i\s+(?:want|like|'d\s+like|would\s+like|prefer|choose|pick|need|will\s+take|'ll\s+take)|go\s+with|let'?s\s+(?:do|go\s+with)|sign\s+me\s+up\s+for)\b/i.test(
@@ -3145,29 +3383,49 @@ export class ModularVoiceService {
           !isQuestionLike &&
           !isAvailabilityCheckOnly &&
           !isClarificationRequest &&
+          !isBookingStatusQueryTurn &&
           Boolean(matchedTurnService) &&
           hasExplicitSelectionCue;
+
+        const isConfirmedSessionRepeatConfirmationOrVagueBooking = Boolean(
+          confirmedSessionBooking &&
+          !wantsAdditionalBookingTurn &&
+          !bookingState.awaitingBookingConfirmation &&
+          bookingState.pendingIntent !== 'BOOKING' &&
+          !looksLikeInfoQuestion &&
+          !isAvailabilityCheckOnly &&
+          !isClarificationRequest &&
+          !isBookingStatusQueryTurn &&
+          !turnDetailValidation.updatedName &&
+          !turnDetailValidation.updatedPhone &&
+          !turnDetailValidation.updatedEmail &&
+          (this.isExplicitBookingConfirmationPhrase(cleanTranscript) ||
+            (hasExplicitBookingVerb && !isSwitchingServiceTurn))
+        );
 
         const isBookingIntent =
           !looksLikeInfoQuestion &&
           !isAvailabilityCheckOnly &&
           !isClarificationRequest &&
-          (hasExplicitBookingVerb ||
-            isSwitchingServiceTurn ||
-            isDirectServiceSelection ||
-            hasExplicitSlotSelectionAction ||
-            Boolean(bookingState.startTimeIso && !bookingState.bookingConfirmed && !isQuestionLike) ||
-            Boolean(
-              bookingState.awaitingDate ||
-              bookingState.awaitingDateClarification ||
-              bookingState.awaitingTimeClarification ||
-              bookingState.awaitingDstClarification ||
-              bookingState.awaitingSlotSelection ||
-              bookingState.awaitingServiceSelection ||
-              bookingState.awaitingCustomerName ||
-              bookingState.awaitingCustomerContact ||
-              bookingState.pendingIntent
-            ));
+          !isBookingStatusQueryTurn &&
+          (wantsAdditionalBookingTurn ||
+            ((!confirmedSessionBooking || bookingState.pendingIntent === 'BOOKING') &&
+              (hasExplicitBookingVerb ||
+                isSwitchingServiceTurn ||
+                isDirectServiceSelection ||
+                hasExplicitSlotSelectionAction ||
+                Boolean(bookingState.startTimeIso && !bookingState.bookingConfirmed && !isQuestionLike) ||
+                Boolean(
+                  bookingState.awaitingDate ||
+                  bookingState.awaitingDateClarification ||
+                  bookingState.awaitingTimeClarification ||
+                  bookingState.awaitingDstClarification ||
+                  bookingState.awaitingSlotSelection ||
+                  bookingState.awaitingServiceSelection ||
+                  bookingState.awaitingCustomerName ||
+                  bookingState.awaitingCustomerContact ||
+                  bookingState.pendingIntent
+                ))));
 
         const mentionsUnofferedBookingService = this.isUnofferedServiceQuery(
           lower,
@@ -3177,8 +3435,25 @@ export class ModularVoiceService {
           businessType
         );
 
+        // ── Step C2: Authoritative Booking-Status & Already-Confirmed Guards (zero duplicate booking) ──
+        if (isBookingStatusQueryTurn) {
+          if (confirmedSessionBooking) {
+            const datePart = confirmedSessionBooking.displayDate ? ` for ${confirmedSessionBooking.displayDate}` : '';
+            const timePart = confirmedSessionBooking.timeStr ? ` at ${confirmedSessionBooking.timeStr}` : '';
+            assistantText = `Yes, your ${confirmedSessionBooking.serviceName} appointment is confirmed${datePart}${timePart}. We look forward to seeing you!`;
+          } else if (bookingState.awaitingBookingConfirmation && bookingState.startTimeIso && bookingState.serviceName) {
+            assistantText = `Your appointment has not been booked yet. Would you like me to confirm your ${bookingState.serviceName} appointment for ${bookingState.displayDate || bookingState.dateStr} at ${bookingState.timeStr}?`;
+          } else {
+            const svcNote = bookingState.serviceName ? ` for ${bookingState.serviceName}` : '';
+            assistantText = `No appointment has been booked yet in this conversation${svcNote}. Would you like me to check availability for you?`;
+          }
+        } else if (isConfirmedSessionRepeatConfirmationOrVagueBooking && confirmedSessionBooking) {
+          const datePart = confirmedSessionBooking.displayDate ? ` for ${confirmedSessionBooking.displayDate}` : '';
+          const timePart = confirmedSessionBooking.timeStr ? ` at ${confirmedSessionBooking.timeStr}` : '';
+          assistantText = `Your ${confirmedSessionBooking.serviceName} appointment is already confirmed${datePart}${timePart}. Please let me know if you'd like to schedule another appointment or have any questions.`;
+        }
         // ── Step D: Explicit Clarification Request (Rephrase missing field / last prompt cleanly without losing state) ──
-        if (isClarificationRequest) {
+        else if (isClarificationRequest) {
           if (bookingState.missingField === 'SERVICE') {
             if (availableServiceNames.length > 0) {
               const spokenChoices = availableServiceNames.slice(0, 4);
@@ -3527,6 +3802,20 @@ export class ModularVoiceService {
         }
         // ── Booking Flow: Collect & verify every detail genuinely before calling book_appointment ──
         else if (isBookingIntent) {
+          // If session already has a confirmed booking and customer explicitly asked for ANOTHER appointment,
+          // initialize a clean draft booking flow preserving customer contact while requiring explicit new confirmation.
+          if (confirmedSessionBooking && wantsAdditionalBookingTurn && bookingState.bookingConfirmed) {
+            bookingState = {
+              intakeSubmitted: bookingState.intakeSubmitted,
+              customerName: bookingState.customerName || confirmedSessionBooking.customerName,
+              customerPhone: bookingState.customerPhone,
+              customerEmail: bookingState.customerEmail,
+              organizationTimezone: orgTimezone,
+              pendingIntent: 'BOOKING',
+              bookingStatus: 'COLLECTING',
+              bookingConfirmed: false,
+            };
+          }
           if (mentionsUnofferedBookingService) {
             const spokenOffered = availableServiceNames.slice(0, 3);
             const catalogNote =
@@ -4420,6 +4709,7 @@ export class ModularVoiceService {
                           date: bookingState.dateStr,
                           time: bookingState.timeStr,
                           staffId: bookingState.staffId,
+                          deferPostBookingSideEffects: true,
                         },
                         organizationId,
                       });
@@ -4427,18 +4717,38 @@ export class ModularVoiceService {
 
                       const apptId = bookingRes?.appointmentId || bookingRes?.id;
                       if (bookingRes && bookingRes.success && apptId) {
+                        const confirmedDisplayDate = bookingState.displayDate || bookingState.dateStr;
+                        const confirmedTimeStr = bookingState.timeStr;
                         bookingState.bookingStatus = 'CONFIRMED';
                         bookingState.bookingConfirmed = true;
                         bookingState.appointmentId = apptId;
+                        bookingState.serviceId = finalServiceValidation.serviceId;
+                        bookingState.serviceName = finalServiceValidation.serviceName;
+                        bookingState.displayDate = confirmedDisplayDate;
                         bookingState.awaitingBookingConfirmation = false;
+                        bookingState.awaitingSlotSelection = false;
+                        bookingState.awaitingServiceSelection = false;
+                        bookingState.awaitingDate = false;
+                        bookingState.awaitingDateClarification = false;
+                        bookingState.awaitingTimeClarification = false;
+                        bookingState.awaitingDstClarification = false;
+                        bookingState.awaitingCustomerName = false;
+                        bookingState.awaitingCustomerContact = false;
+                        bookingState.missingField = null;
+                        bookingState.pendingIntent = null;
+                        bookingState.lastPromptKey = undefined;
+                        bookingState.clarificationCount = 0;
                         this.confirmedSessions.set(sessionScopeKey, {
                           appointmentId: apptId,
                           serviceName: finalServiceValidation.serviceName,
-                          displayDate: bookingState.displayDate || bookingState.dateStr,
-                          timeStr: bookingState.timeStr,
+                          serviceId: finalServiceValidation.serviceId,
+                          displayDate: confirmedDisplayDate,
+                          timeStr: confirmedTimeStr,
+                          customerName: bookingState.customerName,
+                          status: 'CONFIRMED',
                         });
-                        assistantText = `You are all set, ${bookingState.customerName}! Your appointment for ${finalServiceValidation.serviceName} is confirmed for ${bookingState.displayDate || bookingState.dateStr} at ${bookingState.timeStr}. Your confirmation number is ${apptId}.`;
-                        bookingState = {};
+                        // Speak concise, natural confirmation without raw UUID so Aura TTS plays immediately without timing out
+                        assistantText = `Your ${finalServiceValidation.serviceName} appointment is confirmed for ${confirmedDisplayDate} at ${confirmedTimeStr}. We look forward to seeing you!`;
                       } else {
                         const freshAfterErr = await this.fetchVerifiedAvailability({
                           callId,
@@ -4502,6 +4812,25 @@ export class ModularVoiceService {
             }
           } else {
             const buildGroundedFallback = (): string => {
+              if (/\b(popular|most\s+requested|best\s+seller|top\s+service|favorite)\b/i.test(lower)) {
+                const popularChunk = knowledgeChunks.find((c) =>
+                  /\b(popular|most\s+requested|best\s+seller|top\s+service|favorite|most\s+common)\b/i.test(c.chunkContent)
+                );
+                if (popularChunk) return popularChunk.chunkContent;
+                return `${businessName} has not provided information about which service is most popular yet. I can share our available services and pricing if you'd like.`;
+              }
+              if (/\b(who\s+created\s+you|who\s+made\s+you|who\s+built\s+you|who\s+developed\s+you|who\s+are\s+you)\b/i.test(lower)) {
+                const creatorChunk = knowledgeChunks.find((c) =>
+                  /\b(created|built|developed|onceclic|luna|team|ai\s+receptionist)\b/i.test(c.chunkContent)
+                );
+                if (creatorChunk && /\b(created|built|developed)\b/i.test(creatorChunk.chunkContent)) {
+                  return creatorChunk.chunkContent;
+                }
+                if (/\bwho\s+are\s+you\b/i.test(lower)) {
+                  return `I am ${agentName}, the AI receptionist for ${businessName}. How can I help you today?`;
+                }
+                return `I am ${agentName}, ${businessName}'s AI receptionist powered by ONCEClic. How can I assist you today?`;
+              }
               if (/\b(hour|open|opening|close|closing|when are you)\b/.test(lower)) {
                 if (hoursSummary) return `${businessName} operating hours are ${hoursSummary}.`;
                 const hourChunk = knowledgeChunks.find((c) => /\b(am|pm|open|hours|monday|tuesday|wednesday|thursday|friday|saturday|sunday|daily|\d{1,2}:\d{2})\b/i.test(c.chunkContent));
@@ -4561,11 +4890,14 @@ export class ModularVoiceService {
                 return `${businessName} has not provided service duration details yet.`;
               }
               if (/\b(service|services|offer|menu|price|prices|pricing|cost|how much|fee)\b/.test(lower)) {
-                if (matchedTurnService) {
-                  const priceVal = servicePriceByName.get(matchedTurnService.toLowerCase());
-                  const durVal = serviceDurationByName.get(matchedTurnService.toLowerCase());
+                const contextualService =
+                  matchedTurnService ||
+                  (/\bthis\s+service\b/i.test(lower) ? bookingState.serviceName : undefined);
+                if (contextualService) {
+                  const priceVal = servicePriceByName.get(contextualService.toLowerCase());
+                  const durVal = serviceDurationByName.get(contextualService.toLowerCase());
                   if (priceVal !== undefined) {
-                    return `${matchedTurnService} at ${businessName} is $${priceVal}${durVal ? ` (${durVal} minutes)` : ''}.`;
+                    return `${contextualService} at ${businessName} is $${priceVal}${durVal ? ` (${durVal} minutes)` : ''}.`;
                   }
                 }
                 if (servicesSummaryList.length > 0) {
@@ -4626,16 +4958,16 @@ ${servicesListText}
 
 VERIFIED BUSINESS KNOWLEDGE & POLICIES:
 ${knowledgeContext || 'No additional documents or FAQ notes configured.'}
-${(isBookingInProgress || bookingState.customerName || bookingState.serviceName)
-                    ? `\nVALIDATED SESSION & BOOKING CONTEXT (PRESERVE UNLESS CUSTOMER EXPLICITLY CHANGES IT — DO NOT RE-ASK FOR THESE ALREADY PROVIDED FIELDS): Customer Name=${bookingState.customerName || 'not provided'}, Phone=${bookingState.customerPhone ? 'provided' : 'not provided'}, Email=${bookingState.customerEmail ? 'provided' : 'not provided'}, Service=${bookingState.serviceName || 'not yet chosen'}${bookingState.servicePrice !== undefined ? ` ($${bookingState.servicePrice})` : ''}, Date=${bookingState.displayDate || bookingState.dateStr || 'not yet chosen'}, Time=${bookingState.timeStr || bookingState.requestedTimeDisplay || 'not yet chosen'}. Answer the caller's current question directly first without repeating previous booking prompts.`
+${(isBookingInProgress || bookingState.customerName || bookingState.serviceName || confirmedSessionBooking)
+                    ? `\nVALIDATED SESSION & BOOKING CONTEXT (PRESERVE UNLESS CUSTOMER EXPLICITLY CHANGES IT — DO NOT RE-ASK FOR THESE ALREADY PROVIDED FIELDS): Customer Name=${bookingState.customerName || confirmedSessionBooking?.customerName || 'not provided'}, Phone=${bookingState.customerPhone ? 'provided' : 'not provided'}, Email=${bookingState.customerEmail ? 'provided' : 'not provided'}, Service=${bookingState.serviceName || confirmedSessionBooking?.serviceName || 'not yet chosen'}${bookingState.servicePrice !== undefined ? ` ($${bookingState.servicePrice})` : ''}, Date=${bookingState.displayDate || bookingState.dateStr || confirmedSessionBooking?.displayDate || 'not yet chosen'}, Time=${bookingState.timeStr || bookingState.requestedTimeDisplay || confirmedSessionBooking?.timeStr || 'not yet chosen'}${confirmedSessionBooking ? `, BOOKING STATUS=CONFIRMED (${confirmedSessionBooking.serviceName} on ${confirmedSessionBooking.displayDate || 'scheduled date'} at ${confirmedSessionBooking.timeStr || 'scheduled time'})` : ''}. Answer the caller's current question directly first without repeating previous booking prompts.`
                     : ''
                   }
 
 CRITICAL RESPONSE RULES:
 1. Provide ONE concise, conversational spoken answer (1-3 sentences maximum).
 2. CONVERSATION CONTINUITY: This is an ongoing conversation. DO NOT repeat your greeting ("Hello / Welcome to...") after the first turn. DO NOT repeat the entire service list unless explicitly requested. Answer follow-up questions directly using conversational context. If the caller greets you again or asks how you are, reply warmly in 1 brief sentence and ask how you can help.
-3. STRICT TENANT GROUNDING: Answer ONLY from ${businessName}'s profile, configured services, hours, policies, and verified knowledge above. NEVER invent hours, addresses, prices, services, or policies.
-4. MISSING INFORMATION: If requested information (hours, address, pricing, policies, or specific service details) is marked NOT PROVIDED or absent from verified knowledge, explicitly say that ${businessName} has not provided those details yet.
+3. STRICT TENANT GROUNDING: Answer ONLY from ${businessName}'s profile, configured services, hours, policies, and verified knowledge above. NEVER invent hours, addresses, prices, services, popularity rankings, or policies.
+4. MISSING INFORMATION: If requested information (hours, address, pricing, policies, popularity rankings, creator details, or specific service details) is marked NOT PROVIDED or absent from verified knowledge, explicitly say that ${businessName} has not provided those details yet.
 5. UNKNOWN SERVICES: If a customer asks about an unoffered service, politely state that ${businessName} does not offer that service.
 6. CONCISE SCOPE: Answer the caller's question directly and stop. NEVER repeat previous booking questions or append unsolicited booking invitations ("Would you like to book?", "What date would you prefer?") when the caller asked an informational or service-catalog question.
 7. MEDICAL & PRIVACY SAFETY (CLINICS / MED SPAS): NEVER diagnose medical conditions, recommend treatment dosages, determine clinical candidacy/eligibility, or guarantee clinical outcomes. NEVER request sensitive personal health information (PHI), medical history, SSNs, or insurance numbers. Direct clinical questions or adverse-reaction concerns to qualified clinical staff.`,
@@ -4696,10 +5028,12 @@ CRITICAL RESPONSE RULES:
         }
       }
 
+      const activeConfirmedBooking =
+        this.confirmedSessions.get(sessionScopeKey) || confirmedSessionBooking;
+
       // Save updated booking state & persist summary into voice_sessions.metadata for crash/expiry durability
       this.callBookingState.set(sessionScopeKey, bookingState);
       if (persistedSession) {
-        const confirmedSummary = this.confirmedSessions.get(sessionScopeKey);
         const mergedMetadata = {
           ...(sessionMetadata || {}),
           organizationTimezone: orgTimezone,
@@ -4707,10 +5041,14 @@ CRITICAL RESPONSE RULES:
             bookingState.bookingAttempted ||
             bookingState.dateStr ||
             bookingState.requestedTimeDisplay ||
+            activeConfirmedBooking ||
             sessionMetadata?.bookingAttempted
           ),
-          bookedAppointmentId: confirmedSummary?.appointmentId || sessionMetadata?.bookedAppointmentId,
-          bookingConfirmed: Boolean(confirmedSummary || sessionMetadata?.bookingConfirmed),
+          bookedAppointmentId: activeConfirmedBooking?.appointmentId || sessionMetadata?.bookedAppointmentId,
+          bookedServiceName: activeConfirmedBooking?.serviceName || sessionMetadata?.bookedServiceName,
+          bookedDisplayDate: activeConfirmedBooking?.displayDate || sessionMetadata?.bookedDisplayDate,
+          bookedTimeStr: activeConfirmedBooking?.timeStr || sessionMetadata?.bookedTimeStr,
+          bookingConfirmed: Boolean(activeConfirmedBooking || sessionMetadata?.bookingConfirmed),
           intake: sessionMetadata?.intake
             ? {
               ...sessionMetadata.intake,
@@ -4752,6 +5090,7 @@ CRITICAL RESPONSE RULES:
         callEnded,
         toolExecuted,
         toolResult,
+        confirmedBooking: activeConfirmedBooking,
         timings: {
           contextAndKbMs,
           llmMs,

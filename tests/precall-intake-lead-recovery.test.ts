@@ -452,7 +452,12 @@ export async function runPreCallIntakeAndLeadRecoveryTests() {
     assert.strictEqual(confirmTurn.success, true);
     assert.strictEqual(confirmTurn.toolExecuted, 'book_appointment');
     assert.ok(confirmTurn.toolResult?.success && confirmTurn.toolResult?.appointmentId);
-    assert.ok(confirmTurn.assistantText!.includes(confirmTurn.toolResult.appointmentId));
+    assert.strictEqual(confirmTurn.confirmedBooking?.appointmentId, confirmTurn.toolResult.appointmentId);
+    assert.ok(confirmTurn.assistantText!.toLowerCase().includes('skin polish') && confirmTurn.assistantText!.toLowerCase().includes('confirmed'));
+    assert.ok(
+      !confirmTurn.assistantText!.includes(confirmTurn.toolResult.appointmentId),
+      'Spoken TTS confirmation must NOT speak raw appointment UUID aloud'
+    );
 
     const bookedRows = await db.query<any>(
       'SELECT id, service_id, service_name, customer_name, customer_phone, customer_email FROM appointments WHERE organization_id = $1 AND conversation_id = $2',

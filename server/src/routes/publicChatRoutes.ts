@@ -254,17 +254,18 @@ router.post('/chat/org/:slug/voice-session', handlePublicVoiceSession);
  */
 const handlePublicVoiceTurn = async (req: Request, res: Response, next: any) => {
   try {
-    const { sessionTicket, userTranscript, conversationId, clientTurnId } = req.body;
-    if (!sessionTicket || typeof userTranscript !== 'string') {
+    const { sessionTicket, userTranscript, conversationId, clientTurnId, recoverOnly } = req.body;
+    if (!sessionTicket || (!recoverOnly && typeof userTranscript !== 'string')) {
       return res.status(400).json({ success: false, error: 'sessionTicket and userTranscript are required' });
     }
 
     const result = await ModularVoiceService.handleVoiceTurn({
       sessionTicket,
-      userTranscript,
+      userTranscript: typeof userTranscript === 'string' ? userTranscript : '',
       clientTurnId,
       conversationId,
       orgSlug: req.params.slug,
+      recoverOnly: Boolean(recoverOnly),
     });
 
     if (!result.success) {

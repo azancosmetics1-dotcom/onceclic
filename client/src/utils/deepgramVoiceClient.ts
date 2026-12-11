@@ -76,6 +76,9 @@ export class DeepgramVoiceClient {
   private isSubmittingTurn: boolean = false;
   private activeTurnAbortController: AbortController | null = null;
   private activeTurnToken: string | null = null;
+  private playedResponseIds = new Set<string>();
+  private announcedBookingIds = new Set<string>();
+  private abortedTurnsForRecovery = new Map<string, { turnId: string; transcript: string }>();
   private initialGreetingPlayed: boolean = false;
   private greetingActive: boolean = false;
   private greetingStartedAt: number = 0;
@@ -697,7 +700,10 @@ export class DeepgramVoiceClient {
           return;
         }
         this.newSpeechDetected = true;
-        this.handleBargeIn('STT_SPEECH_STARTED');
+        // Only barge-in when assistant speech/audio is actually playing; do NOT abort an in-flight booking/turn request on ambient speech
+        if (this.activeSources.length > 0 || this.responseState === 'ASSISTANT_SPEAKING') {
+          this.handleBargeIn('STT_SPEECH_STARTED');
+        }
         return;
       }
 
@@ -741,7 +747,9 @@ export class DeepgramVoiceClient {
         return;
       }
       this.newSpeechDetected = true;
-      this.handleBargeIn('STT_SPEECH_STARTED');
+      if (this.activeSources.length > 0 || this.responseState === 'ASSISTANT_SPEAKING') {
+        this.handleBargeIn('STT_SPEECH_STARTED');
+      }
       return;
     }
 
@@ -1456,6 +1464,12 @@ export class DeepgramVoiceClient {
     this.suppressAudio = true;
     this.interruptPlayback();
     if (this.activeTurnAbortController) {
+      if (this.activeTurnToken) {
+        this.abortedTurnsForRecovery.set(this.activeTurnToken, {
+          turnId: this.activeTurnToken,
+          transcript: this.lastSubmittedTranscript,
+        });
+      }
       try {
         this.activeTurnAbortController.abort();
       } catch { }
@@ -1515,8 +1529,8 @@ export class DeepgramVoiceClient {
       return null;
     }
 
-    // If a distinct newer finalized utterance arrives while the prior HTTP turn is still in-flight
-    // (e.g. customer spoke again before STT emitted StartOfTurn), supersede the obsolete request.
+    // If a distinct newer finalized utterance arrives while the prior HTTP turn is still in-flight,
+    // supersede the client request (abortedTurnsForRecovery preserves turnId if a booking was committed on server).
     if (this.isSubmittingTurn) {
       this.handleBargeIn('NEWER_FINAL_UTTERANCE');
     }
@@ -1529,6 +1543,147 @@ export class DeepgramVoiceClient {
     }
 
     return await this.submitFinalTranscript(cleanTranscript);
+  }
+
+  private deliverTurnResponse(
+    data: any,
+    turnId: string,
+    sttFinalAt: number,
+    requestSentAt: number,
+    responseReceivedAt: number,
+    options?: { isRecovery?: boolean }
+  ): any {
+    if (data.callEnded) {
+      this.isCallEnded = true;
+      this.pendingCallEnd = true;
+      if (this.mediaStream) {
+        this.mediaStream.getTracks().forEach((track) => track.stop());
+        this.mediaStream = null;
+      }
+    }
+
+    const { responseId, assistantText, audioBase64, sampleRate, callEnded, timings } = data;
+    if (responseId && this.playedResponseIds.has(responseId)) {
+      return data;
+    }
+    const bookedId = data.toolResult?.appointmentId || data.confirmedBooking?.appointmentId;
+    const isBookingConfirmationPayload = Boolean(
+      bookedId &&
+      ((data.toolExecuted === 'book_appointment' && data.toolResult?.success) ||
+        /\bconfirmed\b/i.test(assistantText || ''))
+    );
+    if (
+      options?.isRecovery &&
+      isBookingConfirmationPayload &&
+      bookedId &&
+      this.announcedBookingIds.has(String(bookedId))
+    ) {
+      if (responseId) {
+        this.playedResponseIds.add(responseId);
+      }
+      return data;
+    }
+    if (responseId) {
+      this.playedResponseIds.add(responseId);
+    }
+    if (isBookingConfirmationPayload && bookedId) {
+      this.announcedBookingIds.add(String(bookedId));
+    }
+
+    // Authorize this specific responseId
+    this.activeResponseId = responseId;
+    this.currentResponseSeq++;
+    this.responseState = 'ASSISTANT_SPEAKING';
+    this.suppressAudio = false;
+    this.setStatus('speaking');
+
+    if (assistantText) {
+      this.callbacks.onTranscript?.('assistant', assistantText, responseId);
+    }
+
+    const firstAudioScheduledAt = Date.now();
+    const metrics: VoiceTurnLatencyMetrics = {
+      turnId,
+      responseId,
+      sttFinalAt,
+      requestSentAt,
+      responseReceivedAt,
+      firstAudioScheduledAt: audioBase64 ? firstAudioScheduledAt : undefined,
+      clientRoundTripMs: responseReceivedAt - requestSentAt,
+      endToEndLatencyMs: firstAudioScheduledAt - sttFinalAt,
+      backendTimings: timings,
+    };
+    this.latencyHistory.push(metrics);
+    if (this.latencyHistory.length > 50) {
+      this.latencyHistory.shift();
+    }
+    this.callbacks.onLatencyMetrics?.(metrics);
+
+    if (audioBase64) {
+      const prevSources = this.activeSources.length;
+      this.playTurnAudio(responseId, audioBase64, sampleRate || 24000, callEnded);
+      if (this.activeSources.length === prevSources && !callEnded && !this.isCallEnded) {
+        this.activeResponseId = null;
+        this.responseState = 'RESPONSE_COMPLETED';
+        this.setStatus('listening');
+      }
+    } else if (callEnded) {
+      this.stop('NORMAL_END').catch(() => { });
+    } else {
+      this.activeResponseId = null;
+      this.responseState = 'RESPONSE_COMPLETED';
+      this.setStatus('listening');
+    }
+
+    return data;
+  }
+
+  /**
+   * Recover an already-submitted turn idempotently via its original clientTurnId
+   * without creating a duplicate booking.
+   */
+  public async recoverTurn(turnId: string, transcript: string = ''): Promise<any> {
+    if (!turnId || this.isCallEnded || this.cleanedUp || (this.responseState as VoiceResponseState) === 'TERMINATED') {
+      return null;
+    }
+    const fetchImpl = typeof window !== 'undefined' && window.fetch ? window.fetch.bind(window) : global.fetch;
+    const resolvedTurnUrl = this.resolveEndpointUrl(this.voiceTurnUrl);
+    const maxAttempts = 2;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (this.isCallEnded || this.cleanedUp) return null;
+      const startedAt = Date.now();
+      try {
+        const res = await fetchImpl(resolvedTurnUrl, {
+          method: 'POST',
+          headers: this.buildRequestHeaders(resolvedTurnUrl),
+          body: JSON.stringify({
+            sessionTicket: this.sessionTicket,
+            userTranscript: transcript,
+            clientTurnId: turnId,
+            recoverOnly: true,
+          }),
+        });
+        if (!res.ok) {
+          return null;
+        }
+        const data = await res.json();
+        const receivedAt = Date.now();
+        if (!data?.success) {
+          if (data && data.success === false) {
+            this.abortedTurnsForRecovery.delete(turnId);
+          }
+          return null;
+        }
+        this.abortedTurnsForRecovery.delete(turnId);
+        return this.deliverTurnResponse(data, turnId, startedAt, startedAt, receivedAt, { isRecovery: true });
+      } catch {
+        if (attempt === maxAttempts) {
+          return null;
+        }
+      }
+    }
+    return null;
   }
 
   /**
@@ -1571,7 +1726,13 @@ export class DeepgramVoiceClient {
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     this.activeTurnAbortController = controller;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 15000) : null;
+    let didTimeout = false;
+    const timeoutId = controller
+      ? setTimeout(() => {
+        didTimeout = true;
+        controller.abort();
+      }, 25000)
+      : null;
     const requestSentAt = Date.now();
 
     try {
@@ -1599,73 +1760,45 @@ export class DeepgramVoiceClient {
         throw new Error(data.error || 'Voice turn failed on server');
       }
 
-      // If call is ended by server (e.g. goodbye), stop microphone immediately
-      if (data.callEnded) {
-        this.isCallEnded = true;
-        this.pendingCallEnd = true;
-        if (this.mediaStream) {
-          this.mediaStream.getTracks().forEach((track) => track.stop());
-          this.mediaStream = null;
-        }
-      }
-
       // Interruption guard during network latency:
-      // If customer interrupted while the server was working, drop response immediately!
+      // If caller explicitly interrupted and didn't confirm a new booking, drop audio unless it's a committed booking result.
+      const isCommittedBookingResult = Boolean(
+        (data.toolExecuted === 'book_appointment' && data.toolResult?.success) ||
+        data.confirmedBooking?.appointmentId
+      );
       if (this.isInterrupted || this.activeTurnToken !== turnId || (this.responseState as VoiceResponseState) === 'TERMINATED') {
+        if (isCommittedBookingResult && !this.cleanedUp && (this.responseState as VoiceResponseState) !== 'TERMINATED') {
+          this.isInterrupted = false;
+          return this.deliverTurnResponse(data, turnId, sttFinalAt, requestSentAt, responseReceivedAt);
+        }
         console.log('[DeepgramVoiceClient] Customer interrupted during server turn; dropping stale response');
         return data;
       }
 
-      const { responseId, assistantText, audioBase64, sampleRate, callEnded, timings } = data;
-
-      // Authorize this specific responseId
-      this.activeResponseId = responseId;
-      this.currentResponseSeq++;
-      this.responseState = 'ASSISTANT_SPEAKING';
-      this.suppressAudio = false;
-      this.setStatus('speaking');
-
-      if (assistantText) {
-        this.callbacks.onTranscript?.('assistant', assistantText, responseId);
-      }
-
-      const firstAudioScheduledAt = Date.now();
-      const metrics: VoiceTurnLatencyMetrics = {
-        turnId,
-        responseId,
-        sttFinalAt,
-        requestSentAt,
-        responseReceivedAt,
-        firstAudioScheduledAt: audioBase64 ? firstAudioScheduledAt : undefined,
-        clientRoundTripMs: responseReceivedAt - requestSentAt,
-        endToEndLatencyMs: firstAudioScheduledAt - sttFinalAt,
-        backendTimings: timings,
-      };
-      this.latencyHistory.push(metrics);
-      if (this.latencyHistory.length > 50) {
-        this.latencyHistory.shift();
-      }
-      this.callbacks.onLatencyMetrics?.(metrics);
-
-      if (audioBase64) {
-        const prevSources = this.activeSources.length;
-        this.playTurnAudio(responseId, audioBase64, sampleRate || 24000, callEnded);
-        // If playback could not schedule (e.g. missing audioContext or invalid chunk), resume listening immediately
-        if (this.activeSources.length === prevSources && !callEnded && !this.isCallEnded) {
-          this.activeResponseId = null;
-          this.responseState = 'RESPONSE_COMPLETED';
-          this.setStatus('listening');
+      const delivered = this.deliverTurnResponse(data, turnId, sttFinalAt, requestSentAt, responseReceivedAt);
+      const unannouncedBookingId = data.confirmedBooking?.appointmentId;
+      if (unannouncedBookingId && this.announcedBookingIds.has(String(unannouncedBookingId))) {
+        this.abortedTurnsForRecovery.clear();
+      } else if (
+        unannouncedBookingId &&
+        !this.announcedBookingIds.has(String(unannouncedBookingId)) &&
+        this.abortedTurnsForRecovery.size > 0 &&
+        !this.cleanedUp
+      ) {
+        const lastAborted = Array.from(this.abortedTurnsForRecovery.values()).pop();
+        if (lastAborted) {
+          await this.recoverTurn(lastAborted.turnId, lastAborted.transcript).catch(() => null);
         }
-      } else if (callEnded) {
-        this.stop('NORMAL_END').catch(() => { });
-      } else {
-        this.activeResponseId = null;
-        this.responseState = 'RESPONSE_COMPLETED';
-        this.setStatus('listening');
       }
-
-      return data;
+      return delivered;
     } catch (err: any) {
+      if (didTimeout && !this.isCallEnded && !this.cleanedUp) {
+        console.warn('[DeepgramVoiceClient] Voice turn timed out; attempting idempotent recovery for turn', turnId);
+        const recovered = await this.recoverTurn(turnId, cleanText);
+        if (recovered) {
+          return recovered;
+        }
+      }
       if (err?.name === 'AbortError') {
         console.log('[DeepgramVoiceClient] Voice turn request aborted/cancelled');
       } else {
@@ -1682,7 +1815,7 @@ export class DeepgramVoiceClient {
         this.suppressAudio = false;
         this.responseState = 'IDLE';
         const recoveryMsg =
-          err?.name !== 'AbortError'
+          err?.name !== 'AbortError' || didTimeout
             ? 'Brief connection issue; ready to listen again.'
             : undefined;
         this.setStatus('listening', recoveryMsg);
@@ -1903,6 +2036,12 @@ export class DeepgramVoiceClient {
     this.suppressAudio = true;
 
     if (this.activeTurnAbortController) {
+      if (this.activeTurnToken) {
+        this.abortedTurnsForRecovery.set(this.activeTurnToken, {
+          turnId: this.activeTurnToken,
+          transcript: this.lastSubmittedTranscript,
+        });
+      }
       try {
         this.activeTurnAbortController.abort();
       } catch { }
@@ -1910,6 +2049,9 @@ export class DeepgramVoiceClient {
     }
     this.activeTurnToken = null;
     this.isSubmittingTurn = false;
+    this.playedResponseIds.clear();
+    this.announcedBookingIds.clear();
+    this.abortedTurnsForRecovery.clear();
     this.lastSubmittedTranscript = '';
     this.lastSubmittedTime = 0;
     this.lastSubmittedAudioStart = null;

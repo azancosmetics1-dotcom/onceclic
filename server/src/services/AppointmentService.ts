@@ -1661,6 +1661,7 @@ export class AppointmentService {
     notes?: string;
     conversationId?: string;
     userId?: string;
+    deferPostBookingSideEffects?: boolean;
   }): Promise<Appointment> {
     const cleanPhone = typeof params.customerPhone === 'string' ? params.customerPhone.trim() : '';
     const cleanEmail = typeof params.customerEmail === 'string' ? params.customerEmail.trim() : '';
@@ -1820,22 +1821,121 @@ export class AppointmentService {
       },
     });
 
-    await this.dispatchPostBookingSideEffects({
-      appointment: booked,
-      organizationId: params.organizationId,
-      businessName,
-      businessType,
-      timezone,
-      price: serviceMeta.price,
-      durationMinutes: serviceMeta.durationMinutes,
-      depositAmount: serviceMeta.depositAmount,
-    });
+    if (params.deferPostBookingSideEffects) {
+      this.enqueuePostBookingSideEffects({
+        appointment: booked,
+        organizationId: params.organizationId,
+        businessName,
+        businessType,
+        timezone,
+        price: serviceMeta.price,
+        durationMinutes: serviceMeta.durationMinutes,
+        depositAmount: serviceMeta.depositAmount,
+      });
+    } else {
+      await this.dispatchPostBookingSideEffects({
+        appointment: booked,
+        organizationId: params.organizationId,
+        businessName,
+        businessType,
+        timezone,
+        price: serviceMeta.price,
+        durationMinutes: serviceMeta.durationMinutes,
+        depositAmount: serviceMeta.depositAmount,
+      });
+    }
 
     return booked;
   }
 
+  private static pendingPostBookingDispatches = new Set<Promise<void>>();
+
   /**
-   * Dispatch post-commit Resend notifications and Google Calendar event creation.
+   * Wait for any background post-booking email/calendar dispatches (useful in tests and shutdown).
+   */
+  static async flushPostBookingDispatches(): Promise<void> {
+    while (this.pendingPostBookingDispatches.size > 0) {
+      await Promise.allSettled([...this.pendingPostBookingDispatches]);
+    }
+  }
+
+  /**
+   * Schedule post-commit email and optional Google Calendar side effects cleanly after DB commit
+   * so real-time voice confirmations are never delayed by external HTTP latency.
+   * Tracks active dispatches and performs bounded retries with explicit error logging.
+   */
+  static enqueuePostBookingSideEffects(params: {
+    appointment: Appointment;
+    organizationId: string;
+    businessName: string;
+    businessType: string;
+    timezone: string;
+    price?: number;
+    durationMinutes?: number;
+    depositAmount?: number;
+    partySize?: number;
+  }): void {
+    const task = new Promise<void>((resolve) => {
+      const runner = () => {
+        this.dispatchPostBookingSideEffects(params)
+          .catch((err: any) => {
+            console.error(
+              `[AppointmentService] Deferred post-booking side effects failed for appointment ${params.appointment.id}:`,
+              err?.message || err
+            );
+          })
+          .finally(() => {
+            resolve();
+          });
+      };
+      if (typeof setImmediate === 'function') {
+        setImmediate(runner);
+      } else {
+        setTimeout(runner, 0);
+      }
+    });
+
+    this.pendingPostBookingDispatches.add(task);
+    task.finally(() => {
+      this.pendingPostBookingDispatches.delete(task);
+    });
+  }
+
+  private static async runSideEffectWithRetry(
+    label: string,
+    appointmentId: string,
+    fn: () => Promise<{ ok: boolean; permanent?: boolean; error?: string }>
+  ): Promise<{ ok: boolean; error?: string }> {
+    const maxAttempts = 2;
+    const retryDelayMs = process.env.NODE_ENV === 'test' ? 10 : 250;
+    let lastError = 'Unknown error';
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const res = await fn();
+        if (res.ok) {
+          return { ok: true };
+        }
+        lastError = res.error || `${label} returned unsuccessful status`;
+        if (res.permanent || attempt === maxAttempts) {
+          break;
+        }
+      } catch (err: any) {
+        lastError = err?.message || String(err);
+        if (attempt === maxAttempts) {
+          break;
+        }
+      }
+      await new Promise((r) => setTimeout(r, retryDelayMs));
+    }
+
+    console.error(`[AppointmentService] ${label} failed for appointment ${appointmentId}: ${lastError}`);
+    return { ok: false, error: lastError };
+  }
+
+  /**
+   * Dispatch post-commit Resend notifications and Google Calendar event creation in parallel with retry.
+   * Failures are logged/recorded without invalidating the committed appointment.
    */
   static async dispatchPostBookingSideEffects(params: {
     appointment: Appointment;
@@ -1863,69 +1963,89 @@ export class AppointmentService {
       booked.customerEmail || ''
     );
 
-    // 1. Asynchronously send Resend confirmation email to customer (skip synthetic phone-only placeholders)
+    const tasks: Array<Promise<any>> = [];
+
+    // 1. Customer confirmation email (skip synthetic phone-only placeholders)
     if (!isSyntheticEmail) {
-      try {
-        await ResendEmailService.sendBookingConfirmation({
-          appointmentId: booked.id,
-          customerName: booked.customerName,
-          customerEmail: booked.customerEmail,
-          serviceName: booked.serviceName,
+      tasks.push(
+        this.runSideEffectWithRetry('Resend booking confirmation', booked.id, async () => {
+          const emailRes = await ResendEmailService.sendBookingConfirmation({
+            appointmentId: booked.id,
+            customerName: booked.customerName,
+            customerEmail: booked.customerEmail,
+            serviceName: booked.serviceName,
+            businessName,
+            businessType,
+            price,
+            durationMinutes,
+            depositAmount,
+            partySize,
+            startTime: booked.startTime,
+            endTime: booked.endTime,
+            timezone,
+            notes: booked.notes,
+            organizationId,
+          });
+          if (emailRes && (emailRes as any).success === false) {
+            return { ok: false, error: (emailRes as any).error || 'Customer email delivery failed' };
+          }
+          return { ok: true };
+        })
+      );
+    }
+
+    // 2. Business owner booking alert email
+    tasks.push(
+      this.runSideEffectWithRetry('Resend owner booking alert', booked.id, async () => {
+        return await this.sendOwnerBookingAlert({
+          appointment: booked,
+          organizationId,
           businessName,
           businessType,
+          timezone,
           price,
           durationMinutes,
           depositAmount,
           partySize,
+        });
+      })
+    );
+
+    // 3. Optional Google Calendar event synchronization
+    tasks.push(
+      this.runSideEffectWithRetry('Google Calendar creation', booked.id, async () => {
+        const gcalResult = await IntegrationService.createGoogleCalendarEvent(organizationId, {
+          id: booked.id,
+          customerName: booked.customerName,
+          customerEmail: booked.customerEmail,
+          customerPhone: booked.customerPhone,
+          serviceName: booked.serviceName,
           startTime: booked.startTime,
           endTime: booked.endTime,
-          timezone,
           notes: booked.notes,
-          organizationId,
+          timezone,
         });
-      } catch (err: any) {
-        console.error('[AppointmentService] Resend booking confirmation error:', err?.message || err);
-      }
-    }
 
-    // 2. Asynchronously send Resend notification email to business owner
-    try {
-      await this.sendOwnerBookingAlert({
-        appointment: booked,
-        organizationId,
-        businessName,
-        businessType,
-        timezone,
-        price,
-        durationMinutes,
-        depositAmount,
-        partySize,
-      });
-    } catch (err: any) {
-      console.error('[AppointmentService] Resend owner booking alert error:', err?.message || err);
-    }
+        if (gcalResult.success && gcalResult.eventId) {
+          booked.googleCalendarEventId = gcalResult.eventId;
+          booked.calendarSyncStatus = 'SYNCED';
+          return { ok: true };
+        }
+        if (gcalResult.error === 'Google Calendar is not connected.') {
+          return { ok: true, permanent: true };
+        }
+        await db.execute(
+          `UPDATE appointments
+           SET calendar_sync_status = 'FAILED', calendar_sync_error = $1, updated_at = CURRENT_TIMESTAMP
+           WHERE id = $2 AND organization_id = $3`,
+          [gcalResult.error || 'Google Calendar sync failed', booked.id, organizationId]
+        ).catch(() => { });
+        booked.calendarSyncStatus = 'FAILED';
+        return { ok: false, error: gcalResult.error || 'Google Calendar sync failed' };
+      })
+    );
 
-    // 3. Asynchronously sync with Google Calendar (if connected)
-    try {
-      const gcalResult = await IntegrationService.createGoogleCalendarEvent(organizationId, {
-        id: booked.id,
-        customerName: booked.customerName,
-        customerEmail: booked.customerEmail,
-        customerPhone: booked.customerPhone,
-        serviceName: booked.serviceName,
-        startTime: booked.startTime,
-        endTime: booked.endTime,
-        notes: booked.notes,
-        timezone,
-      });
-
-      if (gcalResult.success && gcalResult.eventId) {
-        booked.googleCalendarEventId = gcalResult.eventId;
-        booked.calendarSyncStatus = 'SYNCED';
-      }
-    } catch (err: any) {
-      console.error('[AppointmentService] Google Calendar creation error:', err?.message || err);
-    }
+    await Promise.allSettled(tasks);
   }
 
   /**
@@ -2002,7 +2122,7 @@ export class AppointmentService {
     durationMinutes?: number;
     depositAmount?: number;
     partySize?: number;
-  }): Promise<void> {
+  }): Promise<{ ok: boolean; permanent?: boolean; error?: string }> {
     const { appointment, organizationId, businessName, businessType, timezone, price, durationMinutes, depositAmount, partySize } = params;
 
     // Idempotency: Verify that an owner notification has not already been sent for this appointment
@@ -2013,16 +2133,16 @@ export class AppointmentService {
 
     if (existingLog) {
       console.log(`[AppointmentService] Owner booking notification already dispatched for appointment ${appointment.id}. Skipping.`);
-      return;
+      return { ok: true, permanent: true };
     }
 
     const ownerRecipient = await this.getOwnerRecipient(organizationId);
     if (!ownerRecipient || !ownerRecipient.email) {
       console.warn(`[AppointmentService] No valid owner email found for organization ${organizationId}. Skipping owner notification.`);
-      return;
+      return { ok: true, permanent: true };
     }
 
-    await ResendEmailService.sendOwnerNewBookingAlert({
+    const emailRes = await ResendEmailService.sendOwnerNewBookingAlert({
       ownerEmail: ownerRecipient.email,
       ownerName: ownerRecipient.name,
       appointmentId: appointment.id,
@@ -2042,6 +2162,15 @@ export class AppointmentService {
       notes: appointment.notes,
       organizationId,
     });
+
+    if (emailRes && emailRes.success === false) {
+      return {
+        ok: false,
+        error: emailRes.error || 'Owner booking email delivery failed',
+      };
+    }
+
+    return { ok: true };
   }
 
   /**

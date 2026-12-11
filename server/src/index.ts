@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import { config } from './config';
 import { getDatabase } from './db';
 import { errorHandler } from './middleware/errorHandler';
+import { AppointmentService } from './services/AppointmentService';
 
 import authRoutes from './routes/authRoutes';
 import organizationRoutes from './routes/organizationRoutes';
@@ -269,6 +270,161 @@ export function validateProductionConfig() {
   }
 }
 
+export interface GracefulShutdownOptions {
+  server?: {
+    close: (cb?: (err?: Error) => void) => any;
+    closeIdleConnections?: () => void;
+    closeAllConnections?: () => void;
+  } | null;
+  timeoutMs?: number;
+  flushDispatches?: () => Promise<void>;
+  stopWorkers?: () => void;
+  closeDatabase?: () => Promise<void>;
+  onExit?: (code: number) => void;
+  targetProcess?: Pick<NodeJS.Process, 'on' | 'removeListener' | 'exit'>;
+}
+
+const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10000;
+
+function stopBackgroundWorkers(): void {
+  const stopSafe = (label: string, fn: () => void) => {
+    try {
+      fn();
+    } catch (err: any) {
+      console.warn(`[Shutdown] Failed to stop ${label}:`, err?.message || err);
+    }
+  };
+  stopSafe('EmailSyncService', () => {
+    const { EmailSyncService } = require('./services/EmailSyncService');
+    EmailSyncService?.stopPolling?.();
+  });
+  stopSafe('SocialSyncService', () => {
+    const { SocialSyncService } = require('./services/SocialSyncService');
+    SocialSyncService?.stopPolling?.();
+  });
+  stopSafe('TrialNotificationService', () => {
+    const { TrialNotificationService } = require('./services/TrialNotificationService');
+    TrialNotificationService?.stopScheduledChecks?.();
+  });
+  stopSafe('VoiceRecordingSyncWorker', () => {
+    const { VoiceRecordingSyncWorker } = require('./services/voice/VoiceRecordingSyncWorker');
+    (VoiceRecordingSyncWorker as any)?.stopPolling?.();
+  });
+  stopSafe('PhoneDeprovisioningWorker', () => {
+    const { PhoneDeprovisioningWorker } = require('./services/voice/PhoneDeprovisioningWorker');
+    PhoneDeprovisioningWorker?.stopPolling?.();
+  });
+  stopSafe('VoiceSessionReconciliationWorker', () => {
+    const { VoiceSessionReconciliationWorker } = require('./services/voice/VoiceSessionReconciliationWorker');
+    VoiceSessionReconciliationWorker?.stop?.();
+  });
+}
+
+/**
+ * Registers idempotent SIGTERM/SIGINT graceful shutdown handling.
+ * Flushes tracked in-memory post-booking side effects with a bounded timeout before closing DB/process.
+ * Note: An abrupt SIGKILL or process crash can still lose in-memory tasks; a durable PostgreSQL outbox remains a future improvement.
+ */
+export function registerGracefulShutdown(options: GracefulShutdownOptions = {}) {
+  const timeoutMs =
+    typeof options.timeoutMs === 'number' && options.timeoutMs > 0
+      ? options.timeoutMs
+      : DEFAULT_SHUTDOWN_TIMEOUT_MS;
+  const flushDispatches = options.flushDispatches || (() => AppointmentService.flushPostBookingDispatches());
+  const stopWorkers = options.stopWorkers || stopBackgroundWorkers;
+  const closeDatabase = options.closeDatabase || (() => getDatabase().close());
+  const targetProcess = options.targetProcess || process;
+  const onExit = options.onExit || ((code: number) => targetProcess.exit(code));
+
+  let activeShutdown: Promise<void> | null = null;
+
+  const shutdown = (signal: string): Promise<void> => {
+    if (activeShutdown) {
+      return activeShutdown;
+    }
+
+    activeShutdown = (async () => {
+      console.log(`[Shutdown] Received ${signal}. Starting graceful shutdown (timeout: ${timeoutMs}ms)...`);
+      let timedOut = false;
+      let timer: NodeJS.Timeout | null = null;
+
+      const serverClosePromise = new Promise<void>((resolve) => {
+        if (!options.server || typeof options.server.close !== 'function') {
+          resolve();
+          return;
+        }
+        try {
+          options.server.close((err?: Error) => {
+            if (err) {
+              console.warn('[Shutdown] HTTP server close error:', err?.message || err);
+            }
+            resolve();
+          });
+          options.server.closeIdleConnections?.();
+        } catch (err: any) {
+          console.warn('[Shutdown] Failed initiating HTTP server close:', err?.message || err);
+          resolve();
+        }
+      });
+
+      const drainSequence = (async () => {
+        stopWorkers();
+        try {
+          await flushDispatches();
+        } catch (err: any) {
+          console.error('[Shutdown] Error flushing post-booking dispatches:', err?.message || err);
+        }
+        options.server?.closeAllConnections?.();
+        await serverClosePromise;
+        try {
+          await closeDatabase();
+        } catch (err: any) {
+          console.warn('[Shutdown] Database pool close error:', err?.message || err);
+        }
+      })();
+
+      const timeoutPromise = new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          console.error(`[Shutdown] Graceful shutdown timed out after ${timeoutMs}ms; forcing termination.`);
+          resolve();
+        }, timeoutMs);
+        timer.unref?.();
+      });
+
+      try {
+        await Promise.race([drainSequence, timeoutPromise]);
+      } finally {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        onExit(timedOut ? 1 : 0);
+      }
+    })();
+
+    return activeShutdown;
+  };
+
+  const onSigTerm = () => {
+    void shutdown('SIGTERM');
+  };
+  const onSigInt = () => {
+    void shutdown('SIGINT');
+  };
+
+  targetProcess.on('SIGTERM', onSigTerm);
+  targetProcess.on('SIGINT', onSigInt);
+
+  return {
+    shutdown,
+    dispose: () => {
+      targetProcess.removeListener('SIGTERM', onSigTerm);
+      targetProcess.removeListener('SIGINT', onSigInt);
+    },
+  };
+}
+
 // Database initialization and server startup
 export async function startServer() {
   validateProductionConfig();
@@ -287,6 +443,9 @@ export async function startServer() {
 
   // Attach Gemini Live Audio WebSocket Bridge
   GeminiLiveBridgeService.init(server);
+
+  // Register bounded SIGTERM/SIGINT graceful shutdown with post-booking dispatch flush
+  registerGracefulShutdown({ server });
 
   // Start background workers (Gmail Sync, Social Channels Sync & Trial Notifications)
   if (config.google.isConfigured || config.nodeEnv !== 'test') {

@@ -398,9 +398,10 @@ async function runCustomerReadinessTests() {
     assert.strictEqual(vb3.success, true);
     assert.ok(vb3.toolResult?.appointmentId, `H: Voice booking must return committed DB id: ${JSON.stringify(vb3)}`);
     assert.strictEqual(ttsSynthCount, 3, 'G: 3 turns including tool execution produce exactly 3 total TTS calls (1 per turn)');
+    assert.strictEqual(vb3.confirmedBooking?.appointmentId, vb3.toolResult.appointmentId, 'H: Confirmed booking summary carries real committed DB ID');
     assert.ok(
-      vb3.assistantText?.includes(vb3.toolResult.appointmentId),
-      'H: Spoken confirmation cites genuine committed DB appointment ID'
+      vb3.assistantText?.toLowerCase().includes('confirmed') && !vb3.assistantText?.includes(vb3.toolResult.appointmentId),
+      'H: Spoken confirmation confirms appointment cleanly without reading raw UUID aloud'
     );
 
     const aiApptId = vb3.toolResult.appointmentId;

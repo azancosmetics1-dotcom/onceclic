@@ -480,6 +480,7 @@ export class SalonService {
     requireConfiguredService?: boolean;
     allowUnconfiguredTableReservation?: boolean;
     dispatchPostBookingSideEffects?: boolean;
+    deferPostBookingSideEffects?: boolean;
     userId?: string;
     conversationId?: string;
     source?: 'AI' | 'MANUAL';
@@ -751,7 +752,19 @@ export class SalonService {
           : String(bookedRow.updated_at || new Date().toISOString()),
     };
 
-    if (params.dispatchPostBookingSideEffects) {
+    if (params.deferPostBookingSideEffects) {
+      AppointmentService.enqueuePostBookingSideEffects({
+        appointment: normalizedResult,
+        organizationId,
+        businessName: org?.name || 'ONCEClic Business',
+        businessType: org?.business_type || 'services',
+        timezone,
+        price: meta.price,
+        durationMinutes: Math.round(resolvedDuration),
+        depositAmount: meta.depositAmount,
+        partySize: partySize ?? undefined,
+      });
+    } else if (params.dispatchPostBookingSideEffects) {
       await AppointmentService.dispatchPostBookingSideEffects({
         appointment: normalizedResult,
         organizationId,

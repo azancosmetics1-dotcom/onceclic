@@ -3394,6 +3394,8 @@ export class VoiceService {
             ? `${customerPhone.replace(/[^\d]/g, '')}@voice-visitor.onceclic.com`
             : `visitor_${Date.now()}@voice-visitor.onceclic.com`);
 
+        const deferSideEffects = args.deferPostBookingSideEffects === true;
+
         // If staffId is provided (salon flow), use SalonService for double-booking prevention
         if (staffId) {
           const appt = await SalonService.bookSalonAppointment({
@@ -3408,6 +3410,8 @@ export class VoiceService {
             durationMinutes: serviceMeta.durationMinutes,
             verifyAvailabilityBeforeInsert: true,
             requireConfiguredService: true,
+            dispatchPostBookingSideEffects: !deferSideEffects,
+            deferPostBookingSideEffects: deferSideEffects,
             source: 'AI',
             notes: notes ? `Voice Booking. Notes: ${notes}` : 'Booked via ONCEClic AI Voice Receptionist',
             conversationId: normalizedCallId || undefined,
@@ -3424,7 +3428,9 @@ export class VoiceService {
             serviceName: serviceMeta.serviceName || serviceName,
             customerName,
             startTime: bookedStart,
+            status: appt.status || 'CONFIRMED',
             staffId,
+            sideEffectsScheduled: deferSideEffects,
             message: `Appointment successfully confirmed for ${customerName} on ${localDateLabel} at ${localTimeLabel}.`,
           };
         }
@@ -3441,6 +3447,7 @@ export class VoiceService {
           durationMinutes: serviceMeta.durationMinutes,
           verifyAvailabilityBeforeInsert: true,
           requireConfiguredService: true,
+          deferPostBookingSideEffects: deferSideEffects,
           source: 'AI',
           notes: notes ? `Voice Booking. Notes: ${notes}` : 'Booked via ONCEClic AI Voice Receptionist',
           conversationId: normalizedCallId || undefined,
@@ -3458,6 +3465,7 @@ export class VoiceService {
           startTime: appointment.startTime,
           endTime: appointment.endTime,
           status: appointment.status,
+          sideEffectsScheduled: deferSideEffects,
           message: `Appointment successfully confirmed for ${customerName} on ${localDateLabel} at ${localTimeLabel}.`,
         };
       }

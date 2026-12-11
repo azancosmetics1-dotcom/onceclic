@@ -838,13 +838,15 @@ export class ResendEmailService {
       text,
     });
 
-    await AuditService.log({
-      organizationId: params.organizationId,
-      action: AuditAction.OWNER_NEW_BOOKING_EMAIL_SENT,
-      entityType: 'APPOINTMENT',
-      entityId: params.appointmentId,
-      metadata: { to: params.ownerEmail, dispatchResult: result.id || 'simulated' },
-    });
+    if (result.success) {
+      await AuditService.log({
+        organizationId: params.organizationId,
+        action: AuditAction.OWNER_NEW_BOOKING_EMAIL_SENT,
+        entityType: 'APPOINTMENT',
+        entityId: params.appointmentId,
+        metadata: { to: params.ownerEmail, dispatchResult: result.id || 'simulated' },
+      });
+    }
 
     return result;
   }
