@@ -508,15 +508,15 @@ export class LeadRecoveryService {
     }
     if (params.endReason === 'MAX_DURATION_EXCEEDED' || params.endReason === 'RECONCILED_ABANDONED_SESSION') {
       if (params.state?.awaitingBookingConfirmation) {
-        return 'The 5-minute voice session ended before the customer gave final booking confirmation.';
+        return 'The 7-minute voice session ended before the customer gave final booking confirmation.';
       }
       if (params.state?.awaitingSlotSelection) {
-        return 'The 5-minute voice session ended while the customer was choosing an available time slot.';
+        return 'The 7-minute voice session ended while the customer was choosing an available time slot.';
       }
       if (!params.state?.dateStr && !params.metaIntake?.preferredDate) {
-        return 'The 5-minute voice session ended before a preferred appointment date was finalized.';
+        return 'The 7-minute voice session ended before a preferred appointment date was finalized.';
       }
-      return 'The 5-minute voice session limit expired before the appointment was completed.';
+      return 'The 7-minute voice session limit expired before the appointment was completed.';
     }
     return `Voice session ended (${params.endReason}) before the appointment was completed.`;
   }

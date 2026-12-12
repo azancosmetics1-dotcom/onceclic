@@ -28,13 +28,13 @@ export const FAQ: React.FC = () => {
       category: 'General',
       question: 'What does ONCEClic do?',
       answer:
-        'ONCEClic provides 24/7 AI phone reception and website chat support grounded on your custom business knowledge base, automates appointment scheduling with live calendar sync, and routes complex inquiries to your human team.',
+        'ONCEClic provides 24/7 website AI voice and live chat reception grounded on your custom business knowledge base, automates appointment scheduling with our built-in calendar and optional Google Calendar sync, emails unbooked leads after 7-minute voice sessions, and routes complex inquiries to your team.',
     },
     {
       category: 'Pricing & Trial',
       question: 'What is the 14-day free trial?',
       answer:
-        'All new accounts receive full access to ONCEClic for 14 days at $0 cost. You can train your knowledge base, test the live website receptionist, connect your calendar, and experience automated booking during your trial period.',
+        'All new accounts receive 14-day trial access to ONCEClic at $0 cost with 199 AI voice minutes included. You can train your knowledge base, test the live website voice and chat receptionist, configure your calendar, and experience automated booking during your trial period.',
     },
     {
       category: 'Pricing & Trial',
@@ -46,7 +46,7 @@ export const FAQ: React.FC = () => {
       category: 'Pricing & Trial',
       question: 'How much does ONCEClic cost?',
       answer:
-        'We offer three transparent monthly tiers: Starter ($19/mo, 149 AI voice minutes per month), ONCEClic Pro ($49/mo, 299 AI voice minutes per month), and Business ($99/mo, 499 AI voice minutes per month). All paid plans include website AI voice reception, embeddable website live chat, and automated calendar bookings.',
+        'We offer three transparent monthly tiers: Starter ($19/mo, 249 AI voice minutes per month), ONCEClic Pro ($49/mo, 699 AI voice minutes per month), and Business ($99/mo, 1,199 AI voice minutes per month), plus a 14-day cardless free trial with 199 AI voice minutes. All paid plans include website AI voice reception, embeddable website live chat, and automated calendar bookings (max 7 minutes per session).',
     },
     {
       category: 'Pricing & Trial',
@@ -93,7 +93,7 @@ export const FAQ: React.FC = () => {
       category: 'Integrations',
       question: 'What integrations are currently available?',
       answer:
-        'ONCEClic currently supports Telnyx phone numbers and Vapi for 24/7 AI phone reception, Google Calendar (for real-time appointment availability and scheduling), and embeddable website live chat widgets. Additional channels like WhatsApp and automated email answering are currently in development and coming soon.',
+        'ONCEClic currently supports website-embedded browser AI voice and live chat widgets, ONCEClic Native Calendar (with optional two-way Google Calendar synchronization), and automated appointment & unbooked-lead email alerts. PSTN phone numbers, Business Email answering, WhatsApp, Instagram DMs, and Facebook Messenger are currently in development and Coming Soon.',
     },
     {
       category: 'Integrations',

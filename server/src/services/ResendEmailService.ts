@@ -328,8 +328,8 @@ export class ResendEmailService {
       const priceLabel = bType.includes('clinic')
         ? 'Appointment Price:'
         : bType.includes('restaurant')
-        ? 'Reservation Fee:'
-        : 'Total Price:';
+          ? 'Reservation Fee:'
+          : 'Total Price:';
       pricingRowHtml += `
           <tr>
             <td style="color: #94a3b8; font-size: 14px; border-top: 1px solid #1e293b;">${priceLabel}</td>
@@ -740,8 +740,8 @@ export class ResendEmailService {
       const priceLabel = bType.includes('clinic')
         ? 'Appointment Price:'
         : bType.includes('restaurant')
-        ? 'Reservation Fee:'
-        : 'Service Price:';
+          ? 'Reservation Fee:'
+          : 'Service Price:';
       detailsRowsHtml += `
           <tr>
             <td style="color: #94a3b8; font-size: 14px; border-top: 1px solid #1e293b;">${priceLabel}</td>
@@ -889,10 +889,10 @@ export class ResendEmailService {
     const sessionDateObj = new Date(params.sessionTimestamp);
     const formattedSessionTime = !isNaN(sessionDateObj.getTime())
       ? `${sessionDateObj.toLocaleString('en-US', {
-          timeZone: tz,
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        })} (${tz})`
+        timeZone: tz,
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })} (${tz})`
       : params.sessionTimestamp;
 
     const esc = this.escapeHtml.bind(this);
@@ -1046,7 +1046,7 @@ export class ResendEmailService {
           </a>
         </div>
         <p style="margin: 0 0 20px; font-size: 13px; line-height: 1.5; color: #64748b;">
-          Your upgrade requires payment through Paddle. No payment is taken automatically when the free trial ends.
+          Your upgrade requires payment through Creem. No payment is taken automatically when the free trial ends.
         </p>
         <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #cbd5e1;">
           Thanks,<br>
@@ -1066,7 +1066,7 @@ export class ResendEmailService {
 </html>
     `.trim();
 
-    const text = `Hi ${name},\n\nYour ONCEClic 14-day free trial ends in 2 days.\n\nYour trial is still active, and you can continue testing your ONCEClic AI receptionist and business automation features.\n\nWhen your trial ends, your trial access will expire and no automatic payment will be taken.\n\nIf you want to continue using ONCEClic after the trial, you can upgrade to a paid plan starting from $19/month (Starter) up to $99/month (Business).\n\nUpgrade your plan: ${upgradeUrl}\n\nYour upgrade requires payment through Paddle. No payment is taken automatically when the free trial ends.\n\nThanks,\nONCEClic`;
+    const text = `Hi ${name},\n\nYour ONCEClic 14-day free trial ends in 2 days.\n\nYour trial is still active, and you can continue testing your ONCEClic AI receptionist and business automation features.\n\nWhen your trial ends, your trial access will expire and no automatic payment will be taken.\n\nIf you want to continue using ONCEClic after the trial, you can upgrade to a paid plan starting from $19/month (Starter) up to $99/month (Business).\n\nUpgrade your plan: ${upgradeUrl}\n\nYour upgrade requires payment through Creem. No payment is taken automatically when the free trial ends.\n\nThanks,\nONCEClic`;
 
     const result = await this.sendEmail({
       to: params.toEmail,
@@ -1146,14 +1146,14 @@ export class ResendEmailService {
             Plans from <span style="color: #10b981;">$19/month</span>
           </h3>
           <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: #94a3b8;">
-            Choose a plan that fits your needs. Starter ($19/month, 149 voice minutes), Pro ($49/month, 299 voice minutes), or Business ($99/month, 499 voice minutes).
+            Choose a plan that fits your needs. Starter ($19/month, 249 voice minutes), Pro ($49/month, 699 voice minutes), or Business ($99/month, 1,199 voice minutes).
           </p>
           <a href="${upgradeUrl}" style="display: inline-block; background-color: #10b981; color: #ffffff; font-weight: 600; font-size: 15px; text-decoration: none; padding: 14px 32px; border-radius: 10px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);">
             Upgrade to Pro
           </a>
         </div>
         <p style="margin: 0 0 20px; font-size: 13px; line-height: 1.5; color: #64748b;">
-          You can upgrade securely through Paddle.
+          You can upgrade securely through Creem.
         </p>
         <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #cbd5e1;">
           Thanks,<br>
@@ -1173,7 +1173,7 @@ export class ResendEmailService {
 </html>
     `.trim();
 
-    const text = `Hi ${name},\n\nYour ONCEClic 14-day free trial has ended.\n\nYour trial access has now expired.\n\nNo automatic payment was taken.\n\nIf you would like to continue using ONCEClic, choose a plan starting from $19/month:\n\nStarter — $19/month (149 voice minutes)\nPro — $49/month (299 voice minutes)\nBusiness — $99/month (499 voice minutes)\n\nUpgrade your plan: ${upgradeUrl}\n\nYou can upgrade securely through Paddle.\n\nThanks,\nONCEClic`;
+    const text = `Hi ${name},\n\nYour ONCEClic 14-day free trial has ended.\n\nYour trial access has now expired.\n\nNo automatic payment was taken.\n\nIf you would like to continue using ONCEClic, choose a plan starting from $19/month:\n\nStarter — $19/month (249 voice minutes)\nPro — $49/month (699 voice minutes)\nBusiness — $99/month (1,199 voice minutes)\n\nUpgrade your plan: ${upgradeUrl}\n\nYou can upgrade securely through Creem.\n\nThanks,\nONCEClic`;
 
     const result = await this.sendEmail({
       to: params.toEmail,

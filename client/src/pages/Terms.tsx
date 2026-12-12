@@ -48,7 +48,7 @@ export const Terms: React.FC = () => {
             <ul className="list-disc pl-5 space-y-2 text-xs sm:text-sm text-slate-300">
               <li>24/7 interactive website chat assistant powered by large language models.</li>
               <li>Automated appointment scheduling synchronized with your connected calendar.</li>
-              <li>24/7 AI phone receptionist and call management.</li>
+              <li>24/7 website AI voice and live chat receptionist powered by your configured knowledge base.</li>
               <li>Custom business knowledge base retrieval and FAQ grounding.</li>
               <li>Seamless human handoff triggers when complex or sensitive inquiries arise.</li>
             </ul>
@@ -104,7 +104,7 @@ export const Terms: React.FC = () => {
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-4">
             <h2 className="text-lg font-bold text-white">6. Third-Party Integrations & Permissions</h2>
             <p>
-              ONCEClic allows you to connect third-party platforms (including Google Calendar, Gmail, and Instagram) to facilitate appointment scheduling and automated replies. By authorizing an integration:
+              ONCEClic allows you to connect supported third-party platforms (such as Google Calendar, when authorized by you) to facilitate appointment synchronization and configured automation. By authorizing an integration:
             </p>
             <ul className="list-disc pl-5 space-y-2 text-xs sm:text-sm text-slate-300">
               <li>You grant ONCEClic permission to access, read, and write data within your connected accounts strictly as required to perform the requested automation.</li>

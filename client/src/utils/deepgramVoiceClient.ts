@@ -8,7 +8,7 @@
  * - Microphone input: 16,000 Hz, 16-bit PCM mono (streamed binary after SettingsApplied)
  * - Speaker output: 24,000 Hz, 16-bit PCM mono
  * - Interruption handling: UserStartedSpeaking event stops playback instantly (barge-in)
- * - Session ceiling: 300-second (5-minute) hard stop enforced locally and on backend
+ * - Session ceiling: 420-second (7-minute) hard stop enforced locally and on backend
  * - Appointment reminder: 120-second prompt
  * - Function calling: Dispatches FunctionCallRequest to ONCEClic backend tool proxy and returns FunctionCallResponse
  */
@@ -234,7 +234,7 @@ export class DeepgramVoiceClient {
       options.voiceTurnUrl ||
       options.toolEndpointUrl?.replace(/\/tools\/execute$/, '/voice/turn') ||
       '/api/public/org/default/voice/turn';
-    this.maxDurationSeconds = options.maxDurationSeconds || 300;
+    this.maxDurationSeconds = options.maxDurationSeconds || 420;
     this.appointmentReminderSeconds = options.appointmentReminderSeconds || 120;
     this.callbacks = options.callbacks || {};
     this.updateSttDiagnostics(this.wsUrl, false);
@@ -459,7 +459,7 @@ export class DeepgramVoiceClient {
         this.callbacks.onAppointmentReminder?.();
       }
 
-      // Natural warning 30s before 180s expiry
+      // Natural warning 30s before 420s expiry
       if (
         !this.expiryWarningTriggered &&
         remainingSeconds <= 30 &&
@@ -470,7 +470,7 @@ export class DeepgramVoiceClient {
         this.callbacks.onExpiryWarning?.(remainingSeconds);
       }
 
-      // 180s hard limit enforcement
+      // 420s hard limit enforcement
       if (elapsedSeconds >= this.maxDurationSeconds) {
         this.clearTimer();
         this.stop('MAX_DURATION_EXCEEDED');

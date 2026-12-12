@@ -4,7 +4,7 @@
  * using the visitor's browser microphone and speakers without any phone number or PSTN connection.
  *
  * Enforces:
- * - Universal 300-second (5-minute) hard conversation maximum
+ * - Universal 420-second (7-minute) hard conversation maximum
  * - Appointment reminder at 120 seconds of active conversation
  * - Accurate timer starting ONLY when active voice conversation starts
  */
@@ -175,7 +175,7 @@ export class BrowserVoiceSession {
   constructor(params: BrowserVoiceSessionParams) {
     this.assistantId = params.assistantId || '';
     this.publicKey = params.publicKey || '';
-    this.maxDurationSeconds = params.maxDurationSeconds || 300;
+    this.maxDurationSeconds = params.maxDurationSeconds || 420;
     this.appointmentReminderSeconds = params.appointmentReminderSeconds || 120;
     this.callbacks = params.callbacks || {};
 
@@ -304,10 +304,10 @@ export class BrowserVoiceSession {
         this.callbacks.onAppointmentReminder?.();
       }
 
-      // Hard stop at 300s (5-minute max conversation limit)
+      // Hard stop at 420s (7-minute max conversation limit)
       if (elapsedSeconds >= this.maxDurationSeconds) {
         this.clearTimer();
-        this.stop('The maximum conversation limit of 5 minutes has been reached. Please book online or start a new inquiry.');
+        this.stop('The maximum conversation limit of 7 minutes has been reached. Please book online or start a new inquiry.');
       }
     }, 1000);
   }

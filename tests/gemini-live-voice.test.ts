@@ -153,16 +153,16 @@ export async function runGeminiLiveVoiceTests() {
   assert.ok(ticketRes.sessionTicket, 'Short-lived JWT session ticket issued');
   assert.ok(ticketRes.wsUrl?.includes('/api/voice/live'), 'WebSocket bridge URL points to backend');
   assert.strictEqual(ticketRes.provider, 'gemini_live');
-  assert.strictEqual(ticketRes.maxConversationSeconds, 300, '300s conversation limit returned');
+  assert.strictEqual(ticketRes.maxConversationSeconds, 420, '420s conversation limit returned');
   assert.strictEqual(ticketRes.appointmentReminderSeconds, 120, '120s booking reminder returned');
 
   // Verify ticket content
   const decoded = jwt.verify(ticketRes.sessionTicket!, config.jwtSecret) as any;
   assert.strictEqual(decoded.organizationId, orgAId, 'Ticket contains correct tenant ID');
   assert.strictEqual(decoded.type, 'gemini_live_session');
-  assert.strictEqual(decoded.maxDurationSeconds, 300);
+  assert.strictEqual(decoded.maxDurationSeconds, 420);
   assert.strictEqual('apiKey' in decoded, false, 'Permanent Gemini API key NEVER in ticket');
-  console.log('  ✓ 3. Short-lived session ticket issued with 300s limit and zero API key exposure');
+  console.log('  ✓ 3. Short-lived session ticket issued with 420s limit and zero API key exposure');
 
   // --------------------------------------------------------------------------
   // Test 4: Expired Trial Blocks Session Ticket
@@ -196,13 +196,13 @@ export async function runGeminiLiveVoiceTests() {
   // Test 5: Exhausted Minute Allowance Blocks Session Ticket
   // --------------------------------------------------------------------------
   console.log('\n[5. Allowance Exhaustion Guard]');
-  // Simulate 50 minutes of completed voice calls
+  // Simulate 199 minutes of completed voice calls
   await db.execute(
     `INSERT INTO voice_call_records (
        id, organization_id, provider, provider_call_id, caller_phone, direction,
        started_at, ended_at, duration_seconds, duration_minutes, status, outcome,
        counted_for_limit, created_at
-     ) VALUES ($1, $2, 'GEMINI_LIVE', $3, '+15550001111', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 3000, 50.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
+     ) VALUES ($1, $2, 'GEMINI_LIVE', $3, '+15550001111', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 11940, 199.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
     [uuidv4(), orgAId, `sim_call_${Date.now()}`]
   );
 
@@ -210,8 +210,8 @@ export async function runGeminiLiveVoiceTests() {
     organizationId: orgAId,
   });
   assert.strictEqual(exhaustedRes.allowed, false, 'Exhausted allowance rejected');
-  assert.ok(exhaustedRes.reason?.includes('50 minutes'), 'Reason mentions 50 minutes exhausted');
-  console.log('  ✓ 5. 50-minute allowance exhaustion strictly blocked');
+  assert.ok(exhaustedRes.reason?.includes('199 minutes'), 'Reason mentions 199 minutes exhausted');
+  console.log('  ✓ 5. 199-minute allowance exhaustion strictly blocked');
 
   // Reset calls for Org A for subsequent live streaming tests
   await db.execute('DELETE FROM voice_call_records WHERE organization_id = $1', [orgAId]);
@@ -302,7 +302,7 @@ export async function runGeminiLiveVoiceTests() {
 
   const readyMsg = wsValid.sentMessages.map((m) => JSON.parse(m)).find((m) => m.type === 'ready');
   assert.ok(readyMsg, 'Client received ready message from bridge');
-  assert.strictEqual(readyMsg.maxDurationSeconds, 300, '300s conversation limit confirmed in ready message');
+  assert.strictEqual(readyMsg.maxDurationSeconds, 420, '420s conversation limit confirmed in ready message');
   assert.strictEqual(readyMsg.appointmentReminderSeconds, 120, '120s appointment reminder confirmed in ready message');
 
   // Send sample audio chunk

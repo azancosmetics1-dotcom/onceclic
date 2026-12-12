@@ -2605,7 +2605,7 @@ export class ModularVoiceService {
       }
     }
 
-    // 2b. Server-side 300-second (5-minute) hard limit enforcement (never resettable or bypassable)
+    // 2b. Server-side 420-second (7-minute) hard limit enforcement (never resettable or bypassable)
     let sessionMetadata: Record<string, any> | null = null;
     if (persistedSession?.metadata) {
       try {
@@ -2624,8 +2624,8 @@ export class ModularVoiceService {
         ? new Date(persistedSession.started_at).getTime()
         : undefined;
     const effectiveMaxSec = Math.min(
-      300,
-      payload.maxDurationSeconds || persistedSession?.max_duration_seconds || trackedCall?.maxDurationSeconds || 300
+      420,
+      payload.maxDurationSeconds || persistedSession?.max_duration_seconds || trackedCall?.maxDurationSeconds || 420
     );
     if (effectiveStartedAtMs && Number.isFinite(effectiveStartedAtMs)) {
       const elapsedSec = Math.floor((Date.now() - effectiveStartedAtMs) / 1000);
@@ -2653,7 +2653,7 @@ export class ModularVoiceService {
         return {
           success: false,
           callEnded: true,
-          error: 'Voice session has expired (300-second limit reached) and cannot accept new booking requests.',
+          error: 'Voice session has expired (420-second limit reached) and cannot accept new booking requests.',
         };
       }
     }

@@ -586,7 +586,7 @@ async function runCustomerReadinessTests() {
     assert.strictEqual(trialRowA.organizationName, 'Sunrise Dental Clinic');
     assert.strictEqual(trialRowA.trialStatus, 'ACTIVE');
     assert.strictEqual(trialRowA.trialMinutesUsed, 12);
-    assert.strictEqual(trialRowA.trialMinutesRemaining, 38);
+    assert.strictEqual(trialRowA.trialMinutesRemaining, 187);
     assert.ok(trialRowB, 'Q: Admin sees expired Org B trial');
     assert.strictEqual(trialRowB.trialStatus, 'EXPIRED');
     const serialized = JSON.stringify(adminTrialsRes.body);

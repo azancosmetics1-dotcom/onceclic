@@ -92,7 +92,7 @@ export const Privacy: React.FC = () => {
             <ul className="list-disc pl-5 space-y-2 text-xs sm:text-sm text-slate-300">
               <li><strong>Core Service Operation:</strong> Generating accurate AI receptionist replies, scheduling appointments, and managing email drafts.</li>
               <li><strong>Authentication & Security:</strong> Authenticating users, verifying email addresses, and enforcing role-based permissions.</li>
-              <li><strong>Integration Synchronization:</strong> Connecting with Google Calendar, Gmail, or Instagram when explicitly authorized.</li>
+              <li><strong>Integration Synchronization:</strong> Connecting with authorized integrations such as Google Calendar when explicitly enabled by your organization.</li>
               <li><strong>Abuse Prevention & Rate Limiting:</strong> Detecting prompt injection attempts, preventing automated spam, and ensuring platform integrity.</li>
               <li><strong>Customer Support:</strong> Assisting you with technical configuration, troubleshooting, or billing inquiries.</li>
             </ul>

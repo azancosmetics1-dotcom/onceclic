@@ -54,7 +54,7 @@ export const RefundPolicy: React.FC = () => {
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-4">
             <h2 className="text-lg font-bold text-white">1. Free Trial & Non-Automatic Conversion</h2>
             <p>
-              ONCEClic provides a 14-day free trial for businesses to evaluate our AI phone receptionist, real-time calendar booking, and multi-channel messaging capabilities.
+              ONCEClic provides a 14-day free trial (with 199 AI voice minutes) for businesses to evaluate our website AI voice &amp; chat receptionist and real-time calendar booking capabilities.
             </p>
             <p>
               Because trial access is 100% free and requires no credit card or payment credentials at signup, <strong>your trial will never automatically convert into a paid charge</strong>. When your trial concludes, your account transitions to an inactive state while preserving your configuration, business hours, and knowledge base. You can choose at any time whether to upgrade to a paid plan.
@@ -68,9 +68,9 @@ export const RefundPolicy: React.FC = () => {
               You may upgrade to any of our three published monthly plans at any time:
             </p>
             <ul className="list-disc pl-5 space-y-1 text-xs sm:text-sm text-slate-300">
-              <li><strong>Starter:</strong> $19.00 USD per month (includes 149 voice minutes and core AI receptionist features).</li>
-              <li><strong>ONCEClic Pro:</strong> $49.00 USD per month (includes 299 voice minutes, transcripts, SMS/email alerts, and custom FAQs).</li>
-              <li><strong>Business:</strong> $99.00 USD per month (includes 499 voice minutes, multiple numbers, and advanced analytics).</li>
+              <li><strong>Starter:</strong> $19.00 USD per month (includes 249 AI voice minutes/month and core website AI receptionist features).</li>
+              <li><strong>ONCEClic Pro:</strong> $49.00 USD per month (includes 699 AI voice minutes/month, email notifications &amp; lead recovery, and full booking features).</li>
+              <li><strong>Business:</strong> $99.00 USD per month (includes 1,199 AI voice minutes/month, high-volume website voice usage, and priority support).</li>
             </ul>
             <p>
               <strong>Recurring Renewal:</strong> Upgrades require completing checkout through our Merchant of Record, <strong>Creem</strong>. Paid subscriptions renew automatically on a recurring monthly billing cycle on the same calendar day each month until you cancel.
@@ -86,7 +86,7 @@ export const RefundPolicy: React.FC = () => {
             <ul className="list-disc pl-5 space-y-2 text-xs sm:text-sm text-slate-300">
               <li><strong>Access Until Cycle End:</strong> Cancellation schedules the termination at the end of your then-current paid billing period. You retain full access to all features, included voice minutes, and AI receptionist services through the end of the paid cycle.</li>
               <li><strong>No Subsequent Charges:</strong> No further monthly charges will occur once cancellation is scheduled.</li>
-              <li><strong>Data Preservation:</strong> Your account settings, prompt instructions, phone configurations, and knowledge documents remain saved and will not be deleted, allowing you to reactivate in the future without reconfiguring your AI.</li>
+              <li><strong>Data Preservation:</strong> Your account settings, prompt instructions, widget configurations, and knowledge documents remain saved and will not be deleted, allowing you to reactivate in the future without reconfiguring your AI.</li>
             </ul>
           </section>
 

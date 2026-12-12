@@ -922,15 +922,16 @@ export const SUBSCRIPTION_PLANS: Record<PlanTier, PlanDetails> = {
     name: '14-Day Free Trial',
     priceUsd: 0,
     billingPeriod: 'month',
-    voiceMinutes: 50,
+    voiceMinutes: 199,
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 5,
     features: [
-      '50 AI Voice Minutes (trial)',
+      '199 AI Voice Minutes (trial)',
       'Website AI Voice Receptionist',
+      'Website Live Chat & Pre-Call Intake',
       'One-Click Website Embed',
       'Business Knowledge Base',
-      'Google Calendar Integration',
+      'Native Calendar & Google Calendar Sync',
       'No Credit Card Required',
       'Phone Numbers & PSTN (Coming Soon)',
     ],
@@ -940,16 +941,18 @@ export const SUBSCRIPTION_PLANS: Record<PlanTier, PlanDetails> = {
     name: 'Starter',
     priceUsd: 19,
     billingPeriod: 'month',
-    voiceMinutes: 149,
+    voiceMinutes: 249,
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 20,
     features: [
-      '149 AI Voice Minutes / month',
+      '249 AI Voice Minutes / month',
       'Website AI Voice Receptionist',
+      'Website Live Chat & Pre-Call Intake',
       'One-Click Website Embed',
       'Business Knowledge Base',
-      'Basic Dashboard & Analytics',
-      'Google Calendar Integration',
+      'Native Calendar & Google Calendar Sync',
+      'Dashboard, Conversations & Usage Analytics',
+      'Email Notifications & Unbooked Lead Recovery',
       'Phone Numbers & PSTN (Coming Soon)',
     ],
   },
@@ -958,18 +961,21 @@ export const SUBSCRIPTION_PLANS: Record<PlanTier, PlanDetails> = {
     name: 'ONCEClic Pro',
     priceUsd: 49,
     billingPeriod: 'month',
-    voiceMinutes: 299,
+    voiceMinutes: 699,
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 50,
     highlight: true,
     badge: 'Most Popular',
     features: [
-      '299 AI Voice Minutes / month',
-      'Everything in Starter',
-      'Advanced Voice Agent Configuration',
-      'Real-Time Appointment Booking',
-      'Advanced Analytics & Transcripts',
-      'Additional Customization',
+      '699 AI Voice Minutes / month',
+      'Website AI Voice Receptionist',
+      'Website Live Chat & Pre-Call Intake',
+      'One-Click Website Embed',
+      'Business Knowledge Base',
+      'Native Calendar & Google Calendar Sync',
+      'Dashboard, Conversations & Usage Analytics',
+      'Email Notifications & Unbooked Lead Recovery',
+      'Priority Support',
       'Phone Numbers & PSTN (Coming Soon)',
     ],
   },
@@ -978,15 +984,19 @@ export const SUBSCRIPTION_PLANS: Record<PlanTier, PlanDetails> = {
     name: 'Business',
     priceUsd: 99,
     billingPeriod: 'month',
-    voiceMinutes: 499,
+    voiceMinutes: 1199,
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 100,
     features: [
-      '499 AI Voice Minutes / month',
-      'Everything in Pro',
-      'Higher Usage Allowance',
-      'Advanced Business Configuration',
-      'Priority Support',
+      '1,199 AI Voice Minutes / month',
+      'Website AI Voice Receptionist',
+      'Website Live Chat & Pre-Call Intake',
+      'One-Click Website Embed',
+      'Business Knowledge Base',
+      'Native Calendar & Google Calendar Sync',
+      'Dashboard, Conversations & Usage Analytics',
+      'Email Notifications & Unbooked Lead Recovery',
+      'Dedicated Priority Support',
       'Phone Numbers & PSTN (Coming Soon)',
     ],
   },
@@ -1019,10 +1029,10 @@ export const PLAN_MONTHLY_CALL_LIMITS: Record<PlanTier, number> = {
  * Maximum duration for a single AI phone call, in seconds.
  * Enforced at the platform level on both server (VoiceService) and Vapi provider.
  */
-export const MAX_CALL_DURATION_SECONDS = 300;
-export const CONVERSATION_MAX_DURATION_SECONDS = 300;
+export const MAX_CALL_DURATION_SECONDS = 420;
+export const CONVERSATION_MAX_DURATION_SECONDS = 420;
 export const APPOINTMENT_REMINDER_SECONDS = 120;
-export const DEFAULT_TRIAL_VOICE_MINUTES = 50;
+export const DEFAULT_TRIAL_VOICE_MINUTES = 199;
 export const DEFAULT_TRIAL_PERIOD_DAYS = 14;
 
 export interface CustomerPlanConfig {
@@ -1611,10 +1621,10 @@ export interface VoicePlanLimit {
 }
 
 export const DEFAULT_VOICE_PLAN_LIMITS: Record<'TRIAL' | 'STARTER' | 'PRO' | 'BUSINESS', number> = {
-  TRIAL: 50,
-  STARTER: 149,
-  PRO: 299,
-  BUSINESS: 499,
+  TRIAL: 199,
+  STARTER: 249,
+  PRO: 699,
+  BUSINESS: 1199,
 };
 
 export interface CustomerVoiceUsage {

@@ -129,34 +129,34 @@ export async function runVoicePlanLimitsTests() {
   // ── 1. Constant values ──────────────────────────────────────────────────
 
   // Phone number limits
-  assert.strictEqual(PLAN_PHONE_NUMBER_LIMITS['TRIAL'], 1,     'TRIAL: 1 phone number');
-  assert.strictEqual(PLAN_PHONE_NUMBER_LIMITS['STARTER'], 1,   'STARTER: 1 phone number');
-  assert.strictEqual(PLAN_PHONE_NUMBER_LIMITS['PRO'], 3,       'PRO: 3 phone numbers');
-  assert.strictEqual(PLAN_PHONE_NUMBER_LIMITS['BUSINESS'], 5,  'BUSINESS: 5 phone numbers');
+  assert.strictEqual(PLAN_PHONE_NUMBER_LIMITS['TRIAL'], 1, 'TRIAL: 1 phone number');
+  assert.strictEqual(PLAN_PHONE_NUMBER_LIMITS['STARTER'], 1, 'STARTER: 1 phone number');
+  assert.strictEqual(PLAN_PHONE_NUMBER_LIMITS['PRO'], 3, 'PRO: 3 phone numbers');
+  assert.strictEqual(PLAN_PHONE_NUMBER_LIMITS['BUSINESS'], 5, 'BUSINESS: 5 phone numbers');
   console.log('  ✓ 1. PLAN_PHONE_NUMBER_LIMITS constants correct (TRIAL=1, STARTER=1, PRO=3, BUSINESS=5)');
 
   // Monthly call limits
-  assert.strictEqual(PLAN_MONTHLY_CALL_LIMITS['TRIAL'], 5,       'TRIAL: 5 calls');
-  assert.strictEqual(PLAN_MONTHLY_CALL_LIMITS['STARTER'], 20,    'STARTER: 20 calls');
-  assert.strictEqual(PLAN_MONTHLY_CALL_LIMITS['PRO'], 50,        'PRO: 50 calls');
-  assert.strictEqual(PLAN_MONTHLY_CALL_LIMITS['BUSINESS'], 100,  'BUSINESS: 100 calls');
+  assert.strictEqual(PLAN_MONTHLY_CALL_LIMITS['TRIAL'], 5, 'TRIAL: 5 calls');
+  assert.strictEqual(PLAN_MONTHLY_CALL_LIMITS['STARTER'], 20, 'STARTER: 20 calls');
+  assert.strictEqual(PLAN_MONTHLY_CALL_LIMITS['PRO'], 50, 'PRO: 50 calls');
+  assert.strictEqual(PLAN_MONTHLY_CALL_LIMITS['BUSINESS'], 100, 'BUSINESS: 100 calls');
   console.log('  ✓ 2. PLAN_MONTHLY_CALL_LIMITS constants correct (TRIAL=5, STARTER=20, PRO=50, BUSINESS=100)');
 
   // Per-call duration limit
-  assert.strictEqual(MAX_CALL_DURATION_SECONDS, 300, 'MAX_CALL_DURATION_SECONDS = 300 (5 minutes)');
-  console.log('  ✓ 3. MAX_CALL_DURATION_SECONDS = 300 (5-minute per-call limit)');
+  assert.strictEqual(MAX_CALL_DURATION_SECONDS, 420, 'MAX_CALL_DURATION_SECONDS = 420 (7 minutes)');
+  console.log('  ✓ 3. MAX_CALL_DURATION_SECONDS = 420 (7-minute per-call limit)');
 
-  // ── 2. validateMaxCallDuration: ceiling at 300s ─────────────────────────
+  // ── 2. validateMaxCallDuration: ceiling at 420s ─────────────────────────
 
-  assert.strictEqual(VoiceService.validateMaxCallDuration(60),   60,  'Valid 60s accepted');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(180),  180, '180s accepted');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(300),  300, 'Exactly 300s accepted');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(600),  300, '600s clamped to 300 (ceiling)');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(0),    300, '0s falls back to 300 default');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(-1),   300, 'Negative falls back to 300');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(NaN),  300, 'NaN falls back to 300');
-  assert.strictEqual(VoiceService.validateMaxCallDuration(null), 300, 'null falls back to 300');
-  console.log('  ✓ 4. validateMaxCallDuration: ceiling = 300s, invalid inputs default to 300s');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(60), 60, 'Valid 60s accepted');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(180), 180, '180s accepted');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(420), 420, 'Exactly 420s accepted');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(600), 420, '600s clamped to 420 (ceiling)');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(0), 420, '0s falls back to 420 default');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(-1), 420, 'Negative falls back to 420');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(NaN), 420, 'NaN falls back to 420');
+  assert.strictEqual(VoiceService.validateMaxCallDuration(null), 420, 'null falls back to 420');
+  console.log('  ✓ 4. validateMaxCallDuration: ceiling = 420s, invalid inputs default to 420s');
 
   // ── 3. checkPhoneNumberLimit per plan tier ──────────────────────────────
 
@@ -171,17 +171,17 @@ export async function runVoicePlanLimitsTests() {
 
   // Fresh orgs have 0 active phones → all allowed
   const starterCheck0 = await VoiceService.checkPhoneNumberLimit(orgStarter);
-  assert.strictEqual(starterCheck0.allowed, true,    'Starter with 0 phones: allowed');
-  assert.strictEqual(starterCheck0.limit, 1,         'Starter limit = 1');
-  assert.strictEqual(starterCheck0.activeCount, 0,   'Starter active count = 0');
+  assert.strictEqual(starterCheck0.allowed, true, 'Starter with 0 phones: allowed');
+  assert.strictEqual(starterCheck0.limit, 1, 'Starter limit = 1');
+  assert.strictEqual(starterCheck0.activeCount, 0, 'Starter active count = 0');
 
   const proCheck0 = await VoiceService.checkPhoneNumberLimit(orgPro);
-  assert.strictEqual(proCheck0.allowed, true,  'Pro with 0 phones: allowed');
-  assert.strictEqual(proCheck0.limit, 3,       'Pro limit = 3');
+  assert.strictEqual(proCheck0.allowed, true, 'Pro with 0 phones: allowed');
+  assert.strictEqual(proCheck0.limit, 3, 'Pro limit = 3');
 
   const bizCheck0 = await VoiceService.checkPhoneNumberLimit(orgBiz);
-  assert.strictEqual(bizCheck0.allowed, true,  'Business with 0 phones: allowed');
-  assert.strictEqual(bizCheck0.limit, 5,       'Business limit = 5');
+  assert.strictEqual(bizCheck0.allowed, true, 'Business with 0 phones: allowed');
+  assert.strictEqual(bizCheck0.limit, 5, 'Business limit = 5');
   console.log('  ✓ 5. checkPhoneNumberLimit returns correct limits per plan tier');
 
   // ── 4. Phone number limit enforcement via orderNewNumber ────────────────
@@ -190,7 +190,7 @@ export async function runVoicePlanLimitsTests() {
   await insertActivePhone(orgStarter, p(1));
   const starterCheck1 = await VoiceService.checkPhoneNumberLimit(orgStarter);
   assert.strictEqual(starterCheck1.allowed, false, 'Starter at 1/1: not allowed');
-  assert.strictEqual(starterCheck1.activeCount, 1,  'Starter active count = 1');
+  assert.strictEqual(starterCheck1.activeCount, 1, 'Starter active count = 1');
 
   // orderNewNumber must reject
   await assert.rejects(
@@ -262,7 +262,7 @@ export async function runVoicePlanLimitsTests() {
   await insertActivePhone(orgProFree, p(31));
   await insertActivePhone(orgProFree, p(32));
   const proFreeCheck = await VoiceService.checkPhoneNumberLimit(orgProFree);
-  assert.strictEqual(proFreeCheck.allowed, true,  'Pro org at 2/3: still allowed');
+  assert.strictEqual(proFreeCheck.allowed, true, 'Pro org at 2/3: still allowed');
   assert.strictEqual(proFreeCheck.activeCount, 2, 'Pro org active count = 2');
   console.log('  ✓ 9. Pro org at 2/3: purchase still allowed');
 
@@ -291,12 +291,12 @@ export async function runVoicePlanLimitsTests() {
   }
 
   const usage = await VoiceService.getVoiceUsage(orgUsage);
-  assert.strictEqual(usage.usedCalls, 3,                   'usedCalls = 3 (zero-duration excluded)');
-  assert.strictEqual(usage.maxMonthlyCalls, 50,            'maxMonthlyCalls = 50 (PRO)');
-  assert.strictEqual(usage.remainingCalls, 47,             'remainingCalls = 47');
-  assert.strictEqual(usage.callLimitReached, false,        'callLimitReached = false (3 < 50)');
-  assert.strictEqual(usage.maxPhoneNumbers, 3,             'maxPhoneNumbers = 3 (PRO)');
-  assert.strictEqual(usage.activePhoneNumbers, 1,          'activePhoneNumbers = 1');
+  assert.strictEqual(usage.usedCalls, 3, 'usedCalls = 3 (zero-duration excluded)');
+  assert.strictEqual(usage.maxMonthlyCalls, 50, 'maxMonthlyCalls = 50 (PRO)');
+  assert.strictEqual(usage.remainingCalls, 47, 'remainingCalls = 47');
+  assert.strictEqual(usage.callLimitReached, false, 'callLimitReached = false (3 < 50)');
+  assert.strictEqual(usage.maxPhoneNumbers, 3, 'maxPhoneNumbers = 3 (PRO)');
+  assert.strictEqual(usage.activePhoneNumbers, 1, 'activePhoneNumbers = 1');
   assert.strictEqual(usage.phoneNumberLimitReached, false, 'phoneNumberLimitReached = false');
   console.log('  ✓ 11. getVoiceUsage returns correct call counts (zero-duration excluded)');
 
@@ -342,10 +342,10 @@ export async function runVoicePlanLimitsTests() {
   }
 
   const fullUsage = await VoiceService.getVoiceUsage(orgFull);
-  assert.strictEqual(fullUsage.usedCalls, 20,          'Full starter: usedCalls = 20');
-  assert.strictEqual(fullUsage.callLimitReached, true,  'Full starter: callLimitReached = true');
-  assert.strictEqual(fullUsage.limitReached, true,      'Full starter: limitReached = true');
-  assert.strictEqual(fullUsage.remainingCalls, 0,       'Full starter: remainingCalls = 0');
+  assert.strictEqual(fullUsage.usedCalls, 20, 'Full starter: usedCalls = 20');
+  assert.strictEqual(fullUsage.callLimitReached, true, 'Full starter: callLimitReached = true');
+  assert.strictEqual(fullUsage.limitReached, true, 'Full starter: limitReached = true');
+  assert.strictEqual(fullUsage.remainingCalls, 0, 'Full starter: remainingCalls = 0');
   console.log('  ✓ 15. Starter org at 20/20 calls: callLimitReached = true');
 
   // ── 11. Calls outside billing window not counted ─────────────────────────
@@ -399,7 +399,7 @@ export async function runVoicePlanLimitsTests() {
   const usageA = await VoiceService.getVoiceUsage(orgIsolA);
   const usageB = await VoiceService.getVoiceUsage(orgIsolB);
   assert.strictEqual(usageA.usedCalls, 10, 'Org A usedCalls = 10');
-  assert.strictEqual(usageB.usedCalls, 2,  "Org B usedCalls = 2 (Org A calls don't bleed over)");
+  assert.strictEqual(usageB.usedCalls, 2, "Org B usedCalls = 2 (Org A calls don't bleed over)");
   console.log("  ✓ 17. Call count isolation: each org's call count is independent");
 
   // ── 13. FAILED phone numbers don't count toward the limit ────────────────
@@ -420,7 +420,7 @@ export async function runVoicePlanLimitsTests() {
 
   const failedCheck = await VoiceService.checkPhoneNumberLimit(orgFailed);
   assert.strictEqual(failedCheck.activeCount, 0, 'FAILED phone not counted toward limit');
-  assert.strictEqual(failedCheck.allowed, true,  'Org with only FAILED phone: still allowed to purchase');
+  assert.strictEqual(failedCheck.allowed, true, 'Org with only FAILED phone: still allowed to purchase');
   console.log('  ✓ 18. FAILED phone numbers do NOT count toward phone number limit');
 
   // ── 14. PORTING numbers count toward the limit ───────────────────────────

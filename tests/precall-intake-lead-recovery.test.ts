@@ -534,28 +534,28 @@ export async function runPreCallIntakeAndLeadRecoveryTests() {
     });
     assert.strictEqual(sessUnbookedRes.status, 200);
     const sessUnbooked = sessUnbookedRes.body.data;
-    assert.strictEqual(sessUnbooked.maxDurationSeconds, 300, 'Session must carry 300s (5-minute) duration limit');
+    assert.strictEqual(sessUnbooked.maxDurationSeconds, 420, 'Session must carry 420s (7-minute) duration limit');
     assert.ok(sessUnbooked.greetingText.includes('Bilal Tariq') && sessUnbooked.greetingText.includes('Hydra Facial'));
 
-    // Session MUST still be active at 250 seconds (before 300s expiry)
+    // Session MUST still be active at 350 seconds (before 420s expiry)
     const activeEntry = VoiceService.activeCalls.get(sessUnbooked.callId);
     assert.ok(activeEntry, 'Active call tracked in memory');
-    activeEntry!.startedAt = Date.now() - 250 * 1000;
+    activeEntry!.startedAt = Date.now() - 350 * 1000;
 
-    // Without date, Turn 1 at 250s providing date checks live availability & stays active!
+    // Without date, Turn 1 at 350s providing date checks live availability & stays active!
     const turnDate = await ModularVoiceService.handleVoiceTurn({
       sessionTicket: sessUnbooked.sessionTicket,
       userTranscript: targetDate,
       clientTurnId: 't_unbooked_date',
     });
-    assert.strictEqual(turnDate.success, true, 'Session at 250s must remain active before 300s limit');
-    assert.notStrictEqual(turnDate.callEnded, true, 'Session at 250s must NOT end before 300s');
+    assert.strictEqual(turnDate.success, true, 'Session at 350s must remain active before 420s limit');
+    assert.notStrictEqual(turnDate.callEnded, true, 'Session at 350s must NOT end before 420s');
     assert.strictEqual(turnDate.toolExecuted, 'check_calendar_availability');
     assert.ok(turnDate.assistantText!.includes('Hydra Facial'));
     assert.ok(!turnDate.assistantText!.toLowerCase().includes('your name'));
 
-    // Simulate 300-second session limit elapsed server-side -> booking request must be rejected!
-    activeEntry!.startedAt = Date.now() - 301 * 1000;
+    // Simulate 420-second session limit elapsed server-side -> booking request must be rejected!
+    activeEntry!.startedAt = Date.now() - 421 * 1000;
 
     sentEmails.length = 0;
     const expiredTurn = await ModularVoiceService.handleVoiceTurn({
@@ -861,7 +861,7 @@ export async function runPreCallIntakeAndLeadRecoveryTests() {
         deepgramToken: 'mock_dg_tok',
         sessionTicket: sess1.sessionTicket,
         sttWsUrl: 'wss://api.deepgram.com/v2/listen?model=flux-general-en',
-        maxDurationSeconds: 300,
+        maxDurationSeconds: 420,
         appointmentReminderSeconds: 120,
         callbacks: {
           onExpiryWarning: (remaining) => {
@@ -880,23 +880,23 @@ export async function runPreCallIntakeAndLeadRecoveryTests() {
       assert.ok(firstStartTs > 0, 'Timer must start once WS opens');
 
       // Calling startTimer() again (e.g. reconnect/fallback) must NOT reset or extend callStartTimestamp
-      (client as any).callStartTimestamp = firstStartTs - 270000;
+      (client as any).callStartTimestamp = firstStartTs - 390000;
       (client as any).startTimer();
       assert.strictEqual(
         (client as any).callStartTimestamp,
-        firstStartTs - 270000,
-        '300s timer must never reset or extend'
+        firstStartTs - 390000,
+        '420s timer must never reset or extend'
       );
 
-      // Let timer interval tick once at ~270s elapsed (~30s remaining) to verify 30s warning callback
+      // Let timer interval tick once at ~390s elapsed (~30s remaining) to verify 30s warning callback
       await new Promise((r) => setTimeout(r, 1100));
       assert.ok(
         warningRemainingSeconds !== null && warningRemainingSeconds <= 30 && warningRemainingSeconds >= 27,
-        `30s expiry warning must fire near 270s elapsed (got remaining=${warningRemainingSeconds})`
+        `30s expiry warning must fire near 390s elapsed (got remaining=${warningRemainingSeconds})`
       );
 
-      // Force expiry stop at 301s
-      (client as any).callStartTimestamp = Date.now() - 301000;
+      // Force expiry stop at 421s
+      (client as any).callStartTimestamp = Date.now() - 421000;
       await client.stop('MAX_DURATION_EXCEEDED');
 
       assert.ok(stoppedTrackCount >= 1, 'Microphone tracks must stop at expiry');
@@ -972,16 +972,16 @@ export async function runPreCallIntakeAndLeadRecoveryTests() {
     assert.strictEqual(
       activeAfterRestartTool.status,
       200,
-      'Direct /tools/execute before 300s must succeed using persisted voice_sessions state'
+      'Direct /tools/execute before 420s must succeed using persisted voice_sessions state'
     );
     assert.strictEqual(activeAfterRestartTool.body.success, true);
 
-    // Move persisted started_at back by 305 seconds and even test capping >300s configured values
+    // Move persisted started_at back by 425 seconds and even test capping >420s configured values
     await db.execute(
       `UPDATE voice_sessions
        SET started_at = $1, max_duration_seconds = 600
        WHERE call_id = $2`,
-      [new Date(Date.now() - 305 * 1000).toISOString(), restartCallId]
+      [new Date(Date.now() - 425 * 1000).toISOString(), restartCallId]
     );
     VoiceService.clearActiveCalls();
 
@@ -1002,7 +1002,7 @@ export async function runPreCallIntakeAndLeadRecoveryTests() {
     assert.strictEqual(
       expiredAfterRestartTool.status,
       400,
-      'Direct /tools/execute after 300s persisted started_at must be rejected after restart'
+      'Direct /tools/execute after 420s persisted started_at must be rejected after restart'
     );
     assert.strictEqual(expiredAfterRestartTool.body.success, false);
 

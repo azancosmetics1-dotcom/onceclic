@@ -234,7 +234,7 @@ const handlePublicVoiceSession = async (req: Request, res: Response, next: any) 
         vapiPublicKey: session.vapiPublicKey,
         remainingMinutes: session.remainingMinutes,
         maxDurationSeconds: session.maxDurationSeconds,
-        maxConversationSeconds: session.maxConversationSeconds || 300,
+        maxConversationSeconds: session.maxConversationSeconds || 420,
         appointmentReminderSeconds: session.appointmentReminderSeconds || 120,
         isMock: session.isMock,
         intakeApplied: session.intakeApplied,

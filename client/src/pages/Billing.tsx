@@ -291,7 +291,7 @@ export const BillingPage: React.FC = () => {
                 {billingStatus?.aiUsageStatus === 'LIMIT_REACHED'
                   ? "You've reached your monthly AI voice minute allowance. Upgrade your subscription below to increase your capacity."
                   : isTrial && !hasPaidSubscriptionId
-                  ? 'Includes 50 AI voice minutes during your 14-day cardless trial. Upgrade below for 149 to 499 AI voice minutes per month.'
+                  ? 'Includes 199 AI voice minutes during your 14-day cardless trial. Upgrade below for 249 to 1,199 AI voice minutes per month.'
                   : `Includes ${activePlanMeta.voiceMinutes} AI voice minutes per month subject to reasonable-use limits.`}
               </p>
             </div>
@@ -411,7 +411,7 @@ export const BillingPage: React.FC = () => {
           <div>
             <h2 className="text-lg sm:text-xl font-bold text-white">Select a Subscription Tier</h2>
             <p className="text-xs text-slate-400">
-              Choose the AI call allowance and features suited for your business.
+              Choose the AI voice minute allowance suited for your business.
             </p>
           </div>
         </div>

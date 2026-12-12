@@ -117,7 +117,7 @@ export class GeminiLiveBridgeService {
         allowed: false,
         reason: 'Your 14-day free trial has expired. Please upgrade to an ONCEClic paid plan to continue using the AI voice receptionist.',
         remainingMinutes: 0,
-        maxConversationSeconds: 300,
+        maxConversationSeconds: 420,
         appointmentReminderSeconds: 120,
         provider: 'gemini_live',
       };
@@ -131,7 +131,7 @@ export class GeminiLiveBridgeService {
         allowed: false,
         reason: 'Subscription expired. Please renew or upgrade your subscription to use the AI voice receptionist.',
         remainingMinutes: 0,
-        maxConversationSeconds: 300,
+        maxConversationSeconds: 420,
         appointmentReminderSeconds: 120,
         provider: 'gemini_live',
       };
@@ -143,10 +143,10 @@ export class GeminiLiveBridgeService {
       return {
         allowed: false,
         reason: voiceUsage.planTier === 'TRIAL'
-          ? 'Free trial voice allowance (50 minutes) exhausted. Please upgrade to an ONCEClic paid plan.'
+          ? `Free trial voice allowance (${voiceUsage.includedMinutes} minutes) exhausted. Please upgrade to an ONCEClic paid plan.`
           : 'Monthly AI voice minute allowance exceeded. Please upgrade your plan.',
         remainingMinutes: 0,
-        maxConversationSeconds: 300,
+        maxConversationSeconds: 420,
         appointmentReminderSeconds: 120,
         provider: 'gemini_live',
       };
@@ -156,7 +156,7 @@ export class GeminiLiveBridgeService {
     const nowMs = Date.now();
     for (const [activeCallId, active] of VoiceService.activeCalls.entries()) {
       const elapsedSec = Math.floor((nowMs - active.startedAt) / 1000);
-      if (active.terminated || elapsedSec > ((active.maxDurationSeconds || 300) + 30)) {
+      if (active.terminated || elapsedSec > ((active.maxDurationSeconds || 420) + 30)) {
         VoiceService.activeCalls.delete(activeCallId);
       }
     }
@@ -175,14 +175,14 @@ export class GeminiLiveBridgeService {
         allowed: false,
         reason: 'All available voice minutes are currently in use by an active session.',
         remainingMinutes: 0,
-        maxConversationSeconds: 300,
+        maxConversationSeconds: 420,
         appointmentReminderSeconds: 120,
         provider: 'gemini_live',
       };
     }
 
     const callId = `gemini_live_${Date.now()}_${uuidv4().substring(0, 8)}`;
-    const maxDurationSeconds = Math.min(300, Math.max(1, Math.floor(availableMinutes * 60)));
+    const maxDurationSeconds = Math.min(420, Math.max(1, Math.floor(availableMinutes * 60)));
 
     const payload: GeminiSessionTicketPayload = {
       type: 'gemini_live_session',
@@ -193,7 +193,7 @@ export class GeminiLiveBridgeService {
       createdAt: Date.now(),
     };
 
-    const sessionTicket = jwt.sign(payload, config.jwtSecret, { expiresIn: '5m' });
+    const sessionTicket = jwt.sign(payload, config.jwtSecret, { expiresIn: '10m' });
     const wsProtocol = config.app.apiUrl.startsWith('https') ? 'wss' : 'ws';
     const cleanHost = config.app.apiUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '');
     const wsUrl = `${wsProtocol}://${cleanHost}/api/voice/live`;
@@ -205,7 +205,7 @@ export class GeminiLiveBridgeService {
       callId,
       remainingMinutes: voiceUsage.remainingMinutes,
       maxDurationSeconds,
-      maxConversationSeconds: 300,
+      maxConversationSeconds: 420,
       appointmentReminderSeconds: 120,
       provider: 'gemini_live',
     };
@@ -260,7 +260,7 @@ export class GeminiLiveBridgeService {
       callId,
       organizationId,
       startedAt: sessionStartedAt,
-      maxDurationSeconds: Math.min(300, maxDurationSeconds),
+      maxDurationSeconds: Math.min(420, maxDurationSeconds),
     });
 
     // Build speech-optimized prompt & tools
@@ -318,7 +318,7 @@ export class GeminiLiveBridgeService {
       if (hardCeilingTimer) clearTimeout(hardCeilingTimer);
 
       const elapsedSec = Math.floor((Date.now() - sessionStartedAt) / 1000);
-      activeCallDurationSec = Math.min(300, Math.max(0, elapsedSec));
+      activeCallDurationSec = Math.min(420, Math.max(0, elapsedSec));
       const durationMinutes = Math.round((activeCallDurationSec / 60) * 10) / 10;
 
       // Record completed call and consume allowance ONLY if actual audio duration occurred
@@ -353,13 +353,13 @@ export class GeminiLiveBridgeService {
           clientWs.send(JSON.stringify({ type: 'ended', reason, durationSeconds: activeCallDurationSec }));
           clientWs.close();
         }
-      } catch {}
+      } catch { }
 
       try {
         if (upstreamWs && upstreamWs.readyState === WebSocket.OPEN) {
           upstreamWs.close();
         }
-      } catch {}
+      } catch { }
     };
 
     // Server-side Timers:
@@ -375,10 +375,10 @@ export class GeminiLiveBridgeService {
       }
     }, 120 * 1000);
 
-    // 300s: Universal hard conversation limit
+    // 420s: Universal hard conversation limit
     hardCeilingTimer = setTimeout(() => {
       closeSession('MAX_DURATION_EXCEEDED');
-    }, Math.min(300, maxDurationSeconds) * 1000);
+    }, Math.min(420, maxDurationSeconds) * 1000);
 
     // Upstream Connection Handling: Mock/Simulated or Live Gemini API
     const isMockMode =
@@ -396,7 +396,7 @@ export class GeminiLiveBridgeService {
         JSON.stringify({
           type: 'ready',
           callId,
-          maxDurationSeconds: Math.min(300, maxDurationSeconds),
+          maxDurationSeconds: Math.min(420, maxDurationSeconds),
           appointmentReminderSeconds: 120,
         })
       );
@@ -433,7 +433,7 @@ export class GeminiLiveBridgeService {
             clientWs.send(JSON.stringify({ type: 'transcript', role: 'assistant', text: 'I understand. Let me help you with that.' }));
             clientWs.send(JSON.stringify({ type: 'audio', data: Buffer.from(mockBytes).toString('base64') }));
           }
-        } catch {}
+        } catch { }
       });
 
       clientWs.on('close', () => {
@@ -494,7 +494,7 @@ export class GeminiLiveBridgeService {
               JSON.stringify({
                 type: 'ready',
                 callId,
-                maxDurationSeconds: Math.min(300, maxDurationSeconds),
+                maxDurationSeconds: Math.min(420, maxDurationSeconds),
                 appointmentReminderSeconds: 120,
               })
             );
@@ -676,7 +676,7 @@ export class GeminiLiveBridgeService {
         } else if (msg.type === 'end') {
           closeSession('USER_HANGUP');
         }
-      } catch {}
+      } catch { }
     });
 
     clientWs.on('error', () => {

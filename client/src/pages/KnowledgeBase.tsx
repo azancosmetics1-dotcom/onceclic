@@ -11,10 +11,7 @@ import {
   Building,
   CheckCircle2,
   Layers,
-  Sparkles,
-  RefreshCw,
   UploadCloud,
-  AlertCircle,
 } from 'lucide-react';
 
 export const KnowledgeBase: React.FC = () => {
@@ -22,8 +19,6 @@ export const KnowledgeBase: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [syncMessage, setSyncMessage] = useState<{ text: string; error?: boolean } | null>(null);
 
   const [newSource, setNewSource] = useState({
     sourceType: KnowledgeSourceType.FAQ,
@@ -45,21 +40,6 @@ export const KnowledgeBase: React.FC = () => {
   useEffect(() => {
     loadSources();
   }, []);
-
-  const handleSyncToVapi = async () => {
-    setSyncing(true);
-    setSyncMessage(null);
-    try {
-      await api.syncKnowledgeToVapi();
-      setSyncMessage({ text: 'Knowledge base successfully synchronized with AI Receptionist!' });
-      await loadSources();
-    } catch (err: any) {
-      setSyncMessage({ text: err.message || 'Failed to sync with AI assistant', error: true });
-    } finally {
-      setSyncing(false);
-      setTimeout(() => setSyncMessage(null), 5000);
-    }
-  };
 
   const handleModalFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -117,21 +97,11 @@ export const KnowledgeBase: React.FC = () => {
             <span>Business Knowledge Base</span>
           </h1>
           <p className="text-xs text-slate-400 mt-1">
-            Provide FAQs, business policies, and facts for your AI receptionist to answer customer inquiries accurately.
+            Provide FAQs, business policies, and facts for your AI receptionist to answer customer inquiries accurately. Saved sources become active automatically.
           </p>
         </div>
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button
-            onClick={handleSyncToVapi}
-            disabled={syncing || sources.length === 0}
-            className="inline-flex items-center justify-center space-x-1.5 px-3.5 py-2.5 bg-slate-850 hover:bg-slate-800 text-slate-200 hover:text-emerald-400 border border-slate-750 font-bold text-xs rounded-xl transition disabled:opacity-40 shrink-0 w-full sm:w-auto"
-            title="Sync knowledge with AI Receptionist"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-emerald-400' : ''}`} />
-            <span>{syncing ? 'Syncing...' : 'Sync to AI Receptionist'}</span>
-          </button>
-
           <button
             onClick={() => setShowAddModal(true)}
             className="inline-flex items-center justify-center space-x-1.5 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition shadow-md shadow-emerald-500/20 shrink-0 w-full sm:w-auto"
@@ -141,23 +111,6 @@ export const KnowledgeBase: React.FC = () => {
           </button>
         </div>
       </div>
-
-      {syncMessage && (
-        <div
-          className={`p-3.5 rounded-xl border flex items-center space-x-2 text-xs font-medium transition ${
-            syncMessage.error
-              ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-          }`}
-        >
-          {syncMessage.error ? (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-          ) : (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          )}
-          <span>{syncMessage.text}</span>
-        </div>
-      )}
 
       {/* Sources List */}
       {loading ? (
@@ -200,21 +153,10 @@ export const KnowledgeBase: React.FC = () => {
                   </span>
                   <h3 className="text-sm font-bold text-white truncate max-w-xs sm:max-w-md">{source.title}</h3>
                   <Badge variant="brand">{source.sourceType}</Badge>
-                  {source.vapiSyncStatus === 'SYNCED' ? (
-                    <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-medium">
-                      <CheckCircle2 className="w-3 h-3" />
-                      <span>Synced with Voice AI</span>
-                    </span>
-                  ) : source.vapiSyncStatus === 'FAILED' ? (
-                    <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-400 text-[10px] font-medium">
-                      <AlertCircle className="w-3 h-3" />
-                      <span>Voice Sync Failed</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[10px] font-medium">
-                      <span>Pending Voice Sync</span>
-                    </span>
-                  )}
+                  <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-medium">
+                    <CheckCircle2 className="w-3 h-3" />
+                    <span>Active in Knowledge Base</span>
+                  </span>
                   <span className="text-[11px] text-slate-400 font-mono flex items-center space-x-1">
                     <Layers className="w-3 h-3 text-slate-500" />
                     <span>{source.chunkCount} RAG chunks</span>

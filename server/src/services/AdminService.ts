@@ -27,7 +27,7 @@ export class AdminService {
     status?: string;
     search?: string;
   }): Promise<{ trials: AdminTrialRecord[]; summary: AdminTrialsSummary }> {
-    const trialAllowanceMinutes = config.voice.planLimits.TRIAL || 50;
+    const trialAllowanceMinutes = config.voice.planLimits.TRIAL || 199;
 
     const [usersRes, membershipsRes, orgsRes, subsRes, redemptionsRes, callsRes] = await Promise.all([
       db.query<{

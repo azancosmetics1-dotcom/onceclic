@@ -179,7 +179,7 @@ export async function runGeminiLiveAndPublicVoiceTests() {
   assert.ok(res1.body.data.sessionTicket, 'Session ticket returned');
   assert.ok(res1.body.data.wsUrl || res1.body.data.deepgramWsUrl, 'WebSocket URL returned');
   assert.ok(res1.body.data.callId, 'Call ID generated');
-  assert.strictEqual(res1.body.data.maxDurationSeconds, 300, '300-second hard limit enforced');
+  assert.strictEqual(res1.body.data.maxDurationSeconds, 420, '420-second hard limit enforced');
   assert.strictEqual(res1.body.data.appointmentReminderSeconds, 120, '120-second reminder enforced');
   console.log('  ✓ 1. POST /api/public/org/kb-saloon-wpti/voice-session succeeded with valid session ticket');
 
@@ -226,7 +226,7 @@ export async function runGeminiLiveAndPublicVoiceTests() {
   const readyMsg = ws.sentMessages.map((m) => JSON.parse(m)).find((m) => m.type === 'ready');
   assert.ok(readyMsg, 'Client received ready event');
   assert.strictEqual(readyMsg.callId, liveTicketRes.callId, 'callId matches ticket');
-  assert.strictEqual(readyMsg.maxDurationSeconds, 300, 'Max duration 300s');
+  assert.strictEqual(readyMsg.maxDurationSeconds, 420, 'Max duration 420s');
 
   const greetingTranscript = ws.sentMessages.map((m) => JSON.parse(m)).find((m) => m.type === 'transcript' && m.role === 'assistant');
   assert.ok(greetingTranscript, 'Assistant greeting transcript received');
@@ -305,7 +305,7 @@ export async function runGeminiLiveAndPublicVoiceTests() {
   console.log('  ✓ 9. Re-embedding dry-run and backup safety verified');
 
   // --------------------------------------------------------------------------
-  // Test 5: Allowance & 300-second hard session limits
+  // Test 5: Allowance & 420-second hard session limits
   // --------------------------------------------------------------------------
   console.log('\n[5. Allowance & Session Limits]');
 
@@ -313,10 +313,10 @@ export async function runGeminiLiveAndPublicVoiceTests() {
   const usageA = await VoiceService.getVoiceUsage(orgAId);
   assert.strictEqual(usageA.limitReached, false, 'Org A within trial allowance');
   assert.strictEqual(usageA.planTier, 'TRIAL', 'Org A on trial tier');
-  assert.strictEqual(usageA.includedMinutes, 50, 'Trial tier has 50 included voice minutes');
-  assert.strictEqual(usageA.remainingMinutes, 50, 'Trial tier has 50 remaining voice minutes');
+  assert.strictEqual(usageA.includedMinutes, 199, 'Trial tier has 199 included voice minutes');
+  assert.strictEqual(usageA.remainingMinutes, 199, 'Trial tier has 199 remaining voice minutes');
 
-  console.log('  ✓ 10. Trial 50-minute allowance and 300s limits preserved and enforced');
+  console.log('  ✓ 10. Trial 199-minute allowance and 420s limits preserved and enforced');
 
   console.log('\n====================================================');
   console.log('ALL GEMINI LIVE & PUBLIC VOICE TESTS PASSED (10/10)');

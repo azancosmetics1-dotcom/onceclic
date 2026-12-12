@@ -354,14 +354,14 @@ export const AnalyticsPage: React.FC = () => {
               <span>AI Receptionist Usage & Token Efficiency</span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Accurate token telemetry and cost accounting from live GPT-4o-mini and RAG embedding models
+              Accurate token telemetry and cost accounting from live AI orchestration and RAG retrieval
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
           <div className="p-3 sm:p-3.5 bg-slate-950 rounded-xl border border-slate-800 min-w-0">
-            <span className="text-[11px] font-medium text-slate-400 block truncate">Total AI Calls</span>
+            <span className="text-[11px] font-medium text-slate-400 block truncate">Total AI Requests</span>
             <span className="text-base sm:text-lg font-bold text-white mt-1 block">{aiUsage?.totalRequests ?? 0}</span>
           </div>
 

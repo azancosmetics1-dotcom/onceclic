@@ -57,18 +57,18 @@ export const Home: React.FC = () => {
 
         <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold uppercase tracking-wider mb-6">
           <Sparkles className="w-3.5 h-3.5" />
-          <span>AI Phone Receptionist & Booking Automation</span>
+          <span>Website AI Voice Receptionist &amp; Booking Automation</span>
         </div>
 
         <h1 className="text-4xl sm:text-6xl lg:text-7xl font-black tracking-tight text-white max-w-4xl leading-[1.1]">
           Never Miss Another{' '}
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 via-teal-300 to-emerald-500">
-            Customer Call.
+            Website Customer.
           </span>
         </h1>
 
         <p className="mt-6 text-lg sm:text-xl text-slate-300 max-w-2xl font-normal leading-relaxed">
-          ONCEClic's AI receptionist answers customer calls, answers questions, and books appointments automatically — 24/7.
+          ONCEClic's website AI voice and chat receptionist answers visitor questions, checks live availability, and books appointments automatically — 24/7.
         </p>
 
         {/* CTA Buttons */}
@@ -105,11 +105,11 @@ export const Home: React.FC = () => {
                   <span>Luna — AI Receptionist</span>
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                 </h3>
-                <p className="text-xs text-slate-400">Instant Website & Voice Assistant</p>
+                <p className="text-xs text-slate-400">Sample website chat demo (live tenant AI activates after setup)</p>
               </div>
             </div>
             <span className="text-[11px] bg-slate-800 text-emerald-400 px-2.5 py-1 rounded-md font-mono">
-              Live Preview
+              Interactive Sample
             </span>
           </div>
 
@@ -187,14 +187,14 @@ export const Home: React.FC = () => {
               </p>
             </div>
 
-            {/* Feature 3: 24/7 AI Phone Receptionist */}
+            {/* Feature 3: Website AI Voice Receptionist */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 hover:border-emerald-500/40 transition group">
               <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-6 group-hover:scale-110 transition">
                 <Phone className="w-6 h-6" />
               </div>
-              <h3 className="text-lg font-bold text-white mb-2">24/7 AI Phone Receptionist</h3>
+              <h3 className="text-lg font-bold text-white mb-2">Website AI Voice Receptionist</h3>
               <p className="text-sm text-slate-400 leading-relaxed">
-                Dedicated business phone numbers powered by Telnyx & Vapi. Answers inbound calls in natural voice, answers questions, and books appointments.
+                Real-time browser voice conversations right on your website with pre-call customer intake, native &amp; Google Calendar booking, and unbooked lead email recovery. PSTN phone numbers are Coming Soon.
               </p>
             </div>
 
@@ -225,9 +225,9 @@ export const Home: React.FC = () => {
               <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-6 group-hover:scale-110 transition">
                 <Zap className="w-6 h-6" />
               </div>
-              <h3 className="text-lg font-bold text-white mb-2">10-Minute Fast Setup</h3>
+              <h3 className="text-lg font-bold text-white mb-2">Fast 4-Step Setup</h3>
               <p className="text-sm text-slate-400 leading-relaxed">
-                Our guided 8-step onboarding gets your receptionist live in minutes without technical complexity.
+                Our guided 4-step onboarding gets your website voice &amp; chat receptionist configured in minutes without technical complexity.
               </p>
             </div>
           </div>
@@ -272,7 +272,7 @@ export const Home: React.FC = () => {
             </h2>
 
             <p className="text-sm text-slate-300 leading-relaxed max-w-2xl">
-              ONCEClic was founded with a single focus: empower small businesses and service professionals to handle customer inquiries, voice phone reception, and real-time appointment bookings 24/7 without technical complexity or lost opportunities.
+              ONCEClic was founded with a single focus: empower small businesses and service professionals to handle website customer inquiries, browser AI voice reception, and real-time appointment bookings 24/7 without technical complexity or lost opportunities.
             </p>
 
             <div className="pt-2">

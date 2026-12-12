@@ -161,7 +161,7 @@ export const AIReceptionistPage: React.FC = () => {
         wsUrl: session.wsUrl,
         assistantId: session.assistantId,
         publicKey: session.vapiPublicKey,
-        maxDurationSeconds: session.maxDurationSeconds || 300,
+        maxDurationSeconds: session.maxDurationSeconds || 420,
         appointmentReminderSeconds: session.appointmentReminderSeconds || 120,
         callbacks: {
           onStatusChange: (status, err) => {
@@ -288,7 +288,7 @@ export const AIReceptionistPage: React.FC = () => {
     ? rawPlanTier
     : 'PRO') as keyof typeof DEFAULT_VOICE_PLAN_LIMITS;
   const usedMinutes = usage?.usedMinutes ?? config?.browserVoiceMinutes ?? 0;
-  const maxMinutes = usage?.includedMinutes ?? (DEFAULT_VOICE_PLAN_LIMITS[planTier] ?? 299);
+  const maxMinutes = usage?.includedMinutes ?? (DEFAULT_VOICE_PLAN_LIMITS[planTier] ?? 699);
   const minutePct = Math.min(100, Math.round((usedMinutes / Math.max(1, maxMinutes)) * 100));
   const isLimitReached = (usage?.remainingMinutes !== undefined && usage.remainingMinutes <= 0) || (usage?.minuteLimitReached ?? false) || (usedMinutes >= maxMinutes);
 
@@ -448,7 +448,7 @@ export const AIReceptionistPage: React.FC = () => {
                 </div>
 
                 <div className="mt-3 text-xs text-slate-400 leading-relaxed">
-                  AI voice minutes are consumed during browser-based voice conversations. Usage is strictly capped at your plan's included allowance with zero automated overage fees. Universal 5-minute limit applies per conversation.
+                  AI voice minutes are consumed during browser-based voice conversations. Usage is strictly capped at your plan's included allowance with zero automated overage fees. Universal 7-minute (420-second) limit applies per conversation.
                 </div>
               </div>
 
@@ -457,7 +457,7 @@ export const AIReceptionistPage: React.FC = () => {
                   <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>
                     {planTier === 'TRIAL'
-                      ? '14-Day Free Trial: 50 total minutes for the entire trial period.'
+                      ? '14-Day Free Trial: 199 total minutes for the entire trial period.'
                       : 'Allowance resets monthly with your billing cycle.'}
                   </span>
                 </div>
@@ -687,7 +687,7 @@ export const AIReceptionistPage: React.FC = () => {
               <div>
                 <h2 className="text-base font-bold text-white">Voice Lead Recovery &amp; Owner Email Status</h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Automatically emails unbooked visitor leads when a 5-minute voice session ends.
+                  Automatically emails unbooked visitor leads when a 7-minute voice session ends.
                 </p>
               </div>
               {leadAlerts?.recipientEmail ? (

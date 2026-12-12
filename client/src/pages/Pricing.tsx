@@ -32,15 +32,15 @@ export const Pricing: React.FC = () => {
     },
     {
       q: 'How does the website AI voice agent work?',
-      a: 'Visitors click the voice button on your website and speak naturally through their browser microphone and speakers. Powered by Google Gemini Live real-time audio AI, the receptionist answers questions, explains your services, and checks real calendar availability.',
+      a: 'Visitors submit their service selection and contact details in a quick pre-call intake, then speak naturally through their browser microphone and speakers. Powered by Deepgram Flux speech recognition, ONCEClic server-side orchestration, and Deepgram Aura speech synthesis, Luna answers questions from your knowledge base and books real calendar slots (up to 7 minutes / 420 seconds per session).',
     },
     {
       q: 'What happens when my included minutes run out?',
-      a: 'Usage is subject to the monthly included voice allowance (Starter: 149 min, Pro: 299 min, Business: 499 min). All plans feature strict usage caps with zero surprise charges or automated overage fees. When your monthly allowance is reached, voice sessions are safely paused until the next billing cycle or until you upgrade your plan.',
+      a: 'Usage is subject to your included voice allowance (14-Day Free Trial: 199 min, Starter: 249 min/mo, Pro: 699 min/mo, Business: 1,199 min/mo). All plans feature strict usage caps with zero surprise charges or automated overage fees. When your allowance is reached, voice sessions pause safely until your next billing cycle or until you upgrade.',
     },
     {
       q: 'Does ONCEClic support appointment booking?',
-      a: 'Yes. Appointment booking is available when your calendar integration is configured and active. The AI checks verified calendar availability and business opening hours to eliminate double bookings.',
+      a: 'Yes. ONCEClic includes a built-in native calendar out of the box with business hours, service durations, and double-booking prevention, plus optional two-way Google Calendar synchronization.',
     },
     {
       q: 'Are phone calls available?',
@@ -61,9 +61,15 @@ export const Pricing: React.FC = () => {
     },
     {
       name: 'Included AI Voice Minutes',
-      starter: '149 minutes / mo',
-      pro: '299 minutes / mo',
-      business: '499 minutes / mo',
+      starter: '249 minutes / mo',
+      pro: '699 minutes / mo',
+      business: '1,199 minutes / mo',
+    },
+    {
+      name: 'Max Session Duration (Up to 7 min)',
+      starter: '420 seconds',
+      pro: '420 seconds',
+      business: '420 seconds',
     },
     {
       name: 'Browser-Based Voice Receptionist',
@@ -72,13 +78,13 @@ export const Pricing: React.FC = () => {
       business: true,
     },
     {
-      name: 'Google Gemini 2.5 Flash-Lite AI',
+      name: 'Deepgram Flux STT + Aura TTS Pipeline',
       starter: true,
       pro: true,
       business: true,
     },
     {
-      name: 'Multilingual (English & Urdu)',
+      name: 'Website Live Chat & Pre-Call Intake',
       starter: true,
       pro: true,
       business: true,
@@ -96,28 +102,28 @@ export const Pricing: React.FC = () => {
       business: true,
     },
     {
-      name: 'Real Calendar Availability & Booking',
-      starter: 'Basic',
-      pro: 'Full Real-Time',
-      business: 'Advanced Multi-Staff',
+      name: 'Native Calendar & Google Calendar Sync',
+      starter: true,
+      pro: true,
+      business: true,
     },
     {
-      name: 'Voice Agent Customization',
-      starter: 'Standard',
-      pro: 'Advanced',
-      business: 'Full Customization',
+      name: 'Unbooked Lead Recovery & Owner Email Alerts',
+      starter: true,
+      pro: true,
+      business: true,
     },
     {
-      name: 'Browser Voice Usage Analytics',
-      starter: 'Basic',
-      pro: 'Advanced',
-      business: 'Enterprise Analytics',
+      name: 'Dashboard, Conversations & Usage Analytics',
+      starter: true,
+      pro: true,
+      business: true,
     },
     {
       name: 'Support Level',
       starter: 'Standard Email',
       pro: 'Priority Email',
-      business: 'Priority Support',
+      business: 'Dedicated Priority',
     },
     {
       name: 'Business Phone Numbers & PSTN Calls',
@@ -169,7 +175,7 @@ export const Pricing: React.FC = () => {
               {/* Minute Badge */}
               <div className="mb-6 p-3 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-center space-x-2 text-xs">
                 <Mic className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="text-emerald-300 font-bold">149 AI voice minutes/month</span>
+                <span className="text-emerald-300 font-bold">249 AI voice minutes/month</span>
               </div>
 
               <Link
@@ -184,31 +190,31 @@ export const Pricing: React.FC = () => {
                 <ul className="space-y-3 text-xs text-slate-300">
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span><strong>149 AI voice minutes/month</strong></span>
+                    <span><strong>249 AI voice minutes/month</strong></span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Website AI Voice Receptionist</span>
+                    <span>Website AI Voice &amp; Live Chat Receptionist</span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>1-Click Website Embed & Installation</span>
+                    <span>1-Click Website Embed &amp; Hosted Chat Link</span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Business Knowledge Base</span>
+                    <span>Business Knowledge Base &amp; Services</span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Basic Dashboard & Analytics</span>
+                    <span>Dashboard, Conversations &amp; Analytics</span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Calendar Integration (Basic)</span>
+                    <span>Native Calendar &amp; Optional Google Calendar Sync</span>
                   </li>
                   <li className="flex items-start space-x-2 text-slate-500">
                     <Clock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                    <span>Phone numbers & PSTN calls (Coming Soon)</span>
+                    <span>Phone numbers &amp; PSTN calls (Coming Soon)</span>
                   </li>
                 </ul>
               </div>
@@ -241,7 +247,7 @@ export const Pricing: React.FC = () => {
               {/* Minute Badge */}
               <div className="mb-6 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center space-x-2 text-xs">
                 <Mic className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="text-emerald-300 font-bold">299 AI voice minutes/month</span>
+                <span className="text-emerald-300 font-bold">699 AI voice minutes/month</span>
               </div>
 
               <Link
@@ -256,23 +262,23 @@ export const Pricing: React.FC = () => {
                 <ul className="space-y-3 text-xs text-slate-300">
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span><strong>299 AI voice minutes/month</strong></span>
+                    <span><strong>699 AI voice minutes/month</strong></span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Advanced Voice Agent Configuration</span>
+                    <span>Pre-Call Customer Intake &amp; Consent Flow</span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span><strong>Real Appointment Booking & Availability</strong></span>
+                    <span><strong>Real-Time Appointment Booking &amp; Availability</strong></span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Advanced Voice & Visitor Analytics</span>
+                    <span>Instant Owner Alerts &amp; Lead Recovery Emails</span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Additional Persona & Tone Customization</span>
+                    <span>Persona, Greeting &amp; Knowledge Customization</span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -280,7 +286,7 @@ export const Pricing: React.FC = () => {
                   </li>
                   <li className="flex items-start space-x-2 text-slate-500">
                     <Clock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-                    <span>Phone numbers & PSTN calls (Coming Soon)</span>
+                    <span>Phone numbers &amp; PSTN calls (Coming Soon)</span>
                   </li>
                 </ul>
               </div>
@@ -309,7 +315,7 @@ export const Pricing: React.FC = () => {
               {/* Minute Badge */}
               <div className="mb-6 p-3 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-center space-x-2 text-xs">
                 <Mic className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span className="text-emerald-300 font-bold">499 AI voice minutes/month</span>
+                <span className="text-emerald-300 font-bold">1,199 AI voice minutes/month</span>
               </div>
 
               <Link
@@ -324,19 +330,19 @@ export const Pricing: React.FC = () => {
                 <ul className="space-y-3 text-xs text-slate-300">
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span><strong>499 AI voice minutes/month</strong></span>
+                    <span><strong>1,199 AI voice minutes/month</strong></span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Higher Monthly Usage Allowance</span>
+                    <span>High-Volume Monthly Voice Capacity</span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Advanced Business Configuration</span>
+                    <span>Service, Staff &amp; Availability Scheduling</span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                    <span>Multi-Calendar Team Scheduling</span>
+                    <span>Instant Booking &amp; Unbooked Lead Recovery</span>
                   </li>
                   <li className="flex items-start space-x-2">
                     <Check className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
@@ -360,7 +366,7 @@ export const Pricing: React.FC = () => {
             <div>
               <h3 className="text-sm font-bold text-white">Strict Allowance Policy</h3>
               <p className="text-xs text-slate-300 mt-0.5">
-                Every plan includes a generous browser voice allowance (Starter: 149 min, Pro: 299 min, Business: 499 min).
+                14-day cardless Free Trial: 199 min &bull; Starter: 249 min/mo &bull; Pro: 699 min/mo &bull; Business: 1,199 min/mo (max 7 minutes per session).
               </p>
               <p className="text-[11px] text-slate-400 mt-1">
                 Usage is strictly capped at your plan's included allowance with zero automated overage charges. When minutes are exhausted, sessions pause safely until your next billing date or plan upgrade.

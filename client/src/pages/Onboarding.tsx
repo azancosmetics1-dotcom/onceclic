@@ -812,10 +812,10 @@ export const Onboarding: React.FC = () => {
               </div>
               <div className="flex items-center space-x-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Website Chat, Gmail, Instagram & Facebook integrations</span>
+                <span>Website AI Voice, Website Live Chat &amp; Optional Google Calendar Sync</span>
               </div>
               <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400">
-                Limited AI usage during your free trial. AI usage is subject to reasonable-use limits.
+                Includes 199 AI voice minutes during your 14-day free trial. Usage is subject to reasonable-use limits.
               </div>
             </div>
 

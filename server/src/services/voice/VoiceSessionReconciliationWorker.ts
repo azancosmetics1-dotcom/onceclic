@@ -105,7 +105,7 @@ export class VoiceSessionReconciliationWorker {
 
     for (const session of candidateSessions) {
       const parsedStartedAt = new Date(session.started_at).getTime();
-      const maxDurationSec = session.max_duration_seconds || 300;
+      const maxDurationSec = session.max_duration_seconds || 420;
       const startedAtMs = Number.isFinite(parsedStartedAt) ? parsedStartedAt : (nowMs - ((maxDurationSec + 10) * 1000));
       const elapsedSec = Math.max(1, Math.floor((nowMs - startedAtMs) / 1000));
       const expiryThresholdSec = params?.maxAgeSeconds ?? (maxDurationSec + this.DEFAULT_GRACE_PERIOD_SECONDS);
@@ -173,7 +173,7 @@ export class VoiceSessionReconciliationWorker {
           try {
             const { ModularVoiceService } = require('./ModularVoiceService');
             ModularVoiceService.clearSession(session.call_id);
-          } catch {}
+          } catch { }
           skippedCount++;
           continue;
         }
@@ -185,7 +185,7 @@ export class VoiceSessionReconciliationWorker {
         try {
           const meta = typeof session.metadata === 'string' ? JSON.parse(session.metadata) : session.metadata;
           if (meta?.callerPhone) callerPhone = meta.callerPhone;
-        } catch {}
+        } catch { }
 
         // 5. Finalize call via VoiceService.handleCallEnded
         await VoiceService.handleCallEnded({
@@ -244,7 +244,7 @@ export class VoiceSessionReconciliationWorker {
         try {
           const { ModularVoiceService } = require('./ModularVoiceService');
           ModularVoiceService.clearSession(session.call_id);
-        } catch {}
+        } catch { }
         reconciledCallIds.push(session.call_id);
       } catch (procErr: any) {
         console.error(`[VoiceSessionReconciliationWorker] Error finalizing session ${session.call_id}:`, procErr);
@@ -255,7 +255,7 @@ export class VoiceSessionReconciliationWorker {
                updated_at = CURRENT_TIMESTAMP
            WHERE id = $1 AND reconciliation_worker_id = $2`,
           [session.id, workerId]
-        ).catch(() => {});
+        ).catch(() => { });
         skippedCount++;
       }
     }

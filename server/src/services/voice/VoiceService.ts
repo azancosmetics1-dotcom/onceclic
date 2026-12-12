@@ -76,21 +76,21 @@ export class VoiceService {
 
   /**
    * Validate and sanitize max call duration seconds.
-   * Default and maximum ceiling for AI receptionist calls is 300 seconds (5 minutes).
-   * Invalid (negative, zero, NaN, non-finite, null) inputs safely fall back to 300s.
+   * Default and maximum ceiling for AI receptionist calls is 420 seconds (7 minutes).
+   * Invalid (negative, zero, NaN, non-finite, null) inputs safely fall back to 420s.
    */
   static validateMaxCallDuration(seconds: any): number {
     const parsed = typeof seconds === 'number' ? seconds : parseInt(String(seconds || ''), 10);
     if (!Number.isFinite(parsed) || isNaN(parsed) || parsed <= 0) {
-      return 300;
+      return 420;
     }
-    // Hard ceiling for AI receptionist call duration is 300 seconds (5 minutes)
-    return Math.min(parsed, 300);
+    // Hard ceiling for AI receptionist call duration is 420 seconds (7 minutes)
+    return Math.min(parsed, 420);
   }
 
   /**
    * Resolve effective max call duration for an organization.
-   * Checks organization's business_settings.voice_max_duration_seconds with fallback to server default (300s).
+   * Checks organization's business_settings.voice_max_duration_seconds with fallback to server default (420s).
    */
   static async resolveMaxCallDuration(organizationId?: string): Promise<number> {
     const platformDefault = this.validateMaxCallDuration(config.voice.maxCallDurationSeconds);
@@ -155,7 +155,7 @@ export class VoiceService {
   }
 
   /**
-   * Check if an active call has reached or exceeded its maximum allowed duration (300s hard ceiling).
+   * Check if an active call has reached or exceeded its maximum allowed duration (420s hard ceiling).
    * Falls back to persisted voice_sessions state when in-memory activeCalls tracking is absent (e.g. after server restart).
    */
   static async checkCallDurationLimit(params: {
@@ -167,8 +167,8 @@ export class VoiceService {
     if (!params.callId || typeof params.callId !== 'string') {
       return {
         exceeded: true,
-        elapsedSeconds: 300,
-        maxDurationSeconds: 300,
+        elapsedSeconds: 420,
+        maxDurationSeconds: 420,
         reason: 'MISSING_CALL_ID',
       };
     }
@@ -200,15 +200,15 @@ export class VoiceService {
     }
 
     const effectiveOrgId = params.organizationId || tracked?.organizationId || persisted?.organization_id;
-    const orgMax = Math.min(await this.resolveMaxCallDuration(effectiveOrgId), 300);
+    const orgMax = Math.min(await this.resolveMaxCallDuration(effectiveOrgId), 420);
 
     let maxDuration = tracked?.maxDurationSeconds
-      ? Math.min(this.validateMaxCallDuration(tracked.maxDurationSeconds), orgMax, 300)
+      ? Math.min(this.validateMaxCallDuration(tracked.maxDurationSeconds), orgMax, 420)
       : orgMax;
     if (persisted?.max_duration_seconds !== undefined && persisted?.max_duration_seconds !== null) {
-      maxDuration = Math.min(maxDuration, this.validateMaxCallDuration(persisted.max_duration_seconds), 300);
+      maxDuration = Math.min(maxDuration, this.validateMaxCallDuration(persisted.max_duration_seconds), 420);
     }
-    maxDuration = Math.min(maxDuration, 300);
+    maxDuration = Math.min(maxDuration, 420);
 
     // Tenant and call ownership check across tracked and persisted state
     if (tracked && params.organizationId && tracked.organizationId !== params.organizationId) {
@@ -2563,7 +2563,7 @@ export class VoiceService {
     const isTrial = planTier === 'TRIAL' || sub?.status === SubscriptionStatus.TRIALING;
 
     // ── Minute limits ─────────────────────────────────────────────────────
-    const includedMinutes = config.voice.planLimits[planTier] || DEFAULT_VOICE_PLAN_LIMITS[planTier] || (isTrial ? 50 : 299);
+    const includedMinutes = config.voice.planLimits[planTier] || DEFAULT_VOICE_PLAN_LIMITS[planTier] || (isTrial ? 199 : 699);
 
     // ── Call count limits (authoritative phone call ceiling) ───────────────
     const maxMonthlyCalls = PLAN_MONTHLY_CALL_LIMITS[planTier];
@@ -2573,7 +2573,7 @@ export class VoiceService {
 
     // ── Billing period window ─────────────────────────────────────────────
     const now = new Date();
-    // For trial customers, the 50-minute allowance is for the entire 14-day trial period and does NOT reset monthly.
+    // For trial customers, the 199-minute allowance is for the entire 14-day trial period and does NOT reset monthly.
     // Count all calls from trial inception up to trial expiration.
     let periodStart: Date;
     let periodEnd: Date;
@@ -2786,7 +2786,7 @@ export class VoiceService {
              updated_at = CURRENT_TIMESTAMP`,
           [organizationId]
         );
-      } catch {}
+      } catch { }
     }
 
     let setupState: 'NOT_CONFIGURED' | 'SETUP_REQUIRED' | 'READY' | 'ACTIVE' | 'PAUSED' | 'EXPIRED' = 'NOT_CONFIGURED';
@@ -3086,7 +3086,7 @@ export class VoiceService {
       throw new Error('Could not securely resolve organization for voice tool call. Call is not tracked and no verified organizationId was supplied.');
     }
 
-    // Server-side call duration limit enforcement (300-second / 5-minute maximum ceiling)
+    // Server-side call duration limit enforcement (420-second / 7-minute maximum ceiling)
     const limitCheck = await this.checkCallDurationLimit({
       callId: params.callId,
       organizationId: orgId,
@@ -3946,7 +3946,7 @@ export class VoiceService {
         if (sessionRecord) {
           organizationId = sessionRecord.organization_id;
         }
-      } catch {}
+      } catch { }
     }
 
     // 2. Resolve by toNumber (dialed business number → DB phone record)
@@ -4025,8 +4025,8 @@ export class VoiceService {
     const customerDisplayName = isBrowserCall
       ? 'Website Voice Visitor'
       : event.fromNumber
-      ? `Caller ${event.fromNumber.slice(-4)}`
-      : 'Phone Caller';
+        ? `Caller ${event.fromNumber.slice(-4)}`
+        : 'Phone Caller';
 
     // 1. Create or link Conversation
     const convId = uuidv4();

@@ -139,7 +139,7 @@ export const HostedChat: React.FC = () => {
         settings: session.settings,
         toolEndpointUrl: `/api/public/org/${orgSlug}/tools/execute`,
         sessionEndUrl: `/api/public/org/${orgSlug}/session/end`,
-        maxDurationSeconds: session.maxDurationSeconds || 300,
+        maxDurationSeconds: session.maxDurationSeconds || 420,
         appointmentReminderSeconds: session.appointmentReminderSeconds || 120,
         callbacks: {
           onStatusChange: (status, err) => {

@@ -308,7 +308,7 @@ export class DeepgramVoiceAgentService {
         allowed: false,
         reason: 'Your 14-day free trial has expired. Please upgrade to an ONCEClic paid plan to continue using the AI voice receptionist.',
         remainingMinutes: 0,
-        maxConversationSeconds: 300,
+        maxConversationSeconds: 420,
         appointmentReminderSeconds: 120,
         provider: 'deepgram_voice_agent',
         voiceEngine: 'Deepgram Voice Agent',
@@ -324,7 +324,7 @@ export class DeepgramVoiceAgentService {
         allowed: false,
         reason: 'Subscription expired. Please renew or upgrade your subscription to use the AI voice receptionist.',
         remainingMinutes: 0,
-        maxConversationSeconds: 300,
+        maxConversationSeconds: 420,
         appointmentReminderSeconds: 120,
         provider: 'deepgram_voice_agent',
         voiceEngine: 'Deepgram Voice Agent',
@@ -338,10 +338,10 @@ export class DeepgramVoiceAgentService {
       return {
         allowed: false,
         reason: voiceUsage.planTier === 'TRIAL'
-          ? 'Free trial voice allowance (50 minutes) exhausted. Please upgrade to an ONCEClic paid plan.'
+          ? `Free trial voice allowance (${voiceUsage.includedMinutes} minutes) exhausted. Please upgrade to an ONCEClic paid plan.`
           : 'Monthly AI voice minute allowance exceeded. Please upgrade your plan.',
         remainingMinutes: 0,
-        maxConversationSeconds: 300,
+        maxConversationSeconds: 420,
         appointmentReminderSeconds: 120,
         provider: 'deepgram_voice_agent',
         voiceEngine: 'Deepgram Voice Agent',
@@ -367,7 +367,7 @@ export class DeepgramVoiceAgentService {
         allowed: false,
         reason: 'All available voice minutes are currently in use by an active session.',
         remainingMinutes: 0,
-        maxConversationSeconds: 300,
+        maxConversationSeconds: 420,
         appointmentReminderSeconds: 120,
         provider: 'deepgram_voice_agent',
         voiceEngine: 'Deepgram Voice Agent',
@@ -410,7 +410,8 @@ export class DeepgramVoiceAgentService {
     ]);
 
     const callId = `deepgram_${Date.now()}_${uuidv4().substring(0, 8)}`;
-    const maxDurationSeconds = Math.min(300, Math.max(1, Math.floor(availableMinutes * 60)));
+    const resolvedOrgMaxSeconds = await VoiceService.resolveMaxCallDuration(organizationId);
+    const maxDurationSeconds = Math.min(420, resolvedOrgMaxSeconds, Math.max(1, Math.floor(availableMinutes * 60)));
 
     // 5b. If validated pre-call intake is provided, inspect real availability (if preferredDate set),
     // personalize the opening greeting, and hydrate ModularVoiceService session context.
@@ -426,7 +427,7 @@ export class DeepgramVoiceAgentService {
           [organizationId]
         );
         orgTimezone = normalizeTimezone(params.organizationTimezone || orgTzRow?.timezone);
-      } catch {}
+      } catch { }
 
       let initialSlots: Array<{ startTime: string; endTime?: string; displayTime: string }> | undefined;
       let matchedPreferredSlot: { startTime: string; endTime?: string; displayTime: string } | null = null;
@@ -597,7 +598,7 @@ PRE-CALL VALIDATED CUSTOMER INTAKE (DO NOT ASK AGAIN FOR THESE DETAILS):
       createdAt: Date.now(),
     };
 
-    const sessionTicket = jwt.sign(payload, config.jwtSecret, { expiresIn: '5m' });
+    const sessionTicket = jwt.sign(payload, config.jwtSecret, { expiresIn: '10m' });
 
     // 7. Persist session record in PostgreSQL voice_sessions (survives backend restart & process crashes)
     const ticketHash = crypto.createHash('sha256').update(sessionTicket).digest('hex');
@@ -666,7 +667,7 @@ PRE-CALL VALIDATED CUSTOMER INTAKE (DO NOT ASK AGAIN FOR THESE DETAILS):
       assistantId,
       remainingMinutes: voiceUsage.remainingMinutes,
       maxDurationSeconds,
-      maxConversationSeconds: 300,
+      maxConversationSeconds: 420,
       appointmentReminderSeconds: 120,
       isMock: tokenResult.isMock,
       intakeApplied: Boolean(intake),
@@ -860,7 +861,7 @@ PRE-CALL VALIDATED CUSTOMER INTAKE (DO NOT ASK AGAIN FOR THESE DETAILS):
     try {
       const { ModularVoiceService } = require('./ModularVoiceService');
       ModularVoiceService.clearSession(callId);
-    } catch {}
+    } catch { }
   }
 
   /**
@@ -965,7 +966,7 @@ PRE-CALL VALIDATED CUSTOMER INTAKE (DO NOT ASK AGAIN FOR THESE DETAILS):
               typeof persistedSession.metadata === 'string'
                 ? JSON.parse(persistedSession.metadata)
                 : persistedSession.metadata;
-          } catch {}
+          } catch { }
         }
         if (persistedSession.status === 'FINALIZED' || persistedSession.status === 'RECONCILED') {
           persistedAlreadyFinalized = true;
@@ -996,7 +997,7 @@ PRE-CALL VALIDATED CUSTOMER INTAKE (DO NOT ASK AGAIN FOR THESE DETAILS):
       this.clearModularSessionState(callId);
       return {
         success: true,
-        recordedDurationSeconds: Math.min(300, Math.max(0, Math.round(durationSeconds || 0))),
+        recordedDurationSeconds: Math.min(420, Math.max(0, Math.round(durationSeconds || 0))),
         booked: Boolean(bookedAppt),
         appointmentId: (bookedAppt as any)?.appointmentId || (bookedAppt as any)?.id,
         leadRecovery: duplicateLeadResult,
@@ -1004,7 +1005,7 @@ PRE-CALL VALIDATED CUSTOMER INTAKE (DO NOT ASK AGAIN FOR THESE DETAILS):
     }
 
     const actualDurationSec = Math.min(
-      Math.min(300, maxDurationSeconds || 300),
+      Math.min(420, maxDurationSeconds || 420),
       Math.max(0, Math.round(durationSeconds || 0))
     );
     const durationMinutes = Math.round((actualDurationSec / 60) * 10) / 10;
@@ -1031,7 +1032,7 @@ PRE-CALL VALIDATED CUSTOMER INTAKE (DO NOT ASK AGAIN FOR THESE DETAILS):
            SET status = 'FINALIZED', ended_at = CURRENT_TIMESTAMP, finalization_reason = $1, updated_at = CURRENT_TIMESTAMP
            WHERE call_id = $2`,
           [reason || 'ALREADY_RECORDED', callId]
-        ).catch(() => {});
+        ).catch(() => { });
       }
     } catch (dbErr: any) {
       console.warn('[DeepgramVoiceAgent] Error checking existing call record:', dbErr?.message || dbErr);
@@ -1046,7 +1047,7 @@ PRE-CALL VALIDATED CUSTOMER INTAKE (DO NOT ASK AGAIN FOR THESE DETAILS):
            WHERE call_id = $1 AND status = 'ACTIVE'`,
           [callId]
         );
-      } catch {}
+      } catch { }
 
       // Record call and consume allowance ONLY if actual conversation took place
       if (actualDurationSec > 0) {
@@ -1080,7 +1081,7 @@ PRE-CALL VALIDATED CUSTOMER INTAKE (DO NOT ASK AGAIN FOR THESE DETAILS):
            WHERE call_id = $2`,
           [reason || 'NORMAL_CLOSURE', callId]
         );
-      } catch {}
+      } catch { }
     }
 
     // Process unbooked lead recovery safely (idempotent per call_id; never triggers if appointment booked)
@@ -1117,16 +1118,16 @@ PRE-CALL VALIDATED CUSTOMER INTAKE (DO NOT ASK AGAIN FOR THESE DETAILS):
     try {
       const orgRow = await db.getOne<{ name?: string }>('SELECT name FROM organizations WHERE id = $1', [organizationId]);
       if (orgRow?.name) orgName = orgRow.name;
-    } catch {}
+    } catch { }
 
     let closingMessage: string;
     if (bookedRecord) {
       const svcLabel = (bookedRecord as any).serviceName || 'your service';
       closingMessage = `Your appointment for ${svcLabel} is confirmed! Thank you for speaking with ${orgName}.`;
     } else if (leadRecovery.emailSent) {
-      closingMessage = `Our 5-minute voice session has ended. Your details have been shared with ${orgName} so the team can follow up with you using the contact information you provided.`;
+      closingMessage = `Our 7-minute voice session has ended. Your details have been shared with ${orgName} so the team can follow up with you using the contact information you provided.`;
     } else {
-      closingMessage = `Our 5-minute voice session has ended. Please use the Book Appointment option or contact ${orgName} directly to complete your booking.`;
+      closingMessage = `Our 7-minute voice session has ended. Please use the Book Appointment option or contact ${orgName} directly to complete your booking.`;
     }
 
     // Clean up in-flight tracker & modular voice session state

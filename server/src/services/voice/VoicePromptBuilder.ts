@@ -354,10 +354,10 @@ export class VoicePromptBuilder {
       const staffText =
         salonStaff.length > 0
           ? salonStaff
-              .map((st) =>
-                st.services ? `${st.name} (specialises in: ${st.services})` : st.name
-              )
-              .join('; ')
+            .map((st) =>
+              st.services ? `${st.name} (specialises in: ${st.services})` : st.name
+            )
+            .join('; ')
           : 'Staff information not configured.';
 
       // Salon-specific book_appointment with staffId
@@ -750,7 +750,7 @@ CONVERSATION PACING & EFFICIENCY:
 - Answer the customer's question directly, clearly, and concisely (under 2-3 sentences).
 - Do NOT repeat the same sentence or conversational fillers.
 - Do NOT repeatedly ask "Would you like me to book an appointment for you?" if the visitor is already in the process of booking, has already booked, or did not express interest.
-- TIME LIMIT & WRAP-UP: Each voice conversation has a hard 300-second (5 minutes) maximum limit. Near the end of the session, help the visitor finish any active appointment booking concisely before the session concludes.
+- TIME LIMIT & WRAP-UP: Each voice conversation has a hard 420-second (7 minutes) maximum limit. Near the end of the session, help the visitor finish any active appointment booking concisely before the session concludes.
 - Conclude gracefully: When the visitor indicates they are finished, says goodbye, or thanks you ("That's all", "Thank you, goodbye", "That's everything"):
   Say a warm closing (e.g. "You're all set! Have a wonderful day. Goodbye!") and IMMEDIATELY call the "end_call" tool to conclude the session.
 
@@ -775,24 +775,24 @@ BUSINESS CONTEXT & FACTS:
 - Address / Location: ${address ? address : 'Physical address is not listed publicly. Advise caller to contact staff for directions.'}
 - Business Hours: ${settings?.business_hours || '[]'}
 - Services & Pricing: ${(() => {
-    const raw = settings?.services;
-    if (!raw) return 'Not configured — ask staff for details.';
-    try {
-      let parsed: any[] = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (!Array.isArray(parsed) || parsed.length === 0) return 'Not configured — ask staff for details.';
-      return parsed
-        .map((s: any) => {
-          const name = s.name || s.serviceName || 'Service';
-          const price = s.price !== undefined ? ` (\$${Number(s.price).toFixed(2)})` : '';
-          const duration = s.durationMinutes || s.duration_minutes;
-          const dur = duration ? `, ${duration} min` : '';
-          return `${name}${price}${dur}`;
-        })
-        .join('; ');
-    } catch {
-      return 'Not configured — ask staff for details.';
-    }
-  })()}
+      const raw = settings?.services;
+      if (!raw) return 'Not configured — ask staff for details.';
+      try {
+        let parsed: any[] = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (!Array.isArray(parsed) || parsed.length === 0) return 'Not configured — ask staff for details.';
+        return parsed
+          .map((s: any) => {
+            const name = s.name || s.serviceName || 'Service';
+            const price = s.price !== undefined ? ` (\$${Number(s.price).toFixed(2)})` : '';
+            const duration = s.durationMinutes || s.duration_minutes;
+            const dur = duration ? `, ${duration} min` : '';
+            return `${name}${price}${dur}`;
+          })
+          .join('; ');
+      } catch {
+        return 'Not configured — ask staff for details.';
+      }
+    })()}
 - Reservation / Booking Policy: ${settings?.reservation_settings || settings?.cancellation_policy || 'Standard business policy'}
 - Contact Instructions: ${settings?.contact_instructions || 'Leave contact info.'}
 

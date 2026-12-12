@@ -118,10 +118,18 @@ export const EmailPage: React.FC = () => {
         </div>
 
         <div className="flex items-center space-x-2 shrink-0">
+          <Badge variant="warning">COMING SOON</Badge>
           <Badge variant={connection?.isActive ? 'success' : 'neutral'}>
             {connection?.isActive ? 'EMAIL CONNECTED' : 'EMAIL NOT CONNECTED'}
           </Badge>
         </div>
+      </div>
+
+      <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 flex items-start space-x-2.5 text-xs text-amber-200">
+        <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+        <span>
+          <strong>Coming Soon:</strong> Automated inbound email answering is currently in development. Your live AI receptionist operates on Website AI Voice, Website Live Chat, and Calendar Booking with owner email alerts.
+        </span>
       </div>
 
       {saveSuccess && (

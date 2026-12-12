@@ -249,7 +249,7 @@ export const SettingsPage: React.FC = () => {
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
               />
               <p className="text-[10px] text-slate-400 mt-1">
-                Receives instant appointment notifications and unbooked 5-minute voice lead follow-ups.
+                Receives instant appointment notifications and unbooked 7-minute voice lead follow-ups.
               </p>
             </div>
 

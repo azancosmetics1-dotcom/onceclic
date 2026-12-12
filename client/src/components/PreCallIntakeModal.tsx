@@ -396,7 +396,7 @@ export const PreCallIntakeModal: React.FC<PreCallIntakeModalProps> = ({
               </label>
               <div className="flex items-center space-x-1.5 text-[10px] opacity-65 pl-6">
                 <ShieldCheck className="w-3 h-3 shrink-0" style={{ color: themeAccent }} />
-                <span>5-minute voice session limit applies once connected.</span>
+                <span>7-minute voice session limit applies once connected.</span>
               </div>
               {fieldErrors.consentAccepted && (
                 <p className="text-[11px] text-rose-400 pl-6">{fieldErrors.consentAccepted}</p>

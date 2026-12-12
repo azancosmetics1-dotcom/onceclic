@@ -17,7 +17,7 @@ import {
   CheckCircle2,
   Clock,
 } from 'lucide-react';
-import { Appointment, Conversation, AIEmployee } from '@onceclic/shared';
+import { Appointment, Conversation, AIEmployee, SUBSCRIPTION_PLANS, PlanTier } from '@onceclic/shared';
 
 export const Dashboard: React.FC = () => {
   const { organization } = useAuth();
@@ -226,15 +226,19 @@ export const Dashboard: React.FC = () => {
             </div>
           </div>
           <div className="flex items-baseline space-x-2">
-            <span className="text-lg font-bold text-white">ONCEClic Pro</span>
-            <Badge variant={billing?.isPro ? 'brand' : 'warning'}>
+            <span className="text-lg font-bold text-white">
+              {SUBSCRIPTION_PLANS[((billing?.planTier as PlanTier) || 'TRIAL')]?.name || '14-Day Free Trial'}
+            </span>
+            <Badge variant={billing?.subscription?.status === 'ACTIVE' ? 'brand' : 'warning'}>
               {billing?.subscription?.status || 'TRIALING'}
             </Badge>
           </div>
           <p className="text-[11px] text-slate-400 truncate">
             {billing?.subscription?.status === 'TRIALING'
-              ? `${billing?.daysRemainingInTrial || 7} days remaining in trial`
-              : 'Active recurring subscription'}
+              ? `${billing?.daysRemainingInTrial ?? 14} days remaining in trial`
+              : billing?.subscription?.status === 'ACTIVE'
+              ? 'Active recurring subscription'
+              : 'Manage plan in Billing'}
           </p>
         </div>
       </div>

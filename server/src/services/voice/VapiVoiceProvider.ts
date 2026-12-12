@@ -199,7 +199,7 @@ export class VapiVoiceProvider implements IVoiceProvider {
       agentConfig.maxDurationSeconds ??
       config.vapi.maxCallDurationSeconds ??
       config.voice.maxCallDurationSeconds ??
-      300;
+      420;
 
     return {
       assistant: {
@@ -274,7 +274,7 @@ export class VapiVoiceProvider implements IVoiceProvider {
       agentConfig.maxDurationSeconds ??
       config.vapi.maxCallDurationSeconds ??
       config.voice.maxCallDurationSeconds ??
-      300;
+      420;
 
     const payload: any = {
       name: agentConfig.agentName,
