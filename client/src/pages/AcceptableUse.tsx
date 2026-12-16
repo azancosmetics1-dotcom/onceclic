@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
-import { ShieldAlert, AlertTriangle, CheckCircle2, Ban, Mail } from 'lucide-react';
+import { ShieldAlert, Ban, Mail } from 'lucide-react';
 
 export const AcceptableUse: React.FC = () => {
   useEffect(() => {
@@ -9,101 +9,77 @@ export const AcceptableUse: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#080D1B] flex flex-col">
       <Navbar />
 
-      <main className="flex-1 py-16 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full">
-        <div className="mb-10 pb-6 border-b border-slate-800">
-          <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold uppercase tracking-wider mb-4">
-            <ShieldAlert className="w-3.5 h-3.5" />
+      <section className="bg-[#080D1B] text-white py-14 border-b border-white/10 oc-grid-dark">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111A2D] border border-white/15 text-xs font-semibold text-[#A5B4FC]">
+            <ShieldAlert className="w-3.5 h-3.5 text-[#22D3EE]" />
             <span>Platform Guidelines</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
-            Acceptable Use Policy
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-2">
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">Acceptable Use Policy</h1>
+          <p className="text-xs sm:text-sm text-slate-400">
             Last Updated: September 2026 &bull; Service: ONCEClic (onceclic.com)
           </p>
         </div>
+      </section>
 
-        <div className="space-y-8 text-sm text-slate-300 leading-relaxed">
-          {/* Overview */}
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-4">
-            <h2 className="text-lg font-bold text-white">1. Purpose & Applicability</h2>
+      <main className="flex-1 py-12 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full">
+        <div className="space-y-6 text-sm text-[#334155] leading-relaxed">
+          <section className="oc-card-light p-6 sm:p-8 space-y-3">
+            <h2 className="text-lg font-bold text-[#080D1B]">1. Purpose &amp; Applicability</h2>
             <p>
-              This Acceptable Use Policy ("AUP") defines acceptable practices when utilizing <strong>ONCEClic</strong> ("ONCEClic", "we", "us", or "our") services, APIs, AI receptionist bots, and dashboard tools. This policy ensures the security, reliability, and lawful operation of the platform for all tenants and their customers.
+              This Acceptable Use Policy (&ldquo;AUP&rdquo;) defines acceptable practices when utilizing <strong className="text-[#080D1B]">ONCEClic</strong> (&ldquo;ONCEClic&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;) services, APIs, AI receptionist bots, and dashboard tools. This policy ensures the security, reliability, and lawful operation of the platform for all tenants and their customers.
             </p>
           </section>
 
-          {/* Prohibited Activities */}
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-4">
-            <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-              <Ban className="w-5 h-5 text-rose-400" />
+          <section className="oc-card-light p-6 sm:p-8 space-y-4">
+            <h2 className="text-lg font-bold text-[#080D1B] flex items-center gap-2">
+              <Ban className="w-5 h-5 text-rose-600" />
               <span>2. Strictly Prohibited Uses</span>
             </h2>
             <p>You agree not to use ONCEClic to engage in, foster, or promote any of the following activities:</p>
-            
-            <div className="space-y-3 pt-2 text-xs sm:text-sm">
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="font-bold text-rose-400">Illegal or Fraudulent Activity: </span>
-                <span className="text-slate-300">Violating any applicable local, national, or international laws, perpetrating financial fraud, identity theft, or deceptive business practices.</span>
-              </div>
-
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="font-bold text-rose-400">Spam, Phishing & Unsolicited Communications: </span>
-                <span className="text-slate-300">Using the AI email or messaging features to send unsolicited commercial emails, mass spam, credential harvesting schemes, or phishing attacks.</span>
-              </div>
-
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="font-bold text-rose-400">Impersonation & Deception: </span>
-                <span className="text-slate-300">Misrepresenting your business identity, falsely claiming affiliations with other entities or government bodies, or attempting to mislead consumers.</span>
-              </div>
-
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="font-bold text-rose-400">Malicious Content & Exploits: </span>
-                <span className="text-slate-300">Uploading viruses, malware, trojans, ransomware, or scripts intended to disrupt or damage systems.</span>
-              </div>
-
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="font-bold text-rose-400">AI Abuse & Guardrail Bypass: </span>
-                <span className="text-slate-300">Conducting adversarial prompt injection attacks, jailbreaking attempts, automated scraping loops, or attempting to bypass AI usage and token limits.</span>
-              </div>
-
-              <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-                <span className="font-bold text-rose-400">Subscription & Access Control Evasion: </span>
-                <span className="text-slate-300">Attempting to bypass authentication mechanisms, multi-tenant isolation boundaries, or subscription billing gates.</span>
-              </div>
+            <div className="space-y-2.5 text-xs sm:text-sm">
+              {[
+                ['Illegal or Fraudulent Activity', 'Violating any applicable local, national, or international laws, perpetrating financial fraud, identity theft, or deceptive business practices.'],
+                ['Spam, Phishing & Unsolicited Communications', 'Using the AI email or messaging features to send unsolicited commercial emails, mass spam, credential harvesting schemes, or phishing attacks.'],
+                ['Impersonation & Deception', 'Misrepresenting your business identity, falsely claiming affiliations with other entities or government bodies, or attempting to mislead consumers.'],
+                ['Malicious Content & Exploits', 'Uploading viruses, malware, trojans, ransomware, or scripts intended to disrupt or damage systems.'],
+                ['AI Abuse & Guardrail Bypass', 'Conducting adversarial prompt injection attacks, jailbreaking attempts, automated scraping loops, or attempting to bypass AI usage and token limits.'],
+                ['Subscription & Access Control Evasion', 'Attempting to bypass authentication mechanisms, multi-tenant isolation boundaries, or subscription billing gates.'],
+              ].map(([title, desc]) => (
+                <div key={title} className="bg-[#F8FAFC] p-3.5 rounded-xl border border-slate-200">
+                  <span className="font-bold text-rose-600">{title}: </span>
+                  <span className="text-[#475569]">{desc}</span>
+                </div>
+              ))}
             </div>
           </section>
 
-          {/* Customer Responsibility */}
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-4">
-            <h2 className="text-lg font-bold text-white">3. Business Content & Knowledge Responsibility</h2>
+          <section className="oc-card-light p-6 sm:p-8 space-y-3">
+            <h2 className="text-lg font-bold text-[#080D1B]">3. Business Content &amp; Knowledge Responsibility</h2>
             <p>
               You are responsible for ensuring that all knowledge base documents, business FAQs, and service descriptions uploaded to your ONCEClic receptionist are accurate, lawful, and do not infringe on third-party intellectual property or privacy rights.
             </p>
           </section>
 
-          {/* Enforcement */}
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-4">
-            <h2 className="text-lg font-bold text-white">4. Enforcement & Account Actions</h2>
+          <section className="oc-card-light p-6 sm:p-8 space-y-3">
+            <h2 className="text-lg font-bold text-[#080D1B]">4. Enforcement &amp; Account Actions</h2>
             <p>
-              ONCEClic reserves the right to investigate potential violations of this policy. If a violation is identified, we may issue a warning, temporarily suspend access, or terminate the offending organization's account immediately without prior notice.
+              ONCEClic reserves the right to investigate potential violations of this policy. If a violation is identified, we may issue a warning, temporarily suspend access, or terminate the offending organization&apos;s account immediately without prior notice.
             </p>
           </section>
 
-          {/* Reporting */}
-          <section className="bg-slate-900 border border-emerald-500/20 rounded-2xl p-6 sm:p-8 space-y-4">
-            <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-              <Mail className="w-5 h-5 text-emerald-400" />
+          <section className="oc-card-light p-6 sm:p-8 space-y-3">
+            <h2 className="text-lg font-bold text-[#080D1B] flex items-center gap-2">
+              <Mail className="w-5 h-5 text-[#6657F5]" />
               <span>5. Reporting Violations</span>
             </h2>
-            <p>
-              If you suspect that an ONCEClic account or hosted bot is being used in violation of this Acceptable Use Policy, please notify us immediately:
-            </p>
-            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs font-mono">
-              <span className="text-slate-400">Abuse Reporting: </span>
-              <a href="mailto:kamiabc007@gmail.com" className="text-emerald-400 hover:underline font-bold">
+            <p>If you suspect that an ONCEClic account or hosted bot is being used in violation of this Acceptable Use Policy, please notify us immediately:</p>
+            <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-4 text-xs font-mono">
+              <span className="text-[#64748B]">Abuse Reporting: </span>
+              <a href="mailto:kamiabc007@gmail.com" className="text-[#6657F5] hover:underline font-bold">
                 kamiabc007@gmail.com
               </a>
             </div>

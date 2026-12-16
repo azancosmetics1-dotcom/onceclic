@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
-import { Bot, AlertCircle } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
+import { BrandMark } from '../components/BrandLogo';
 
 export const AuthCallback: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -45,17 +46,17 @@ export const AuthCallback: React.FC = () => {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center px-4 sm:px-6 lg:px-8">
-        <div className="max-w-md w-full bg-slate-900 border border-rose-500/20 rounded-2xl p-8 text-center space-y-4 shadow-xl">
-          <div className="w-12 h-12 rounded-full bg-rose-500/10 text-rose-400 flex items-center justify-center mx-auto">
+      <div className="min-h-screen bg-[#080D1B] flex flex-col justify-center items-center px-4 sm:px-6 lg:px-8">
+        <div className="max-w-md w-full bg-white border border-rose-200 rounded-2xl p-8 text-center space-y-4 shadow-oc-elevated">
+          <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
             <AlertCircle className="w-6 h-6" />
           </div>
-          <h2 className="text-xl font-bold text-white">Authentication Failed</h2>
-          <p className="text-sm text-rose-300">{error}</p>
+          <h2 className="text-xl font-bold text-[#080D1B]">Authentication Failed</h2>
+          <p className="text-sm text-rose-600">{error}</p>
           <div className="pt-4">
             <button
               onClick={() => navigate('/login', { replace: true })}
-              className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-semibold text-sm transition"
+              className="oc-btn-primary w-full py-2.5 px-4 text-sm"
             >
               Return to Sign In
             </button>
@@ -66,12 +67,12 @@ export const AuthCallback: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center items-center px-4">
+    <div className="min-h-screen bg-[#080D1B] flex flex-col justify-center items-center px-4">
       <div className="text-center space-y-4">
-        <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center mx-auto shadow-lg shadow-emerald-500/20">
-          <Bot className="w-7 h-7 text-slate-950 stroke-[2.5]" />
+        <div className="flex justify-center">
+          <BrandMark size="lg" variant="dark" />
         </div>
-        <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto" />
+        <div className="w-8 h-8 border-2 border-[#6657F5] border-t-transparent rounded-full animate-spin mx-auto" />
         <h2 className="text-lg font-semibold text-white">Completing Google Sign In...</h2>
         <p className="text-xs text-slate-400">Preparing your ONCEClic workspace</p>
       </div>

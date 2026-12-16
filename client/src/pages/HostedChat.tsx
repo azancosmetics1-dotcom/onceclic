@@ -518,15 +518,15 @@ export const HostedChat: React.FC = () => {
 
   if (loading) {
     return (
-      <div className={`w-full ${isEmbed ? 'h-full' : 'min-h-screen'} bg-slate-950 flex items-center justify-center`}>
-        <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+      <div className={`w-full ${isEmbed ? 'h-full' : 'min-h-screen'} bg-[#080D1B] flex items-center justify-center`}>
+        <div className="w-8 h-8 border-2 border-[#6657F5] border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className={`w-full ${isEmbed ? 'h-full' : 'min-h-screen'} bg-slate-950 flex flex-col items-center justify-center p-4 text-center`}>
+      <div className={`w-full ${isEmbed ? 'h-full' : 'min-h-screen'} bg-[#080D1B] flex flex-col items-center justify-center p-4 text-center`}>
         <AlertTriangle className="w-12 h-12 text-amber-400 mb-4" />
         <h2 className="text-xl font-bold text-white mb-2">Business Chat Unavailable</h2>
         <p className="text-xs text-slate-400 max-w-sm">{error}</p>
@@ -535,12 +535,12 @@ export const HostedChat: React.FC = () => {
   }
 
   const ws = orgData?.widgetSettings || {};
-  const themePrimary = ws.primaryColor || '#10b981';
-  const themeSecondary = ws.secondaryColor || '#059669';
-  const themeBackground = ws.backgroundColor || '#0f172a';
-  const themeText = ws.textColor || '#f8fafc';
+  const themePrimary = ws.primaryColor || '#6657F5';
+  const themeSecondary = ws.secondaryColor || '#111A2D';
+  const themeBackground = ws.backgroundColor || '#080D1B';
+  const themeText = ws.textColor || '#F8FAFC';
   const themeButton = ws.buttonColor || themePrimary;
-  const themeAccent = ws.accentColor || '#34d399';
+  const themeAccent = ws.accentColor || '#22D3EE';
   const themeLogoUrl = ws.logoUrl || '';
   const themeTitle = ws.widgetTitle || orgData?.organization?.name || 'Business Chat';
   const showPoweredBy = ws.showPoweredBy !== false;
@@ -548,7 +548,7 @@ export const HostedChat: React.FC = () => {
   return (
     <div
       className={`w-full ${isEmbed ? 'h-full' : 'min-h-screen p-2 sm:p-6 lg:p-10'} flex flex-col justify-center items-center`}
-      style={{ backgroundColor: isEmbed ? themeBackground : '#020617', color: themeText }}
+      style={{ backgroundColor: isEmbed ? themeBackground : '#080D1B', color: themeText }}
     >
       <div
         className={`w-full ${isEmbed ? 'h-full max-w-none rounded-none border-0' : 'max-w-2xl rounded-2xl sm:rounded-3xl border h-[94dvh] sm:h-[90vh] max-h-[800px] shadow-2xl'} flex flex-col overflow-hidden min-w-0`}
@@ -648,9 +648,9 @@ export const HostedChat: React.FC = () => {
 
         {/* Active Browser Voice Banner */}
         {voiceStatus !== 'idle' && voiceStatus !== 'ended' && voiceStatus !== 'error' && (
-          <div className="bg-gradient-to-r from-sky-950/80 via-emerald-950/60 to-slate-950 border-b border-sky-500/30 px-4 py-2.5 flex items-center justify-between text-xs">
+          <div className="bg-[#111A2D] border-b border-[#6657F5]/35 px-4 py-2.5 flex items-center justify-between text-xs">
             <div className="flex items-center space-x-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+              <span className="w-2.5 h-2.5 rounded-full bg-[#22D3EE] animate-ping" />
               <span className="font-semibold text-white">
                 {voiceStatus === 'requesting_microphone' && 'Requesting microphone permission...'}
                 {voiceStatus === 'connecting' && `Connecting to ${orgData?.voiceAssistant?.agentName || 'Luna'}...`}
@@ -686,7 +686,7 @@ export const HostedChat: React.FC = () => {
           </div>
         )}
         {sessionClosingNotice && !isVoiceActive && (
-          <div className="bg-slate-900/90 border-b border-emerald-500/30 px-4 py-2 flex items-center justify-between text-xs text-slate-200">
+          <div className="bg-[#111A2D] border-b border-[#6657F5]/30 px-4 py-2 flex items-center justify-between text-xs text-slate-200">
             <span>{sessionClosingNotice}</span>
             <button onClick={() => setSessionClosingNotice(null)} className="text-slate-400 hover:text-white">
               <X className="w-3.5 h-3.5" />
@@ -745,7 +745,7 @@ export const HostedChat: React.FC = () => {
 
           {sending && (
             <div className="flex items-center space-x-2 text-xs text-slate-400 italic py-2">
-              <div className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+              <div className="w-2 h-2 rounded-full bg-[#22D3EE] animate-ping" />
               <span>{orgData?.aiEmployee?.name || 'Luna'} is typing...</span>
             </div>
           )}
@@ -755,26 +755,26 @@ export const HostedChat: React.FC = () => {
 
         {/* Customer Quick Info (optional inputs) */}
         {!customerEmail && (
-          <div className="px-3.5 sm:px-4 py-2 bg-slate-950/60 border-t border-slate-800/80 flex flex-wrap gap-2 text-xs min-w-0">
+          <div className="px-3.5 sm:px-4 py-2 bg-[#080D1B]/70 border-t border-white/10 flex flex-wrap gap-2 text-xs min-w-0">
             <input
               type="text"
               placeholder="Your Name (optional)"
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
-              className="flex-1 min-w-[120px] bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] text-white focus:outline-none focus:border-emerald-500"
+              className="flex-1 min-w-[120px] bg-[#111A2D] border border-white/15 rounded-lg px-2.5 py-1 text-[11px] text-white focus:outline-none focus:border-[#6657F5]"
             />
             <input
               type="email"
               placeholder="Your Email (for updates)"
               value={customerEmail}
               onChange={(e) => setCustomerEmail(e.target.value)}
-              className="flex-1 min-w-[140px] bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] text-white focus:outline-none focus:border-emerald-500"
+              className="flex-1 min-w-[140px] bg-[#111A2D] border border-white/15 rounded-lg px-2.5 py-1 text-[11px] text-white focus:outline-none focus:border-[#6657F5]"
             />
           </div>
         )}
 
         {/* Chat Input Bar */}
-        <form onSubmit={handleSendMessage} className="p-3 sm:p-4 border-t border-slate-800 bg-slate-950/90 min-w-0">
+        <form onSubmit={handleSendMessage} className="p-3 sm:p-4 border-t border-white/10 bg-[#080D1B]/95 min-w-0">
           <div className="flex items-center space-x-2">
             <input
               type="text"
@@ -786,7 +786,7 @@ export const HostedChat: React.FC = () => {
                   ? 'Voice call active — speak to Luna'
                   : 'Ask a question or request a booking...'
               }
-              className={`flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500 min-w-0 ${
+              className={`flex-1 bg-[#111A2D] border border-white/15 rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm text-white focus:outline-none focus:border-[#6657F5] min-w-0 ${
                 isVoiceActive ? 'opacity-50 cursor-not-allowed' : ''
               }`}
             />
@@ -844,8 +844,8 @@ export const HostedChat: React.FC = () => {
         const nameLabel = isRestaurant ? 'Lead Guest Name' : isSalon ? 'Client Name' : isClinic ? 'Patient Name' : 'Your Name';
 
         return (
-          <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 sm:space-y-5 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+          <div className="fixed inset-0 bg-[#080D1B]/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div className="bg-[#111A2D] border border-white/15 rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 space-y-4 sm:space-y-5 shadow-2xl relative max-h-[90vh] overflow-y-auto">
               <button
                 onClick={() => setShowBookingModal(false)}
                 className="absolute top-4 right-4 text-slate-400 hover:text-white p-1"
@@ -854,13 +854,13 @@ export const HostedChat: React.FC = () => {
               </button>
 
               <h3 className="text-base font-bold text-white flex items-center space-x-2">
-                <Calendar className="w-5 h-5 text-emerald-400" />
+                <Calendar className="w-5 h-5 text-[#22D3EE]" />
                 <span>{modalTitle}</span>
               </h3>
 
               {bookingSuccess ? (
                 <div className="text-center py-6 space-y-2">
-                  <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
+                  <CheckCircle2 className="w-12 h-12 text-[#22D3EE] mx-auto" />
                   <h4 className="text-base font-bold text-white">
                     {isRestaurant ? 'Reservation Confirmed!' : isSalon ? 'Booking Confirmed!' : 'Appointment Confirmed!'}
                   </h4>
@@ -883,7 +883,7 @@ export const HostedChat: React.FC = () => {
                           setSelectedService(nextSvc);
                           void fetchModalSlots(bookingDate, nextSvc, partySize);
                         }}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-[#080D1B] border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                       >
                         {orgData.services
                           .filter((s: any) => s && s.isActive !== false)
@@ -911,7 +911,7 @@ export const HostedChat: React.FC = () => {
                           setPartySize(nextSize);
                           void fetchModalSlots(bookingDate, selectedService, nextSize);
                         }}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-[#080D1B] border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                       >
                         {[1, 2, 3, 4, 5, 6, 8].map((sz) => (
                           <option key={sz} value={sz}>
@@ -923,11 +923,11 @@ export const HostedChat: React.FC = () => {
                   )}
 
                   {/* Transparent Upfront Price Display Before Slot Picking */}
-                  <div className="bg-slate-950 p-3 rounded-xl border border-slate-800/80 flex items-center justify-between text-xs">
+                  <div className="bg-[#080D1B] p-3 rounded-xl border border-white/10 flex items-center justify-between text-xs">
                     <span className="text-slate-400 font-medium">
                       {isRestaurant ? 'Reservation Fee / Spend:' : isSalon ? 'Service Price:' : 'Appointment Price:'}
                     </span>
-                    <span className="text-emerald-400 font-bold">
+                    <span className="text-[#A5B4FC] font-bold">
                       {currentServiceObj?.price !== undefined
                         ? currentServiceObj.price === 0
                           ? 'Free'
@@ -952,7 +952,7 @@ export const HostedChat: React.FC = () => {
                       min={new Date().toISOString().split('T')[0]}
                       value={bookingDate}
                       onChange={(e) => handleDateChange(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-[#080D1B] border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                     />
                   </div>
 
@@ -985,8 +985,8 @@ export const HostedChat: React.FC = () => {
                                 onClick={() => setSelectedSlot(slot.startTime)}
                                 className={`p-2 rounded-lg text-xs font-mono font-medium border transition ${
                                   isSelected
-                                    ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-bold'
-                                    : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                                    ? 'bg-[#6657F5] text-white border-[#6657F5] font-bold'
+                                    : 'bg-[#080D1B] border-white/15 text-slate-300 hover:border-[#6657F5]/50'
                                 }`}
                               >
                                 {timeStr}
@@ -1007,7 +1007,7 @@ export const HostedChat: React.FC = () => {
                         placeholder="Full Name"
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-[#080D1B] border border-white/15 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                       />
                     </div>
                     <div>
@@ -1018,14 +1018,14 @@ export const HostedChat: React.FC = () => {
                         placeholder="email@example.com"
                         value={customerEmail}
                         onChange={(e) => setCustomerEmail(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-[#080D1B] border border-white/15 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                       />
                     </div>
                   </div>
 
                   {/* Final Summary Before Confirmation */}
                   {selectedSlot && (
-                    <div className="bg-slate-950/80 p-3 rounded-xl border border-slate-800 text-xs space-y-1">
+                    <div className="bg-[#080D1B]/90 p-3 rounded-xl border border-white/10 text-xs space-y-1">
                       <div className="flex justify-between text-slate-400">
                         <span>Selected Slot:</span>
                         <span className="text-white font-mono">
@@ -1037,7 +1037,7 @@ export const HostedChat: React.FC = () => {
                         <span>
                           {isRestaurant ? 'Reservation Total:' : isSalon ? 'Booking Total:' : 'Appointment Price:'}
                         </span>
-                        <span className="text-emerald-400 font-bold">
+                        <span className="text-[#A5B4FC] font-bold">
                           {currentServiceObj?.price !== undefined
                             ? currentServiceObj.price === 0
                               ? 'Free'
@@ -1054,7 +1054,7 @@ export const HostedChat: React.FC = () => {
                     <button
                       type="submit"
                       disabled={!selectedSlot || !customerName || !customerEmail || bookingLoading}
-                      className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition shadow-md disabled:opacity-50"
+                      className="w-full py-2.5 bg-[#6657F5] hover:bg-[#5546E8] text-white font-bold text-xs rounded-xl transition shadow-md disabled:opacity-50"
                     >
                       {bookingLoading ? 'Processing...' : confirmBtnLabel}
                     </button>

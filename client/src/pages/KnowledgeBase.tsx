@@ -92,43 +92,41 @@ export const KnowledgeBase: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 min-w-0">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2 flex-wrap">
-            <BookOpen className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-400 flex-shrink-0" />
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#080D1B] flex items-center gap-2 flex-wrap">
+            <BookOpen className="w-6 h-6 text-[#6657F5] shrink-0" />
             <span>Business Knowledge Base</span>
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Provide FAQs, business policies, and facts for your AI receptionist to answer customer inquiries accurately. Saved sources become active automatically.
+          <p className="text-xs sm:text-sm text-[#64748B] mt-1">
+            Provide FAQs, business policies, and facts for your AI receptionist to answer customer inquiries accurately.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="inline-flex items-center justify-center space-x-1.5 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition shadow-md shadow-emerald-500/20 shrink-0 w-full sm:w-auto"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Knowledge Source</span>
-          </button>
-        </div>
+        <button
+          onClick={() => setShowAddModal(true)}
+          className="oc-btn-primary px-4 py-2.5 text-xs shrink-0 w-full sm:w-auto"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Add Knowledge Source</span>
+        </button>
       </div>
 
       {/* Sources List */}
       {loading ? (
         <div className="flex justify-center py-20">
-          <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+          <div className="w-8 h-8 border-2 border-[#6657F5] border-t-transparent rounded-full animate-spin" />
         </div>
       ) : sources.length === 0 ? (
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl sm:rounded-3xl p-8 sm:p-12 text-center space-y-4 min-w-0">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center mx-auto">
+        <div className="oc-card-light p-8 sm:p-12 text-center space-y-4 min-w-0">
+          <div className="w-12 h-12 rounded-2xl bg-[#6657F5]/10 text-[#6657F5] flex items-center justify-center mx-auto">
             <BookOpen className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-bold text-white">No knowledge sources yet</h3>
-          <p className="text-xs text-slate-400 max-w-md mx-auto">
+          <h3 className="text-base font-bold text-[#080D1B]">No knowledge sources yet</h3>
+          <p className="text-xs sm:text-sm text-[#64748B] max-w-md mx-auto">
             Add FAQs, pricing details, or operating procedures so your AI receptionist knows how to answer your customers.
           </p>
           <button
             onClick={() => setShowAddModal(true)}
-            className="w-full sm:w-auto px-4 py-2.5 bg-emerald-500 text-slate-950 text-xs font-bold rounded-xl hover:bg-emerald-400 transition"
+            className="oc-btn-primary w-full sm:w-auto px-5 py-2.5 text-xs"
           >
             Add Your First Knowledge Source
           </button>
@@ -138,11 +136,11 @@ export const KnowledgeBase: React.FC = () => {
           {sources.map((source) => (
             <div
               key={source.id}
-              className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-6 hover:border-slate-750 transition flex flex-col sm:flex-row sm:items-start justify-between gap-4 min-w-0"
+              className="oc-card-light p-4 sm:p-6 hover:border-[#6657F5]/30 flex flex-col sm:flex-row sm:items-start justify-between gap-4 min-w-0"
             >
-              <div className="space-y-2 flex-1 min-w-0">
+              <div className="space-y-2.5 flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 text-emerald-400 flex-shrink-0">
+                  <span className="p-1.5 rounded-lg bg-[#F8FAFC] border border-slate-200 text-[#6657F5] shrink-0">
                     {source.sourceType === KnowledgeSourceType.FAQ ? (
                       <HelpCircle className="w-4 h-4" />
                     ) : source.sourceType === KnowledgeSourceType.BUSINESS_INFO ? (
@@ -151,30 +149,30 @@ export const KnowledgeBase: React.FC = () => {
                       <FileText className="w-4 h-4" />
                     )}
                   </span>
-                  <h3 className="text-sm font-bold text-white truncate max-w-xs sm:max-w-md">{source.title}</h3>
+                  <h3 className="text-sm font-bold text-[#080D1B] truncate max-w-xs sm:max-w-md">{source.title}</h3>
                   <Badge variant="brand">{source.sourceType}</Badge>
-                  <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[10px] font-medium">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold">
                     <CheckCircle2 className="w-3 h-3" />
                     <span>Active in Knowledge Base</span>
                   </span>
-                  <span className="text-[11px] text-slate-400 font-mono flex items-center space-x-1">
-                    <Layers className="w-3 h-3 text-slate-500" />
+                  <span className="text-[11px] text-[#64748B] font-mono flex items-center gap-1">
+                    <Layers className="w-3 h-3 text-[#64748B]" />
                     <span>{source.chunkCount} RAG chunks</span>
                   </span>
                 </div>
 
-                <p className="text-xs text-slate-300 line-clamp-3 bg-slate-950/60 border border-slate-850 p-3 rounded-xl font-mono whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0">
+                <p className="text-xs text-[#334155] line-clamp-3 bg-[#F8FAFC] border border-slate-200 p-3.5 rounded-xl font-mono whitespace-pre-wrap break-words [overflow-wrap:anywhere] min-w-0">
                   {source.rawContent}
                 </p>
 
-                <p className="text-[10px] text-slate-400">
+                <p className="text-[11px] text-[#64748B]">
                   Added on {new Date(source.createdAt).toLocaleDateString()}
                 </p>
               </div>
 
               <button
                 onClick={() => handleDelete(source.id)}
-                className="p-2 text-slate-400 hover:text-rose-400 hover:bg-slate-850 rounded-lg transition shrink-0 self-end sm:self-start"
+                className="p-2 text-[#64748B] hover:text-rose-600 hover:bg-rose-50 rounded-lg transition shrink-0 self-end sm:self-start"
                 title="Delete Source"
               >
                 <Trash2 className="w-4 h-4" />
@@ -186,17 +184,17 @@ export const KnowledgeBase: React.FC = () => {
 
       {/* Add Knowledge Source Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl sm:rounded-3xl max-w-lg w-full p-5 sm:p-8 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
-            <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-              <Plus className="w-5 h-5 text-emerald-400" />
+        <div className="fixed inset-0 bg-[#080D1B]/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-5 sm:p-8 space-y-5 shadow-oc-elevated max-h-[90vh] overflow-y-auto text-[#080D1B]">
+            <h2 className="text-lg font-bold flex items-center gap-2">
+              <Plus className="w-5 h-5 text-[#6657F5]" />
               <span>Add Knowledge Source</span>
             </h2>
 
             <form onSubmit={handleAdd} className="space-y-4">
               <div className="flex items-center justify-between pb-1">
-                <span className="text-xs font-semibold text-slate-300">Import from File</span>
-                <label className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 hover:border-emerald-500/50 text-slate-300 hover:text-emerald-400 text-xs font-medium cursor-pointer transition">
+                <span className="text-xs font-semibold text-[#080D1B]">Import from File</span>
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F8FAFC] border border-slate-200 hover:border-[#6657F5]/50 text-[#080D1B] hover:text-[#6657F5] text-xs font-medium cursor-pointer transition">
                   <UploadCloud className="w-3.5 h-3.5" />
                   <span>Choose Document</span>
                   <input
@@ -209,34 +207,34 @@ export const KnowledgeBase: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Source Type</label>
+                <label className="block text-xs font-semibold text-[#080D1B] mb-1">Source Type</label>
                 <select
                   value={newSource.sourceType}
                   onChange={(e) => setNewSource({ ...newSource, sourceType: e.target.value as KnowledgeSourceType })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                 >
-                  <option value={KnowledgeSourceType.FAQ}>FAQ (Questions & Answers)</option>
+                  <option value={KnowledgeSourceType.FAQ}>FAQ (Questions &amp; Answers)</option>
                   <option value={KnowledgeSourceType.TEXT}>Plain Text / Business Notes</option>
                   <option value={KnowledgeSourceType.BUSINESS_INFO}>Business Profile / Policies</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Title</label>
+                <label className="block text-xs font-semibold text-[#080D1B] mb-1">Title</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. Return Policy, Pricing FAQ, Parking Guide"
                   value={newSource.title}
                   onChange={(e) => setNewSource({ ...newSource, title: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Content</label>
-                <p className="text-[10px] text-slate-400 mb-1.5">
-                  Paste full answers or factual notes. The system will automatically chunk and embed the content for RAG retrieval.
+                <label className="block text-xs font-semibold text-[#080D1B] mb-1">Content</label>
+                <p className="text-[11px] text-[#64748B] mb-1.5">
+                  Paste full answers or factual notes. The system automatically chunks and indexes the content for RAG retrieval.
                 </p>
                 <textarea
                   rows={6}
@@ -244,23 +242,19 @@ export const KnowledgeBase: React.FC = () => {
                   placeholder="Q: What should I bring to my appointment?&#10;A: Please bring a valid photo ID and your insurance card..."
                   value={newSource.rawContent}
                   onChange={(e) => setNewSource({ ...newSource, rawContent: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500 resize-none font-mono"
+                  className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5] resize-none font-mono"
                 />
               </div>
 
-              <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2 pt-3 border-t border-slate-800">
+              <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="w-full sm:w-auto px-4 py-2.5 text-xs font-semibold text-slate-400 hover:text-white transition"
+                  className="oc-btn-secondary-light w-full sm:w-auto px-4 py-2.5 text-xs"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={adding}
-                  className="w-full sm:w-auto px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition shadow-md shadow-emerald-500/20 disabled:opacity-50"
-                >
+                <button type="submit" disabled={adding} className="oc-btn-primary w-full sm:w-auto px-5 py-2.5 text-xs">
                   {adding ? 'Processing RAG...' : 'Save Source'}
                 </button>
               </div>

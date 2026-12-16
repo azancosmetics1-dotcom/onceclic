@@ -297,18 +297,18 @@ export const Onboarding: React.FC = () => {
 
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between py-6 sm:py-10 px-3.5 sm:px-6 lg:px-8 selection:bg-emerald-500 selection:text-slate-950">
+    <div className="min-h-screen bg-[#080D1B] oc-grid-dark text-white flex flex-col justify-between py-6 sm:py-10 px-3.5 sm:px-6 lg:px-8">
       <div className="max-w-3xl w-full mx-auto space-y-6">
         {/* Step Indicator & Header */}
-        <div className="text-center space-y-2">
-          <div className="inline-flex items-center space-x-2 px-3.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold uppercase tracking-wider">
-            <Sparkles className="w-3.5 h-3.5" />
+        <div className="text-center space-y-2.5">
+          <div className="inline-flex items-center space-x-2 px-3.5 py-1 rounded-full bg-[#111A2D] border border-white/15 text-[#A5B4FC] text-xs font-bold uppercase tracking-wider">
+            <Sparkles className="w-3.5 h-3.5 text-[#22D3EE]" />
             <span>Step {currentStep} of 4 &bull; Onboarding</span>
           </div>
 
-          <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden border border-slate-800 max-w-xs mx-auto mt-2">
+          <div className="w-full bg-[#111A2D] h-1.5 rounded-full overflow-hidden border border-white/10 max-w-xs mx-auto mt-2">
             <div
-              className="bg-gradient-to-r from-emerald-500 to-teal-400 h-full transition-all duration-300"
+              className="bg-gradient-to-r from-[#6657F5] to-[#22D3EE] h-full transition-all duration-300"
               style={{ width: `${(currentStep / 4) * 100}%` }}
             />
           </div>
@@ -323,9 +323,9 @@ export const Onboarding: React.FC = () => {
 
         {/* STEP 1: CHOOSE INDUSTRY */}
         {currentStep === 1 && (
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-10 shadow-2xl space-y-6">
+          <div className="bg-[#111A2D] border border-white/15 rounded-3xl p-6 sm:p-10 shadow-oc-elevated space-y-6">
             <div className="text-center space-y-2 max-w-xl mx-auto">
-              <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
                 What type of business do you run?
               </h1>
               <p className="text-xs sm:text-sm text-slate-400">
@@ -346,16 +346,16 @@ export const Onboarding: React.FC = () => {
                     onClick={() => handleSelectIndustry(key)}
                     className={`p-6 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between space-y-4 relative group ${
                       isSelected
-                        ? 'bg-emerald-950/40 border-emerald-500 shadow-xl shadow-emerald-500/10 ring-2 ring-emerald-500/50'
-                        : 'bg-slate-950/60 border-slate-800 hover:border-slate-700 hover:bg-slate-950'
+                        ? 'bg-[#6657F5]/15 border-[#6657F5] shadow-oc-indigo ring-2 ring-[#6657F5]/40'
+                        : 'bg-[#080D1B]/70 border-white/10 hover:border-white/25 hover:bg-[#080D1B]'
                     }`}
                   >
                     <div className="space-y-3">
                       <div
                         className={`w-12 h-12 rounded-2xl flex items-center justify-center transition ${
                           isSelected
-                            ? 'bg-emerald-500 text-slate-950'
-                            : 'bg-slate-900 border border-slate-800 text-emerald-400 group-hover:border-emerald-500/40'
+                            ? 'bg-[#6657F5] text-white'
+                            : 'bg-[#111A2D] border border-white/10 text-[#A5B4FC] group-hover:border-[#6657F5]/40'
                         }`}
                       >
                         <Icon className="w-6 h-6" />
@@ -364,15 +364,15 @@ export const Onboarding: React.FC = () => {
                       <div>
                         <h3 className="text-lg font-bold text-white flex items-center justify-between">
                           <span>{item.title}</span>
-                          {isSelected && <CheckCircle2 className="w-5 h-5 text-emerald-400" />}
+                          {isSelected && <CheckCircle2 className="w-5 h-5 text-[#22D3EE]" />}
                         </h3>
-                        <p className="text-[11px] text-emerald-400/90 font-medium mt-0.5">{item.tagline}</p>
+                        <p className="text-[11px] text-[#A5B4FC] font-medium mt-0.5">{item.tagline}</p>
                       </div>
 
                       <p className="text-xs text-slate-400 leading-relaxed">{item.description}</p>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-800/80 text-[11px] font-semibold text-slate-300">
+                    <div className="pt-2 border-t border-white/10 text-[11px] font-semibold text-slate-300">
                       {key === 'CLINIC' && 'Appointments & Patients'}
                       {key === 'RESTAURANT' && 'Reservations & Parties'}
                       {key === 'SALON' && 'Services & Clients'}
@@ -387,7 +387,7 @@ export const Onboarding: React.FC = () => {
                 type="button"
                 onClick={handleNext}
                 disabled={!selectedIndustry}
-                className="inline-flex items-center space-x-2 px-6 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm rounded-xl transition shadow-lg shadow-emerald-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="oc-btn-primary px-6 py-3 text-sm"
               >
                 <span>Continue to Business Details</span>
                 <ArrowRight className="w-4 h-4" />
@@ -398,9 +398,9 @@ export const Onboarding: React.FC = () => {
 
         {/* STEP 2: BUSINESS KNOWLEDGE & INDUSTRY DETAILS */}
         {currentStep === 2 && selectedIndustry && (
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-10 shadow-2xl space-y-6">
+          <div className="bg-[#111A2D] border border-white/15 rounded-3xl p-6 sm:p-10 shadow-2xl space-y-6">
             <div className="space-y-1">
-              <div className="flex items-center space-x-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+              <div className="flex items-center space-x-2 text-[#22D3EE] text-xs font-bold uppercase tracking-wider">
                 {React.createElement(INDUSTRIES[selectedIndustry].icon, { className: 'w-4 h-4' })}
                 <span>{INDUSTRIES[selectedIndustry].title} Configuration</span>
               </div>
@@ -413,7 +413,7 @@ export const Onboarding: React.FC = () => {
             </div>
 
             {/* MANDATORY KNOWLEDGE FIELD */}
-            <div className="space-y-2 bg-slate-950 p-5 rounded-2xl border border-slate-800">
+            <div className="space-y-2 bg-[#080D1B] p-5 rounded-2xl border border-white/10">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold text-white uppercase tracking-wider">
                   Tell your AI receptionist about your business <span className="text-rose-400">*</span>
@@ -429,10 +429,10 @@ export const Onboarding: React.FC = () => {
                 value={businessKnowledge}
                 onChange={(e) => handleKnowledgeChange(e.target.value)}
                 placeholder={INDUSTRIES[selectedIndustry].placeholderKnowledge}
-                className={`w-full bg-slate-900 border rounded-xl p-3.5 text-xs sm:text-sm text-white focus:outline-none transition leading-relaxed ${
+                className={`w-full bg-[#111A2D] border rounded-xl p-3.5 text-xs sm:text-sm text-white focus:outline-none transition leading-relaxed ${
                   knowledgeError
                     ? 'border-rose-500 focus:border-rose-400'
-                    : 'border-slate-800 focus:border-emerald-500'
+                    : 'border-white/10 focus:border-[#6657F5]'
                 }`}
               />
 
@@ -447,12 +447,12 @@ export const Onboarding: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleKnowledgeChange(INDUSTRIES[selectedIndustry].exampleKnowledge)}
-                  className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium underline inline-block"
+                  className="text-[11px] text-[#A5B4FC] hover:text-white font-medium underline inline-block"
                 >
                   Insert sample {INDUSTRIES[selectedIndustry].title.toLowerCase()} knowledge
                 </button>
 
-                <label className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-800 hover:border-emerald-500/50 text-slate-300 hover:text-emerald-400 text-xs font-medium cursor-pointer transition">
+                <label className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-[#111A2D] border border-white/15 hover:border-[#6657F5]/60 text-slate-300 hover:text-white text-xs font-medium cursor-pointer transition">
                   <FileUp className="w-3.5 h-3.5" />
                   <span>Upload Document (.txt, .md, .faq)</span>
                   <input
@@ -470,7 +470,7 @@ export const Onboarding: React.FC = () => {
                   {uploadedDocNames.map((name, i) => (
                     <span
                       key={i}
-                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px]"
+                      className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md bg-[#6657F5]/15 border border-[#6657F5]/30 text-[#A5B4FC] text-[11px]"
                     >
                       <CheckCircle2 className="w-3 h-3" />
                       <span>{name}</span>
@@ -506,7 +506,7 @@ export const Onboarding: React.FC = () => {
                         ? 'Osteria Bella Vista'
                         : 'Glow Hair Studio'
                     }
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#080D1B] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                   />
                 </div>
 
@@ -517,7 +517,7 @@ export const Onboarding: React.FC = () => {
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     placeholder="12 Main Street, Lahore"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#080D1B] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                   />
                 </div>
 
@@ -530,7 +530,7 @@ export const Onboarding: React.FC = () => {
                     value={serviceName}
                     onChange={(e) => setServiceName(e.target.value)}
                     placeholder={INDUSTRIES[selectedIndustry].defaultServiceName}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#080D1B] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                   />
                 </div>
 
@@ -548,7 +548,7 @@ export const Onboarding: React.FC = () => {
                       else setServicePrice(val);
                     }}
                     placeholder="0"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#080D1B] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                   />
                 </div>
 
@@ -559,7 +559,7 @@ export const Onboarding: React.FC = () => {
                     value={openingHoursStr}
                     onChange={(e) => setOpeningHoursStr(e.target.value)}
                     placeholder="Mon-Sat, 10:00 AM - 7:00 PM"
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#080D1B] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                   />
                 </div>
 
@@ -585,7 +585,7 @@ export const Onboarding: React.FC = () => {
                     onChange={(e) => {
                       if (e.target.value !== '__CUSTOM__') setTimezone(e.target.value);
                     }}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#080D1B] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                   >
                     <option value="America/New_York">Eastern Time (America/New_York)</option>
                     <option value="America/Chicago">Central Time (America/Chicago)</option>
@@ -601,7 +601,7 @@ export const Onboarding: React.FC = () => {
                   </select>
                 </div>
 
-                <div className="sm:col-span-2 bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+                <div className="sm:col-span-2 bg-[#080D1B] border border-white/10 rounded-xl p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-300">Open Days &amp; Calendar Hours</span>
                     <div className="flex items-center space-x-2 text-xs">
@@ -609,14 +609,14 @@ export const Onboarding: React.FC = () => {
                         type="time"
                         value={openTime}
                         onChange={(e) => setOpenTime(e.target.value)}
-                        className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"
+                        className="bg-[#111A2D] border border-white/15 rounded-lg px-2 py-1 text-xs text-white"
                       />
                       <span className="text-slate-500">to</span>
                       <input
                         type="time"
                         value={closeTime}
                         onChange={(e) => setCloseTime(e.target.value)}
-                        className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"
+                        className="bg-[#111A2D] border border-white/15 rounded-lg px-2 py-1 text-xs text-white"
                       />
                     </div>
                   </div>
@@ -642,8 +642,8 @@ export const Onboarding: React.FC = () => {
                           }
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
                             active
-                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                              : 'bg-slate-900 border-slate-800 text-slate-500'
+                              ? 'bg-[#6657F5]/20 border-[#6657F5]/50 text-[#A5B4FC]'
+                              : 'bg-[#111A2D] border-white/10 text-slate-400'
                           }`}
                         >
                           {label}
@@ -662,7 +662,7 @@ export const Onboarding: React.FC = () => {
                       max="30"
                       value={maxPartySize}
                       onChange={(e) => setMaxPartySize(Number(e.target.value))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-[#080D1B] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                     />
                   </div>
                 ) : (
@@ -674,18 +674,18 @@ export const Onboarding: React.FC = () => {
                       step="15"
                       value={serviceDuration}
                       onChange={(e) => setServiceDuration(Number(e.target.value))}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-[#080D1B] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                     />
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="pt-4 flex items-center justify-between border-t border-slate-800">
+            <div className="pt-4 flex items-center justify-between border-t border-white/10">
               <button
                 type="button"
                 onClick={handleBack}
-                className="inline-flex items-center space-x-1.5 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition"
+                className="inline-flex items-center space-x-1.5 px-4 py-2.5 bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-semibold rounded-xl transition"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Back</span>
@@ -694,7 +694,7 @@ export const Onboarding: React.FC = () => {
               <button
                 type="button"
                 onClick={handleNext}
-                className="inline-flex items-center space-x-2 px-6 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm rounded-xl transition shadow-lg shadow-emerald-500/20"
+                className="oc-btn-primary px-6 py-3 text-sm"
               >
                 <span>Review & Confirm</span>
                 <ArrowRight className="w-4 h-4" />
@@ -705,9 +705,9 @@ export const Onboarding: React.FC = () => {
 
         {/* STEP 3: REVIEW & CONFIRM */}
         {currentStep === 3 && selectedIndustry && (
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-10 shadow-2xl space-y-6">
+          <div className="bg-[#111A2D] border border-white/15 rounded-3xl p-6 sm:p-10 shadow-2xl space-y-6">
             <div className="space-y-1">
-              <div className="inline-flex items-center space-x-2 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+              <div className="inline-flex items-center space-x-2 text-[#22D3EE] text-xs font-bold uppercase tracking-wider">
                 <ShieldCheck className="w-4 h-4" />
                 <span>Verification & Review</span>
               </div>
@@ -717,28 +717,28 @@ export const Onboarding: React.FC = () => {
               </p>
             </div>
 
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-5 space-y-4 text-xs">
-              <div className="flex justify-between border-b border-slate-800/80 pb-2.5">
+            <div className="bg-[#080D1B] border border-white/10 rounded-2xl p-5 space-y-4 text-xs">
+              <div className="flex justify-between border-b border-white/10 pb-2.5">
                 <span className="text-slate-400">Business Name:</span>
                 <span className="font-bold text-white">{businessName || organization?.name || 'My Business'}</span>
               </div>
 
-              <div className="flex justify-between border-b border-slate-800/80 pb-2.5">
+              <div className="flex justify-between border-b border-white/10 pb-2.5">
                 <span className="text-slate-400">Selected Industry:</span>
-                <span className="font-bold text-emerald-400">{INDUSTRIES[selectedIndustry].title} ({INDUSTRIES[selectedIndustry].dbType})</span>
+                <span className="font-bold text-[#A5B4FC]">{INDUSTRIES[selectedIndustry].title} ({INDUSTRIES[selectedIndustry].dbType})</span>
               </div>
 
-              <div className="flex justify-between border-b border-slate-800/80 pb-2.5">
+              <div className="flex justify-between border-b border-white/10 pb-2.5">
                 <span className="text-slate-400">AI Receptionist:</span>
                 <span className="font-bold text-white">Luna (Active)</span>
               </div>
 
-              <div className="flex justify-between border-b border-slate-800/80 pb-2.5">
+              <div className="flex justify-between border-b border-white/10 pb-2.5">
                 <span className="text-slate-400">Address:</span>
                 <span className="font-semibold text-slate-200">{address || 'Not specified (strictly grounded)'}</span>
               </div>
 
-              <div className="flex justify-between border-b border-slate-800/80 pb-2.5">
+              <div className="flex justify-between border-b border-white/10 pb-2.5">
                 <span className="text-slate-400">Primary Offering:</span>
                 <span className="font-semibold text-white">
                   {serviceName || INDUSTRIES[selectedIndustry].defaultServiceName}
@@ -748,17 +748,17 @@ export const Onboarding: React.FC = () => {
 
               <div className="space-y-1 pt-1">
                 <span className="text-slate-400 font-semibold">Configured AI Knowledge:</span>
-                <p className="bg-slate-900 p-3 rounded-xl border border-slate-800/80 text-slate-300 text-[11px] leading-relaxed whitespace-pre-line">
+                <p className="bg-[#111A2D] p-3 rounded-xl border border-white/10 text-slate-300 text-[11px] leading-relaxed whitespace-pre-line">
                   {businessKnowledge}
                 </p>
               </div>
             </div>
 
-            <div className="pt-4 flex items-center justify-between border-t border-slate-800">
+            <div className="pt-4 flex items-center justify-between border-t border-white/10">
               <button
                 type="button"
                 onClick={handleBack}
-                className="inline-flex items-center space-x-1.5 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition"
+                className="inline-flex items-center space-x-1.5 px-4 py-2.5 bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-semibold rounded-xl transition"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Back</span>
@@ -767,7 +767,7 @@ export const Onboarding: React.FC = () => {
               <button
                 type="button"
                 onClick={handleNext}
-                className="inline-flex items-center space-x-2 px-6 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm rounded-xl transition shadow-lg shadow-emerald-500/20"
+                className="oc-btn-primary px-6 py-3 text-sm"
               >
                 <span>Continue to Trial Activation</span>
                 <ArrowRight className="w-4 h-4" />
@@ -778,15 +778,15 @@ export const Onboarding: React.FC = () => {
 
         {/* STEP 4: 14-DAY FREE TRIAL ACTIVATION */}
         {currentStep === 4 && selectedIndustry && (
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-10 shadow-2xl space-y-6 text-center">
-            <div className="w-16 h-16 rounded-3xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mx-auto">
+          <div className="bg-[#111A2D] border border-white/15 rounded-3xl p-6 sm:p-10 shadow-2xl space-y-6 text-center">
+            <div className="w-16 h-16 rounded-3xl bg-[#6657F5]/15 border border-[#6657F5]/30 flex items-center justify-center text-[#A5B4FC] mx-auto">
               <Bot className="w-9 h-9" />
             </div>
 
             <div className="space-y-2 max-w-md mx-auto">
               <h2 className="text-2xl sm:text-3xl font-black text-white">Start Your 14-Day Free Trial</h2>
               <div className="inline-flex items-baseline space-x-2">
-                <span className="text-3xl font-black text-emerald-400">$0</span>
+                <span className="text-3xl font-black text-[#A5B4FC]">$0</span>
                 <span className="text-xs text-slate-400 font-semibold uppercase tracking-wider">
                   No Credit Card Required
                 </span>
@@ -797,32 +797,32 @@ export const Onboarding: React.FC = () => {
             </div>
 
             {/* Trial Feature Highlights */}
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-5 max-w-md mx-auto text-left space-y-2.5 text-xs text-slate-300">
+            <div className="bg-[#080D1B] border border-white/10 rounded-2xl p-5 max-w-md mx-auto text-left space-y-2.5 text-xs text-slate-300">
               <div className="flex items-center space-x-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#22D3EE] shrink-0" />
                 <span>24/7 AI Receptionist customized for {INDUSTRIES[selectedIndustry].title}</span>
               </div>
               <div className="flex items-center space-x-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#22D3EE] shrink-0" />
                 <span>Dedicated public booking page & calendar management</span>
               </div>
               <div className="flex items-center space-x-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#22D3EE] shrink-0" />
                 <span>Strict grounding against your verified business knowledge</span>
               </div>
               <div className="flex items-center space-x-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#22D3EE] shrink-0" />
                 <span>Website AI Voice, Website Live Chat &amp; Optional Google Calendar Sync</span>
               </div>
-              <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400">
+              <div className="pt-2 border-t border-white/10 text-[11px] text-slate-400">
                 Includes 199 AI voice minutes during your 14-day free trial. Usage is subject to reasonable-use limits.
               </div>
             </div>
 
             {/* Provisioning progress feedback */}
             {saving && (
-              <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 max-w-md mx-auto space-y-2">
-                <div className="flex items-center justify-center space-x-2 text-emerald-400 text-xs font-bold">
+              <div className="bg-[#6657F5]/15 border border-[#6657F5]/30 rounded-2xl p-4 max-w-md mx-auto space-y-2">
+                <div className="flex items-center justify-center space-x-2 text-[#A5B4FC] text-xs font-bold">
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Configuring Your Dedicated AI Receptionist</span>
                 </div>
@@ -837,7 +837,7 @@ export const Onboarding: React.FC = () => {
                 type="button"
                 onClick={handleBack}
                 disabled={saving}
-                className="px-5 py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition"
+                className="px-5 py-3 bg-white/10 hover:bg-white/15 text-slate-200 text-xs font-semibold rounded-xl transition"
               >
                 Back
               </button>
@@ -846,10 +846,10 @@ export const Onboarding: React.FC = () => {
                 type="button"
                 onClick={handleCompleteOnboarding}
                 disabled={saving}
-                className="px-8 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-sm rounded-xl transition shadow-lg shadow-emerald-500/25 disabled:opacity-50 inline-flex items-center justify-center space-x-2"
+                className="oc-btn-primary px-8 py-3.5 text-sm"
               >
                 {saving ? (
-                  <div className="w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                 ) : (
                   <>
                     <span>{saveError ? 'Retry Setup' : 'Enter Dashboard'}</span>

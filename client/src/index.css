@@ -2,8 +2,69 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --oc-midnight: #080D1B;
+  --oc-navy: #111A2D;
+  --oc-indigo: #6657F5;
+  --oc-indigo-hover: #5546E8;
+  --oc-lavender: #A5B4FC;
+  --oc-cyan: #22D3EE;
+  --oc-cloud: #F8FAFC;
+  --oc-white: #FFFFFF;
+  --oc-muted: #64748B;
+  --oc-border-light: #E2E8F0;
+  --oc-border-dark: rgba(165, 180, 252, 0.14);
+}
+
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
   body {
-    @apply bg-slate-950 text-slate-100 font-sans antialiased;
+    background-color: var(--oc-cloud);
+    color: var(--oc-midnight);
+    @apply font-sans antialiased selection:bg-[#6657F5] selection:text-white;
+  }
+
+  h1, h2, h3, h4 {
+    @apply font-display tracking-tight;
+  }
+}
+
+@layer components {
+  .oc-grid-dark {
+    background-image:
+      linear-gradient(to right, rgba(165, 180, 252, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(165, 180, 252, 0.05) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+
+  .oc-grid-light {
+    background-image:
+      linear-gradient(to right, rgba(8, 13, 27, 0.035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(8, 13, 27, 0.035) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+
+  .oc-card-light {
+    @apply bg-white border border-slate-200/90 rounded-2xl shadow-oc-card transition-all duration-200;
+  }
+
+  .oc-card-dark {
+    @apply bg-[#111A2D] border border-white/10 rounded-2xl shadow-oc-elevated transition-all duration-200;
+  }
+
+  .oc-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-[#6657F5] hover:bg-[#5546E8] text-white font-semibold transition-all duration-200 shadow-oc-indigo focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6657F5] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .oc-btn-secondary-dark {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-[#111A2D] hover:bg-[#19253E] border border-white/15 text-white font-semibold transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A5B4FC];
+  }
+
+  .oc-btn-secondary-light {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-[#080D1B] font-semibold transition-all duration-200 shadow-oc-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#6657F5];
   }
 }

@@ -21,10 +21,8 @@ import {
   AlertTriangle,
   RefreshCw,
   Power,
-  Sparkles,
   Layers,
   CheckCircle2,
-  XCircle,
   Smartphone,
   Monitor,
   X,
@@ -71,22 +69,30 @@ export const IntegrationsPage: React.FC = () => {
   useEffect(() => {
     loadIntegrations();
 
-    // Check query params for OAuth return
     const params = new URLSearchParams(window.location.search);
     if (params.get('calendar_connected') === 'true') {
       setActionMessage({ type: 'success', text: 'Google Calendar successfully connected and synced!' });
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (params.get('email_connected') === 'true') {
       const connectedAddr = params.get('email') || '';
-      setActionMessage({ type: 'success', text: `Gmail mailbox ${connectedAddr ? `(${connectedAddr}) ` : ''}connected and verified!` });
+      setActionMessage({
+        type: 'success',
+        text: `Gmail mailbox ${connectedAddr ? `(${connectedAddr}) ` : ''}connected and verified!`,
+      });
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (params.get('instagram_connected') === 'true') {
       const igUser = params.get('username') || '';
-      setActionMessage({ type: 'success', text: `Instagram account ${igUser ? `(@${igUser}) ` : ''}connected and active!` });
+      setActionMessage({
+        type: 'success',
+        text: `Instagram account ${igUser ? `(@${igUser}) ` : ''}connected and active!`,
+      });
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (params.get('facebook_connected') === 'true') {
       const fbPage = params.get('pageName') || params.get('username') || '';
-      setActionMessage({ type: 'success', text: `Facebook Page ${fbPage ? `(${fbPage}) ` : ''}connected and active!` });
+      setActionMessage({
+        type: 'success',
+        text: `Facebook Page ${fbPage ? `(${fbPage}) ` : ''}connected and active!`,
+      });
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (params.get('error')) {
       setActionMessage({ type: 'error', text: `Integration error: ${params.get('error')}` });
@@ -150,7 +156,8 @@ export const IntegrationsPage: React.FC = () => {
   };
 
   const handleDisconnectGoogleCalendar = async () => {
-    if (!confirm('Are you sure you want to disconnect Google Calendar? Appointments will no longer synchronize.')) return;
+    if (!confirm('Are you sure you want to disconnect Google Calendar? Appointments will no longer synchronize.'))
+      return;
     try {
       const updated = await api.disconnectGoogleCalendarIntegration();
       setCalendarConfig(updated);
@@ -161,7 +168,8 @@ export const IntegrationsPage: React.FC = () => {
   };
 
   const handleDisconnectInstagram = async () => {
-    if (!confirm('Are you sure you want to disconnect Instagram? The AI receptionist will stop responding to Instagram DMs.')) return;
+    if (!confirm('Are you sure you want to disconnect Instagram? The AI receptionist will stop responding to Instagram DMs.'))
+      return;
     try {
       const updated = await api.disconnectInstagramIntegration();
       setInstagramConfig(updated);
@@ -172,7 +180,8 @@ export const IntegrationsPage: React.FC = () => {
   };
 
   const handleDisconnectFacebook = async () => {
-    if (!confirm('Are you sure you want to disconnect Facebook? The AI receptionist will stop responding to Facebook Page messages.')) return;
+    if (!confirm('Are you sure you want to disconnect Facebook? The AI receptionist will stop responding to Facebook Page messages.'))
+      return;
     try {
       const updated = await api.disconnectFacebookIntegration();
       setFacebookConfig(updated);
@@ -182,53 +191,61 @@ export const IntegrationsPage: React.FC = () => {
     }
   };
 
+  if (loading) {
+    return (
+      <div className="flex justify-center py-20">
+        <div className="w-8 h-8 border-2 border-[#6657F5] border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6 max-w-6xl w-full min-w-0">
       {/* Header */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm min-w-0">
-        <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2.5 flex-wrap">
-          <Layers className="w-6 h-6 sm:w-7 sm:h-7 text-emerald-400 flex-shrink-0" />
-          <span>Channel & Calendar Integrations</span>
+      <div className="oc-card-light p-5 sm:p-6 min-w-0">
+        <h1 className="text-xl sm:text-2xl font-extrabold text-[#080D1B] tracking-tight flex items-center gap-2.5 flex-wrap">
+          <Layers className="w-6 h-6 text-[#6657F5] shrink-0" />
+          <span>Channel &amp; Calendar Integrations</span>
         </h1>
-        <p className="text-slate-400 text-xs sm:text-sm mt-1">
+        <p className="text-[#64748B] text-xs sm:text-sm mt-1">
           Connect your website AI voice &amp; chat widget and optional Google Calendar synchronization. PSTN phone numbers and social/email channels are marked Coming Soon.
         </p>
       </div>
 
       {actionMessage && (
         <div
-          className={`p-4 rounded-xl text-xs sm:text-sm flex items-start sm:items-center gap-2.5 break-words ${
+          className={`p-4 rounded-xl text-xs sm:text-sm flex items-start sm:items-center gap-2.5 break-words border ${
             actionMessage.type === 'success'
-              ? 'bg-emerald-950/70 border border-emerald-800 text-emerald-300'
-              : 'bg-red-950/70 border border-red-800 text-red-300'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
           }`}
         >
           {actionMessage.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 flex-shrink-0 text-emerald-400 mt-0.5 sm:mt-0" />
+            <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-600 mt-0.5 sm:mt-0" />
           ) : (
-            <AlertTriangle className="w-5 h-5 flex-shrink-0 text-red-400 mt-0.5 sm:mt-0" />
+            <AlertTriangle className="w-5 h-5 shrink-0 text-rose-600 mt-0.5 sm:mt-0" />
           )}
           <span className="min-w-0 flex-1">{actionMessage.text}</span>
         </div>
       )}
 
-      {/* 1. Google Calendar Integration Card */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
+      {/* 1. Google Calendar Integration */}
+      <div className="oc-card-light p-5 sm:p-6 space-y-5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 flex-shrink-0">
-              <Calendar className="w-5 h-5 sm:w-6 sm:h-6" />
+            <div className="w-11 h-11 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
+              <Calendar className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-bold text-[#080D1B] flex items-center gap-2 flex-wrap">
                 <span>Google Calendar</span>
                 <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-semibold ${
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                     calendarConfig?.status === IntegrationStatus.CONNECTED
-                      ? 'bg-emerald-950 text-emerald-400 border border-emerald-800'
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                       : calendarConfig?.status === IntegrationStatus.DISCONNECTED
-                      ? 'bg-red-950 text-red-400 border border-red-800'
-                      : 'bg-slate-800 text-slate-400 border border-slate-700'
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                      : 'bg-slate-100 text-[#64748B] border border-slate-200'
                   }`}
                 >
                   {calendarConfig?.status === IntegrationStatus.CONNECTED && '● CONNECTED'}
@@ -236,7 +253,7 @@ export const IntegrationsPage: React.FC = () => {
                   {calendarConfig?.status === IntegrationStatus.NOT_CONNECTED && '○ NOT CONNECTED'}
                 </span>
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#64748B] mt-0.5">
                 Optional two-way synchronization with your external Google Calendar. Your ONCEClic native calendar remains active even when Google Calendar is disconnected.
               </p>
             </div>
@@ -244,57 +261,61 @@ export const IntegrationsPage: React.FC = () => {
         </div>
 
         {calendarConfig?.status === IntegrationStatus.CONNECTED ? (
-          <div className="bg-slate-950 p-4 sm:p-5 rounded-xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+          <div className="bg-[#F8FAFC] p-4 sm:p-5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
             <div className="min-w-0">
-              <span className="text-xs text-slate-400 block font-medium">Connected Calendar:</span>
-              <span className="text-sm sm:text-base font-bold text-white mt-0.5 block truncate">{calendarConfig.calendarSummary || 'Primary Google Calendar'}</span>
-              <span className="text-xs text-emerald-400 mt-1 block">● 2-Way Sync Active (Busy Free Availability + Appointment Events)</span>
+              <span className="text-xs text-[#64748B] block font-medium">Connected Calendar:</span>
+              <span className="text-sm sm:text-base font-bold text-[#080D1B] mt-0.5 block truncate">
+                {calendarConfig.calendarSummary || 'Primary Google Calendar'}
+              </span>
+              <span className="text-xs text-emerald-700 mt-1 block font-medium">
+                ● 2-Way Sync Active (Busy/Free Availability + Appointment Events)
+              </span>
             </div>
             <button
               onClick={handleDisconnectGoogleCalendar}
-              className="inline-flex items-center justify-center gap-1.5 bg-red-950/60 hover:bg-red-900/80 text-red-300 border border-red-800/80 px-4 py-2.5 rounded-lg text-xs font-medium transition w-full sm:w-auto"
+              className="inline-flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-4 py-2.5 rounded-xl text-xs font-semibold transition w-full sm:w-auto"
             >
               <Power className="w-3.5 h-3.5" />
-              Disconnect Calendar
+              <span>Disconnect Calendar</span>
             </button>
           </div>
         ) : (
-          <div className="bg-slate-950 p-4 sm:p-5 rounded-xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+          <div className="bg-[#F8FAFC] p-4 sm:p-5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
             <div className="min-w-0">
-              <span className="text-sm font-semibold text-white block">Optional Google Calendar Sync</span>
-              <span className="text-xs text-slate-400 mt-1 block">
+              <span className="text-sm font-semibold text-[#080D1B] block">Optional Google Calendar Sync</span>
+              <span className="text-xs text-[#64748B] mt-1 block">
                 Your built-in ONCEClic calendar already powers all AI and web bookings automatically. Connect Google Calendar optionally to mirror events two-way.
               </span>
             </div>
             <button
               onClick={handleConnectGoogleCalendar}
               disabled={connectingCalendar}
-              className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-amber-600 to-orange-500 hover:from-amber-500 hover:to-orange-400 text-white font-medium px-5 py-2.5 rounded-lg text-xs sm:text-sm transition disabled:opacity-50 w-full sm:w-auto flex-shrink-0"
+              className="oc-btn-primary px-5 py-2.5 text-xs w-full sm:w-auto shrink-0"
             >
               {connectingCalendar ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Calendar className="w-4 h-4" />}
-              Connect Google Calendar
+              <span>Connect Google Calendar</span>
             </button>
           </div>
         )}
       </div>
 
       {/* 2. Website Connection Card */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
+      <div className="oc-card-light p-5 sm:p-6 space-y-5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 flex-shrink-0">
-              <Globe className="w-5 h-5 sm:w-6 sm:h-6" />
+            <div className="w-11 h-11 rounded-xl bg-[#6657F5]/10 border border-[#6657F5]/20 flex items-center justify-center text-[#6657F5] shrink-0">
+              <Globe className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-bold text-[#080D1B] flex items-center gap-2 flex-wrap">
                 <span>Website Chat Widget</span>
                 <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-semibold ${
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                     websiteConfig?.status === IntegrationStatus.CONNECTED
-                      ? 'bg-emerald-950 text-emerald-400 border border-emerald-800'
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                       : websiteConfig?.status === IntegrationStatus.DISCONNECTED
-                      ? 'bg-red-950 text-red-400 border border-red-800'
-                      : 'bg-slate-800 text-slate-400 border border-slate-700'
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                      : 'bg-slate-100 text-[#64748B] border border-slate-200'
                   }`}
                 >
                   {websiteConfig?.status === IntegrationStatus.CONNECTED && '● ACTIVE'}
@@ -302,7 +323,7 @@ export const IntegrationsPage: React.FC = () => {
                   {websiteConfig?.status === IntegrationStatus.NOT_CONNECTED && '○ READY'}
                 </span>
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#64748B] mt-0.5">
                 Embed your AI receptionist on your website with a single copy-paste script.
               </p>
             </div>
@@ -311,72 +332,73 @@ export const IntegrationsPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               onClick={() => setShowPreviewModal(true)}
-              className="inline-flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 px-3.5 py-2 rounded-lg text-xs font-medium border border-slate-700 transition flex-1 sm:flex-initial"
+              className="oc-btn-secondary-light px-3.5 py-2 text-xs flex-1 sm:flex-initial"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
-              Preview Hosted Chat
+              <ExternalLink className="w-3.5 h-3.5 text-[#6657F5]" />
+              <span>Preview Hosted Chat</span>
             </button>
             {websiteConfig?.status === IntegrationStatus.CONNECTED ? (
               <button
                 onClick={handleDisconnectWebsite}
-                className="inline-flex items-center justify-center gap-1.5 bg-red-950/60 hover:bg-red-900/80 text-red-300 border border-red-800/80 px-3.5 py-2 rounded-lg text-xs font-medium transition flex-1 sm:flex-initial"
+                className="inline-flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3.5 py-2 rounded-xl text-xs font-semibold transition flex-1 sm:flex-initial"
               >
                 <Power className="w-3.5 h-3.5" />
-                Disable Widget
+                <span>Disable Widget</span>
               </button>
             ) : (
               <button
                 onClick={handleVerifyWebsite}
                 disabled={verifyingWebsite}
-                className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-xs font-medium transition disabled:opacity-50 flex-1 sm:flex-initial"
+                className="oc-btn-primary px-4 py-2 text-xs flex-1 sm:flex-initial"
               >
                 {verifyingWebsite ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                Verify & Activate
+                <span>Verify &amp; Activate</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Embed Script Snippet */}
         <div className="space-y-2 min-w-0">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-300">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
               Embed Script Snippet (Paste before &lt;/body&gt;)
             </label>
             <button
               onClick={handleCopySnippet}
-              className="inline-flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 transition"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#6657F5] hover:underline transition"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Copied to clipboard!' : 'Copy Code'}
+              <span>{copied ? 'Copied to clipboard!' : 'Copy Code'}</span>
             </button>
           </div>
-          <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 sm:p-4 font-mono text-xs text-slate-300 overflow-x-auto max-w-full min-w-0">
-            <pre className="whitespace-pre font-mono text-[11px] sm:text-xs leading-relaxed">{websiteConfig?.embedScriptSnippet}</pre>
+          <div className="bg-[#080D1B] border border-white/10 rounded-xl p-4 font-mono text-xs text-[#A5B4FC] overflow-x-auto max-w-full min-w-0">
+            <pre className="whitespace-pre font-mono text-[11px] sm:text-xs leading-relaxed">
+              {websiteConfig?.embedScriptSnippet}
+            </pre>
           </div>
         </div>
       </div>
 
-      {/* 3. Email Channel Connection Card */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
+      {/* 3. Email Channel Card */}
+      <div className="oc-card-light p-5 sm:p-6 space-y-5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 flex-shrink-0">
-              <Mail className="w-5 h-5 sm:w-6 sm:h-6" />
+            <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-[#080D1B] shrink-0">
+              <Mail className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-bold text-[#080D1B] flex items-center gap-2 flex-wrap">
                 <span>Business Email Channel</span>
-                <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/10 text-amber-400 border border-amber-500/20 select-none cursor-default pointer-events-none">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-50 text-amber-700 border border-amber-200">
                   Coming Soon
                 </span>
                 {emailConfig?.status === IntegrationStatus.CONNECTED && (
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                     ● CONNECTED
                   </span>
                 )}
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#64748B] mt-0.5">
                 Authorize your Gmail mailbox so ONCEClic can read inbound customer emails and send AI-drafted replies.
               </p>
             </div>
@@ -384,57 +406,61 @@ export const IntegrationsPage: React.FC = () => {
         </div>
 
         {emailConfig?.status === IntegrationStatus.CONNECTED ? (
-          <div className="bg-slate-950 p-4 sm:p-5 rounded-xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+          <div className="bg-[#F8FAFC] p-4 sm:p-5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
             <div className="min-w-0">
-              <span className="text-xs text-slate-400 block font-medium">Connected Gmail Mailbox:</span>
-              <span className="text-sm sm:text-base font-bold text-white mt-0.5 block truncate">{emailConfig.connectedEmail}</span>
-              <span className="text-xs text-emerald-400 mt-1 block">● AI receptionist monitoring inbound inquiries via Gmail API</span>
+              <span className="text-xs text-[#64748B] block font-medium">Connected Gmail Mailbox:</span>
+              <span className="text-sm sm:text-base font-bold text-[#080D1B] mt-0.5 block truncate">
+                {emailConfig.connectedEmail}
+              </span>
+              <span className="text-xs text-emerald-700 mt-1 block font-medium">
+                ● AI receptionist monitoring inbound inquiries via Gmail API
+              </span>
             </div>
             <button
               onClick={handleDisconnectEmail}
-              className="inline-flex items-center justify-center gap-1.5 bg-red-950/60 hover:bg-red-900/80 text-red-300 border border-red-800/80 px-4 py-2.5 rounded-lg text-xs font-medium transition w-full sm:w-auto"
+              className="inline-flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-4 py-2.5 rounded-xl text-xs font-semibold transition w-full sm:w-auto"
             >
               <Power className="w-3.5 h-3.5" />
-              Disconnect Email
+              <span>Disconnect Email</span>
             </button>
           </div>
         ) : (
-          <div className="bg-slate-950 p-4 sm:p-5 rounded-xl border border-slate-800 space-y-2 select-none">
+          <div className="bg-[#F8FAFC] p-4 sm:p-5 rounded-xl border border-slate-200 space-y-1.5">
             <div className="flex items-center gap-2">
-              <span className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#080D1B]">
                 Inbound &amp; Outbound Email Receptionist
               </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-800 text-slate-400 border border-slate-700">
+              <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-200/70 text-[#64748B]">
                 Coming Soon
               </span>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Automated AI business email answering and drafting is currently in development and will be available in an upcoming update. No connection action is required at this time.
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              Automated AI business email answering and drafting is currently in development and will be available in an upcoming update.
             </p>
           </div>
         )}
       </div>
 
-      {/* 4. Instagram Channel Connection Card */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
+      {/* 4. Instagram Card */}
+      <div className="oc-card-light p-5 sm:p-6 space-y-5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-pink-500/10 border border-pink-500/20 flex items-center justify-center text-pink-400 flex-shrink-0">
-              <Instagram className="w-5 h-5 sm:w-6 sm:h-6" />
+            <div className="w-11 h-11 rounded-xl bg-pink-50 border border-pink-200 flex items-center justify-center text-pink-600 shrink-0">
+              <Instagram className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-bold text-[#080D1B] flex items-center gap-2 flex-wrap">
                 <span>Instagram AI Receptionist</span>
-                <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/10 text-amber-400 border border-amber-500/20 select-none cursor-default pointer-events-none">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-50 text-amber-700 border border-amber-200">
                   Coming Soon
                 </span>
                 {instagramConfig?.status === IntegrationStatus.CONNECTED && (
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                     ● CONNECTED
                   </span>
                 )}
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#64748B] mt-0.5">
                 AI receptionist responds 24/7 to customer direct messages (DMs) on your Instagram Business account.
               </p>
             </div>
@@ -442,61 +468,61 @@ export const IntegrationsPage: React.FC = () => {
         </div>
 
         {instagramConfig?.status === IntegrationStatus.CONNECTED ? (
-          <div className="bg-slate-950 p-4 sm:p-5 rounded-xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+          <div className="bg-[#F8FAFC] p-4 sm:p-5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
             <div className="min-w-0">
-              <span className="text-xs text-slate-400 block font-medium">Connected Instagram Account:</span>
-              <span className="text-sm sm:text-base font-bold text-white mt-0.5 block truncate">
+              <span className="text-xs text-[#64748B] block font-medium">Connected Instagram Account:</span>
+              <span className="text-sm sm:text-base font-bold text-[#080D1B] mt-0.5 block truncate">
                 @{instagramConfig.username || 'Connected Instagram Business'}
               </span>
-              <span className="text-xs text-emerald-400 mt-1 block">
+              <span className="text-xs text-emerald-700 mt-1 block font-medium">
                 ● AI receptionist actively monitoring and responding to incoming Instagram customer DMs
               </span>
             </div>
             <button
               onClick={handleDisconnectInstagram}
-              className="inline-flex items-center justify-center gap-1.5 bg-red-950/60 hover:bg-red-900/80 text-red-300 border border-red-800/80 px-4 py-2.5 rounded-lg text-xs font-medium transition w-full sm:w-auto"
+              className="inline-flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-4 py-2.5 rounded-xl text-xs font-semibold transition w-full sm:w-auto"
             >
               <Power className="w-3.5 h-3.5" />
-              Disconnect Instagram
+              <span>Disconnect Instagram</span>
             </button>
           </div>
         ) : (
-          <div className="bg-slate-950 p-4 sm:p-5 rounded-xl border border-slate-800 space-y-2 select-none">
+          <div className="bg-[#F8FAFC] p-4 sm:p-5 rounded-xl border border-slate-200 space-y-1.5">
             <div className="flex items-center gap-2">
-              <span className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#080D1B]">
                 Instagram Direct Messages (DMs)
               </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-800 text-slate-400 border border-slate-700">
+              <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-200/70 text-[#64748B]">
                 Coming Soon
               </span>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              24/7 AI response automation for Instagram direct messages (DMs) is currently in development and will be available in an upcoming release.
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              24/7 AI response automation for Instagram direct messages (DMs) is currently in development.
             </p>
           </div>
         )}
       </div>
 
-      {/* 5. Facebook Page Connection Card */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm space-y-6 min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
+      {/* 5. Facebook Page Card */}
+      <div className="oc-card-light p-5 sm:p-6 space-y-5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 flex-shrink-0">
-              <Facebook className="w-5 h-5 sm:w-6 sm:h-6" />
+            <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
+              <Facebook className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 flex-wrap">
+              <h2 className="text-base sm:text-lg font-bold text-[#080D1B] flex items-center gap-2 flex-wrap">
                 <span>Facebook Page AI Receptionist</span>
-                <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/10 text-amber-400 border border-amber-500/20 select-none cursor-default pointer-events-none">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-50 text-amber-700 border border-amber-200">
                   Coming Soon
                 </span>
                 {facebookConfig?.status === IntegrationStatus.CONNECTED && (
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-semibold bg-emerald-950 text-emerald-400 border border-emerald-800">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                     ● CONNECTED
                   </span>
                 )}
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#64748B] mt-0.5">
                 AI receptionist responds 24/7 to customer messages on your authorized Facebook Business Page.
               </p>
             </div>
@@ -504,75 +530,73 @@ export const IntegrationsPage: React.FC = () => {
         </div>
 
         {facebookConfig?.status === IntegrationStatus.CONNECTED ? (
-          <div className="bg-slate-950 p-4 sm:p-5 rounded-xl border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+          <div className="bg-[#F8FAFC] p-4 sm:p-5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
             <div className="min-w-0">
-              <span className="text-xs text-slate-400 block font-medium">Connected Facebook Page:</span>
-              <span className="text-sm sm:text-base font-bold text-white mt-0.5 block truncate">
+              <span className="text-xs text-[#64748B] block font-medium">Connected Facebook Page:</span>
+              <span className="text-sm sm:text-base font-bold text-[#080D1B] mt-0.5 block truncate">
                 {facebookConfig.pageName || 'Connected Facebook Page'}
               </span>
-              <span className="text-xs text-emerald-400 mt-1 block">
+              <span className="text-xs text-emerald-700 mt-1 block font-medium">
                 ● AI receptionist actively monitoring and responding to incoming Facebook Page customer messages
               </span>
             </div>
             <button
               onClick={handleDisconnectFacebook}
-              className="inline-flex items-center justify-center gap-1.5 bg-red-950/60 hover:bg-red-900/80 text-red-300 border border-red-800/80 px-4 py-2.5 rounded-lg text-xs font-medium transition w-full sm:w-auto"
+              className="inline-flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-4 py-2.5 rounded-xl text-xs font-semibold transition w-full sm:w-auto"
             >
               <Power className="w-3.5 h-3.5" />
-              Disconnect Facebook
+              <span>Disconnect Facebook</span>
             </button>
           </div>
         ) : (
-          <div className="bg-slate-950 p-4 sm:p-5 rounded-xl border border-slate-800 space-y-2 select-none">
+          <div className="bg-[#F8FAFC] p-4 sm:p-5 rounded-xl border border-slate-200 space-y-1.5">
             <div className="flex items-center gap-2">
-              <span className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#080D1B]">
                 Facebook Messenger Receptionist
               </span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-800 text-slate-400 border border-slate-700">
+              <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-slate-200/70 text-[#64748B]">
                 Coming Soon
               </span>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              24/7 AI inquiry answering and booking on Facebook Messenger is currently in development and will be available in an upcoming release.
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              24/7 AI inquiry answering and booking on Facebook Messenger is currently in development.
             </p>
           </div>
         )}
       </div>
 
-      {/* Interactive Hosted Chat Preview Modal */}
+      {/* Hosted Chat Preview Modal */}
       {showPreviewModal && websiteConfig && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[#080D1B]/75 backdrop-blur-sm">
           <div
-            className={`relative flex flex-col bg-slate-900 border border-slate-800 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden transition-all duration-300 ${
+            className={`relative flex flex-col bg-[#080D1B] border border-white/15 rounded-2xl shadow-oc-elevated overflow-hidden transition-all duration-300 ${
               previewViewport === 'mobile'
                 ? 'w-full max-w-[420px] h-[88vh] max-h-[740px]'
                 : 'w-full max-w-4xl h-[88vh] max-h-[820px]'
             }`}
           >
-            {/* Modal Header */}
-            <div className="px-4 py-3 sm:px-5 sm:py-3.5 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center space-x-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+            <div className="px-4 py-3 sm:px-5 sm:py-3.5 border-b border-white/10 bg-[#111A2D] flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#6657F5]/20 border border-[#6657F5]/30 flex items-center justify-center text-[#A5B4FC] shrink-0">
                   <Bot className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-xs sm:text-sm font-bold text-white truncate flex items-center space-x-1.5">
+                  <h3 className="text-xs sm:text-sm font-bold text-white truncate flex items-center gap-1.5">
                     <span>{websiteConfig.orgName || 'Hosted Chat Preview'}</span>
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span className="w-2 h-2 rounded-full bg-[#22D3EE]" />
                   </h3>
                   <p className="text-[10px] text-slate-400 truncate">Live AI Receptionist Preview</p>
                 </div>
               </div>
 
-              {/* Viewport Toggles & Actions */}
-              <div className="flex items-center space-x-2 shrink-0">
-                <div className="hidden sm:flex items-center bg-slate-800/80 border border-slate-700/60 rounded-lg p-0.5">
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="hidden sm:flex items-center bg-[#080D1B] border border-white/10 rounded-lg p-0.5">
                   <button
                     onClick={() => setPreviewViewport('mobile')}
                     title="Mobile View"
                     className={`p-1.5 rounded-md text-xs font-medium transition ${
                       previewViewport === 'mobile'
-                        ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
+                        ? 'bg-[#6657F5] text-white'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
@@ -583,7 +607,7 @@ export const IntegrationsPage: React.FC = () => {
                     title="Desktop View"
                     className={`p-1.5 rounded-md text-xs font-medium transition ${
                       previewViewport === 'desktop'
-                        ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
+                        ? 'bg-[#6657F5] text-white'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
@@ -596,7 +620,7 @@ export const IntegrationsPage: React.FC = () => {
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Open in new window"
-                  className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-emerald-400 hover:bg-slate-700 border border-slate-700 transition"
+                  className="p-1.5 rounded-lg bg-[#080D1B] text-slate-300 hover:text-[#22D3EE] border border-white/10 transition"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
@@ -604,19 +628,18 @@ export const IntegrationsPage: React.FC = () => {
                 <button
                   onClick={() => setShowPreviewModal(false)}
                   title="Close preview"
-                  className="p-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-rose-400 hover:bg-slate-700 border border-slate-700 transition"
+                  className="p-1.5 rounded-lg bg-[#080D1B] text-slate-300 hover:text-rose-400 border border-white/10 transition"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* Modal Body / Live Embedded Frame */}
-            <div className="flex-1 bg-slate-950 p-2 sm:p-3 overflow-hidden flex items-center justify-center min-w-0">
+            <div className="flex-1 bg-[#080D1B] p-2 sm:p-3 overflow-hidden flex items-center justify-center min-w-0">
               <iframe
                 src={`/chat/${websiteConfig.orgSlug}?embed=true`}
                 title="Hosted Chat Preview"
-                className="w-full h-full border-0 rounded-xl sm:rounded-2xl shadow-inner bg-slate-900"
+                className="w-full h-full border-0 rounded-xl bg-[#080D1B]"
               />
             </div>
           </div>
@@ -625,4 +648,3 @@ export const IntegrationsPage: React.FC = () => {
     </div>
   );
 };
-

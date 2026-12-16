@@ -1,15 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
 import { SUBSCRIPTION_PLANS, PaidPlanTier } from '@onceclic/shared';
-import { CheckCircle2, Sparkles, ArrowRight, Bot, ShieldCheck, Zap } from 'lucide-react';
+import { CheckCircle2, ArrowRight, ShieldCheck, Zap, Mic } from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
 
 export const Welcome: React.FC = () => {
   const { user, organization, refreshProfile } = useAuth();
-  const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const [syncing, setSyncing] = useState(true);
   const [billingInfo, setBillingInfo] = useState<any>(null);
 
   useEffect(() => {
@@ -23,10 +21,6 @@ export const Welcome: React.FC = () => {
         }
       } catch (err) {
         console.warn('[Welcome] Sync billing status notice:', err);
-      } finally {
-        if (isMounted) {
-          setSyncing(false);
-        }
       }
     };
 
@@ -37,98 +31,92 @@ export const Welcome: React.FC = () => {
   }, [refreshProfile]);
 
   const rawTier = billingInfo?.planTier;
-  const tier: PaidPlanTier = (rawTier && rawTier !== 'TRIAL')
-    ? (rawTier as PaidPlanTier)
-    : (((typeof window !== 'undefined' ? localStorage.getItem('onceclic_selected_plan') : null) as PaidPlanTier) || 'PRO');
+  const tier: PaidPlanTier =
+    rawTier && rawTier !== 'TRIAL'
+      ? (rawTier as PaidPlanTier)
+      : ((typeof window !== 'undefined' ? localStorage.getItem('onceclic_selected_plan') : null) as PaidPlanTier) ||
+        'PRO';
   const planMeta = SUBSCRIPTION_PLANS[tier] || SUBSCRIPTION_PLANS.PRO;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-center items-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-xl w-full mx-auto text-center space-y-8">
-        {/* Animated Brand Header */}
+    <div className="min-h-screen bg-[#080D1B] oc-grid-dark text-white flex flex-col justify-center items-center py-12 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-xl w-full mx-auto text-center space-y-7">
         <div className="flex justify-center">
-          <div className="w-20 h-20 rounded-3xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shadow-xl shadow-emerald-500/10">
-            <CheckCircle2 className="w-10 h-10" />
-          </div>
+          <BrandLogo variant="dark" size="lg" />
         </div>
 
-        <div className="space-y-3">
-          <div className="inline-flex items-center space-x-2 bg-emerald-500/10 border border-emerald-500/20 px-3.5 py-1 rounded-full text-xs font-semibold text-emerald-400">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Subscription Activated</span>
+        <div className="bg-white text-[#080D1B] rounded-2xl p-7 sm:p-9 shadow-oc-elevated space-y-6 border border-slate-200">
+          <div className="w-16 h-16 rounded-2xl bg-[#6657F5]/10 border border-[#6657F5]/20 text-[#6657F5] flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-8 h-8" />
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
-            Welcome to {planMeta.name}!
-          </h1>
-          <p className="text-sm text-slate-300 max-w-md mx-auto">
-            Your 14-day free trial is now active. Your AI Receptionist is ready to capture leads, book appointments, and answer questions 24/7.
-          </p>
-        </div>
 
-        {/* Plan Summary Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 text-left shadow-2xl space-y-4">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-            <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-                <Bot className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-white">{planMeta.name}</h3>
-                <p className="text-xs text-slate-400">Merchant of Record: Creem</p>
-              </div>
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-2 bg-[#6657F5]/10 border border-[#6657F5]/20 px-3 py-1 rounded-full text-xs font-semibold text-[#6657F5]">
+              <span>Workspace Activated</span>
             </div>
-            <div className="text-right">
-              <span className="text-xs font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#080D1B]">
+              Welcome to {planMeta.name}
+            </h1>
+            <p className="text-sm text-[#64748B] max-w-md mx-auto">
+              Your 14-day free trial is active. Your Website AI Receptionist is ready to answer enquiries and schedule appointments.
+            </p>
+          </div>
+
+          <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-5 text-left space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#080D1B] text-[#22D3EE] flex items-center justify-center">
+                  <Mic className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[#080D1B]">{planMeta.name}</h3>
+                  <p className="text-xs text-[#64748B]">Merchant of Record: Creem</p>
+                </div>
+              </div>
+              <span className="text-xs font-semibold text-[#6657F5] bg-[#6657F5]/10 border border-[#6657F5]/20 px-2.5 py-1 rounded-full">
                 Active Plan
               </span>
             </div>
-          </div>
 
-          <div className="space-y-2 text-xs text-slate-300">
-            <div className="flex justify-between">
-              <span className="text-slate-400">Trial Period:</span>
-              <span className="font-semibold text-white">14 Days Free ($0.00)</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-400">Recurring Billing:</span>
-              <span className="font-semibold text-white">${planMeta.priceUsd}.00 / month</span>
-            </div>
-            {user?.email && (
+            <div className="space-y-2 text-xs text-[#64748B]">
               <div className="flex justify-between">
-                <span className="text-slate-400">Account Email:</span>
-                <span className="font-semibold text-white">{user.email}</span>
+                <span>Trial Period:</span>
+                <span className="font-semibold text-[#080D1B]">14 Days Free ($0.00)</span>
               </div>
-            )}
-            {organization?.name && (
               <div className="flex justify-between">
-                <span className="text-slate-400">Organization:</span>
-                <span className="font-semibold text-white">{organization.name}</span>
+                <span>Recurring Billing:</span>
+                <span className="font-semibold text-[#080D1B]">${planMeta.priceUsd}.00 / month</span>
               </div>
-            )}
+              {user?.email && (
+                <div className="flex justify-between">
+                  <span>Account Email:</span>
+                  <span className="font-semibold text-[#080D1B]">{user.email}</span>
+                </div>
+              )}
+              {organization?.name && (
+                <div className="flex justify-between">
+                  <span>Organization:</span>
+                  <span className="font-semibold text-[#080D1B]">{organization.name}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="pt-2 text-[11px] text-[#64748B] flex items-center justify-center gap-1.5 border-t border-slate-200">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#6657F5]" />
+              <span>Encrypted &amp; verified via Creem</span>
+            </div>
           </div>
 
-          <div className="pt-2 text-[11px] text-slate-400 flex items-center justify-center space-x-1.5 border-t border-slate-800">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Encrypted & verified via Creem</span>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+            <Link to="/app" className="oc-btn-primary w-full sm:w-auto px-7 py-3 text-xs">
+              <Zap className="w-4 h-4" />
+              <span>Go to Dashboard</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+            <Link to="/app/ai-employee" className="oc-btn-secondary-light w-full sm:w-auto px-6 py-3 text-xs">
+              <span>Customize AI Receptionist</span>
+            </Link>
           </div>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-          <Link
-            to="/app"
-            className="w-full sm:w-auto px-8 py-3.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs rounded-xl transition shadow-lg shadow-emerald-500/20 flex items-center justify-center space-x-2"
-          >
-            <Zap className="w-4 h-4" />
-            <span>Go to Dashboard</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-          <Link
-            to="/app/ai-employee"
-            className="w-full sm:w-auto px-6 py-3.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-slate-200 font-bold text-xs rounded-xl transition flex items-center justify-center space-x-2"
-          >
-            <span>Customize AI Receptionist</span>
-          </Link>
         </div>
       </div>
     </div>

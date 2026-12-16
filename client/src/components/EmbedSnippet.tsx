@@ -30,20 +30,20 @@ export const EmbedSnippet: React.FC<EmbedSnippetProps> = ({ slug }) => {
   };
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 sm:p-6 space-y-6 min-w-0">
+    <div className="oc-card-light p-5 sm:p-6 space-y-6 min-w-0">
       <div>
-        <h3 className="text-base font-semibold text-white flex items-center space-x-2">
-          <Code className="w-5 h-5 text-emerald-400 shrink-0" />
+        <h3 className="text-base font-bold text-[#080D1B] flex items-center gap-2">
+          <Code className="w-5 h-5 text-[#6657F5] shrink-0" />
           <span>Website Chat Integration</span>
         </h3>
-        <p className="text-xs text-slate-400 mt-1">
-          Install the AI receptionist on your website with one simple line of code or share your public link.
+        <p className="text-xs text-[#64748B] mt-1">
+          Install the AI receptionist on your website with one line of code or share your hosted public link.
         </p>
       </div>
 
       {/* Hosted URL */}
       <div className="space-y-2 min-w-0">
-        <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <label className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
           Hosted Public Chat Link
         </label>
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
@@ -51,21 +51,22 @@ export const EmbedSnippet: React.FC<EmbedSnippetProps> = ({ slug }) => {
             type="text"
             readOnly
             value={hostedUrl}
-            className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-lg px-3.5 py-2 text-xs text-slate-300 font-mono focus:outline-none"
+            className="flex-1 min-w-0 bg-[#F8FAFC] border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-[#080D1B] font-mono focus:outline-none"
           />
           <div className="flex items-center gap-2 shrink-0">
             <button
+              type="button"
               onClick={() => copyToClipboard(hostedUrl, 'link')}
-              className="flex-1 sm:flex-none justify-center px-3.5 py-2 bg-slate-800 hover:bg-slate-750 text-slate-200 text-xs font-medium rounded-lg transition flex items-center space-x-1.5 shrink-0"
+              className="oc-btn-secondary-light flex-1 sm:flex-none px-3.5 py-2 text-xs shrink-0"
             >
-              {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedLink ? <Check className="w-3.5 h-3.5 text-[#6657F5]" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
             </button>
             <a
               href={hostedUrl}
               target="_blank"
               rel="noreferrer"
-              className="p-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 rounded-lg transition shrink-0"
+              className="p-2 bg-[#6657F5]/10 hover:bg-[#6657F5]/15 text-[#6657F5] rounded-xl transition shrink-0"
               title="Open in new tab"
             >
               <ExternalLink className="w-4 h-4" />
@@ -76,20 +77,21 @@ export const EmbedSnippet: React.FC<EmbedSnippetProps> = ({ slug }) => {
 
       {/* Script Embed */}
       <div className="space-y-2 min-w-0">
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Website Embed Snippet (Paste into HTML)
+        <div className="flex items-center justify-between gap-2">
+          <label className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+            Website Embed Snippet (Paste before &lt;/body&gt;)
           </label>
           <button
+            type="button"
             onClick={() => copyToClipboard(embedScript, 'script')}
-            className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-md transition flex items-center space-x-1.5 shadow"
+            className="oc-btn-secondary-light px-3 py-1.5 text-xs"
           >
-            {copiedScript ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+            {copiedScript ? <Check className="w-3.5 h-3.5 text-[#6657F5]" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copiedScript ? 'Copied' : 'Copy Code'}</span>
           </button>
         </div>
         <div className="relative min-w-0">
-          <pre className="bg-slate-950 border border-slate-800 rounded-lg p-4 text-xs font-mono text-emerald-400 overflow-x-auto max-w-full">
+          <pre className="bg-[#080D1B] border border-white/10 rounded-xl p-4 text-xs font-mono text-[#A5B4FC] overflow-x-auto max-w-full">
             {embedScript}
           </pre>
         </div>

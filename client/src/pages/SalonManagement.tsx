@@ -326,7 +326,7 @@ export const SalonManagement: React.FC = () => {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-64">
-        <div className="w-8 h-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+        <div className="w-8 h-8 border-2 border-[#6657F5] border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
@@ -336,134 +336,117 @@ export const SalonManagement: React.FC = () => {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-purple-500/10 rounded-lg">
-            <Scissors className="w-6 h-6 text-purple-400" />
+          <div className="p-2.5 bg-[#6657F5]/10 text-[#6657F5] rounded-xl">
+            <Scissors className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white">Salon Management</h1>
-            <p className="text-sm text-slate-400">Manage your salon services, staff, and scheduling</p>
+            <h1 className="text-xl font-extrabold text-[#080D1B]">Salon Management</h1>
+            <p className="text-xs sm:text-sm text-[#64748B]">Manage your salon services, staff, and scheduling</p>
           </div>
         </div>
-        <button
-          onClick={loadData}
-          className="p-2 text-slate-400 hover:text-white transition-colors"
-          title="Refresh"
-        >
+        <button onClick={loadData} className="oc-btn-secondary-light p-2" title="Refresh">
           <RefreshCw className="w-4 h-4" />
         </button>
       </div>
 
       {/* Alerts */}
       {error && (
-        <div className="bg-red-500/10 border border-red-500/30 rounded-lg p-3 flex items-start gap-2">
-          <XCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-          <span className="text-red-300 text-sm">{error}</span>
+        <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 flex items-start gap-2">
+          <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <span className="text-rose-700 text-sm">{error}</span>
         </div>
       )}
       {successMsg && (
-        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3 flex items-start gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-          <span className="text-emerald-300 text-sm">{successMsg}</span>
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-start gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+          <span className="text-emerald-700 text-sm">{successMsg}</span>
         </div>
       )}
 
       {/* Tabs */}
-      <div className="flex gap-1 bg-slate-800 rounded-lg p-1 w-fit">
+      <div className="flex gap-1 bg-white border border-slate-200 rounded-xl p-1 w-fit shadow-oc-sm">
         <button
           onClick={() => setActiveTab('services')}
-          className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-            activeTab === 'services'
-              ? 'bg-purple-600 text-white'
-              : 'text-slate-400 hover:text-white'
+          className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+            activeTab === 'services' ? 'bg-[#6657F5] text-white' : 'text-[#64748B] hover:text-[#080D1B]'
           }`}
         >
           Services ({services.filter((s) => s.isActive).length})
         </button>
         <button
           onClick={() => setActiveTab('staff')}
-          className={`px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-            activeTab === 'staff'
-              ? 'bg-purple-600 text-white'
-              : 'text-slate-400 hover:text-white'
+          className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+            activeTab === 'staff' ? 'bg-[#6657F5] text-white' : 'text-[#64748B] hover:text-[#080D1B]'
           }`}
         >
           Staff ({staff.filter((s) => s.isActive).length})
         </button>
       </div>
 
-      {/* ── Services Tab ── */}
+      {/* Services Tab */}
       {activeTab === 'services' && (
         <div className="space-y-4">
           <div className="flex justify-between items-center">
-            <h2 className="text-lg font-semibold text-white">Services</h2>
-            <button
-              onClick={() => openServiceForm()}
-              className="flex items-center gap-2 px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium rounded-lg transition-colors"
-            >
+            <h2 className="text-lg font-bold text-[#080D1B]">Services</h2>
+            <button onClick={() => openServiceForm()} className="oc-btn-primary px-3.5 py-2 text-xs">
               <Plus className="w-4 h-4" />
-              Add Service
+              <span>Add Service</span>
             </button>
           </div>
 
           {services.length === 0 ? (
-            <div className="bg-slate-800 rounded-lg p-8 text-center">
-              <Scissors className="w-10 h-10 text-slate-600 mx-auto mb-3" />
-              <p className="text-slate-400">No services added yet. Add your first service to get started.</p>
+            <div className="oc-card-light p-8 text-center">
+              <Scissors className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+              <p className="text-[#64748B] text-sm">No services added yet. Add your first service to get started.</p>
             </div>
           ) : (
             <div className="grid gap-3">
               {services.map((svc) => (
                 <div
                   key={svc.id}
-                  className={`bg-slate-800 rounded-lg p-4 border ${
-                    svc.isActive ? 'border-slate-700' : 'border-slate-700/50 opacity-60'
-                  }`}
+                  className={`oc-card-light p-4 ${svc.isActive ? '' : 'opacity-60'}`}
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-medium text-white">{svc.name}</h3>
+                        <h3 className="font-bold text-[#080D1B]">{svc.name}</h3>
                         {svc.category && (
-                          <span className="px-2 py-0.5 bg-purple-500/20 text-purple-300 text-xs rounded-full flex items-center gap-1">
+                          <span className="px-2 py-0.5 bg-[#6657F5]/10 text-[#6657F5] text-xs rounded-full flex items-center gap-1 font-medium">
                             <Tag className="w-3 h-3" />
                             {svc.category}
                           </span>
                         )}
                         <span
-                          className={`px-2 py-0.5 text-xs rounded-full ${
-                            svc.isActive
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-slate-700 text-slate-400'
+                          className={`px-2 py-0.5 text-xs rounded-full font-semibold ${
+                            svc.isActive ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-[#64748B]'
                           }`}
                         >
                           {svc.isActive ? 'Active' : 'Inactive'}
                         </span>
                       </div>
-                      {svc.description && (
-                        <p className="text-slate-400 text-sm mt-1">{svc.description}</p>
-                      )}
+                      {svc.description && <p className="text-[#64748B] text-xs mt-1">{svc.description}</p>}
                       <div className="flex items-center gap-4 mt-2">
-                        <span className="flex items-center gap-1 text-sm text-slate-300">
-                          <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="flex items-center gap-1 text-xs font-semibold text-[#080D1B]">
+                          <DollarSign className="w-3.5 h-3.5 text-[#6657F5]" />
                           {Number(svc.price).toFixed(2)}
                         </span>
-                        <span className="flex items-center gap-1 text-sm text-slate-300">
-                          <Clock className="w-3.5 h-3.5 text-blue-400" />
+                        <span className="flex items-center gap-1 text-xs text-[#64748B]">
+                          <Clock className="w-3.5 h-3.5 text-[#64748B]" />
                           {svc.durationMinutes} min
                         </span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         onClick={() => openServiceForm(svc)}
-                        className="p-1.5 text-slate-400 hover:text-white transition-colors"
+                        className="p-1.5 text-[#64748B] hover:text-[#080D1B] transition-colors"
                         title="Edit service"
                       >
                         <Edit2 className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => deleteService(svc)}
-                        className="p-1.5 text-slate-400 hover:text-red-400 transition-colors"
+                        className="p-1.5 text-[#64748B] hover:text-rose-600 transition-colors"
                         title="Deactivate service"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -477,43 +460,36 @@ export const SalonManagement: React.FC = () => {
         </div>
       )}
 
-      {/* ── Staff Tab ── */}
+      {/* Staff Tab */}
       {activeTab === 'staff' && (
         <div className="space-y-4">
           <div className="flex justify-between items-center">
-            <h2 className="text-lg font-semibold text-white">Staff Members</h2>
-            <button
-              onClick={() => openStaffForm()}
-              className="flex items-center gap-2 px-3 py-2 bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium rounded-lg transition-colors"
-            >
+            <h2 className="text-lg font-bold text-[#080D1B]">Staff Members</h2>
+            <button onClick={() => openStaffForm()} className="oc-btn-primary px-3.5 py-2 text-xs">
               <Plus className="w-4 h-4" />
-              Add Staff
+              <span>Add Staff</span>
             </button>
           </div>
 
           {staff.length === 0 ? (
-            <div className="bg-slate-800 rounded-lg p-8 text-center">
-              <User className="w-10 h-10 text-slate-600 mx-auto mb-3" />
-              <p className="text-slate-400">No staff added yet.</p>
+            <div className="oc-card-light p-8 text-center">
+              <User className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+              <p className="text-[#64748B] text-sm">No staff added yet.</p>
             </div>
           ) : (
             <div className="grid gap-3">
               {staff.map((member) => (
                 <div
                   key={member.id}
-                  className={`bg-slate-800 rounded-lg p-4 border ${
-                    member.isActive ? 'border-slate-700' : 'border-slate-700/50 opacity-60'
-                  }`}
+                  className={`oc-card-light p-4 ${member.isActive ? '' : 'opacity-60'}`}
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-medium text-white">{member.name}</h3>
+                        <h3 className="font-bold text-[#080D1B]">{member.name}</h3>
                         <span
-                          className={`px-2 py-0.5 text-xs rounded-full ${
-                            member.isActive
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-slate-700 text-slate-400'
+                          className={`px-2 py-0.5 text-xs rounded-full font-semibold ${
+                            member.isActive ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-[#64748B]'
                           }`}
                         >
                           {member.isActive ? 'Active' : 'Inactive'}
@@ -521,20 +497,20 @@ export const SalonManagement: React.FC = () => {
                       </div>
                       <div className="flex items-center gap-4 mt-1 flex-wrap">
                         {member.phone && (
-                          <span className="flex items-center gap-1 text-sm text-slate-400">
+                          <span className="flex items-center gap-1 text-xs text-[#64748B]">
                             <Phone className="w-3.5 h-3.5" />
                             {member.phone}
                           </span>
                         )}
                         {member.email && (
-                          <span className="flex items-center gap-1 text-sm text-slate-400">
+                          <span className="flex items-center gap-1 text-xs text-[#64748B]">
                             <Mail className="w-3.5 h-3.5" />
                             {member.email}
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-2 mt-2 flex-wrap">
-                        <span className="flex items-center gap-1 text-xs text-slate-400">
+                        <span className="flex items-center gap-1 text-xs text-[#64748B]">
                           <Calendar className="w-3 h-3" />
                           {member.workingHoursStart} – {member.workingHoursEnd}
                         </span>
@@ -542,10 +518,10 @@ export const SalonManagement: React.FC = () => {
                           {DAY_LABELS.map((d, i) => (
                             <span
                               key={i}
-                              className={`text-xs px-1.5 py-0.5 rounded ${
+                              className={`text-[11px] px-1.5 py-0.5 rounded font-medium ${
                                 member.workingDays.includes(i)
-                                  ? 'bg-purple-500/20 text-purple-300'
-                                  : 'bg-slate-700 text-slate-600'
+                                  ? 'bg-[#6657F5]/10 text-[#6657F5]'
+                                  : 'bg-slate-100 text-slate-400'
                               }`}
                             >
                               {d}
@@ -554,24 +530,24 @@ export const SalonManagement: React.FC = () => {
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         onClick={() => openAssignModal(member)}
-                        className="p-1.5 text-slate-400 hover:text-purple-400 transition-colors"
+                        className="p-1.5 text-[#64748B] hover:text-[#6657F5] transition-colors"
                         title="Assign services"
                       >
                         <LinkIcon className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => openStaffForm(member)}
-                        className="p-1.5 text-slate-400 hover:text-white transition-colors"
+                        className="p-1.5 text-[#64748B] hover:text-[#080D1B] transition-colors"
                         title="Edit staff"
                       >
                         <Edit2 className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => deleteStaff(member)}
-                        className="p-1.5 text-slate-400 hover:text-red-400 transition-colors"
+                        className="p-1.5 text-[#64748B] hover:text-rose-600 transition-colors"
                         title="Deactivate staff"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -585,38 +561,36 @@ export const SalonManagement: React.FC = () => {
         </div>
       )}
 
-      {/* ── Service Form Modal ── */}
+      {/* Service Form Modal */}
       {showServiceForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-xl w-full max-w-lg shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#080D1B]/70 p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-oc-elevated max-h-[90vh] overflow-y-auto text-[#080D1B]">
             <div className="p-6 space-y-4">
-              <h3 className="text-lg font-bold text-white">
-                {editingService ? 'Edit Service' : 'Add Service'}
-              </h3>
+              <h3 className="text-lg font-bold">{editingService ? 'Edit Service' : 'Add Service'}</h3>
 
               <div className="space-y-3">
                 <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">Service Name *</label>
+                  <label className="block text-xs font-semibold mb-1">Service Name *</label>
                   <input
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                     value={serviceForm.name}
                     onChange={(e) => setServiceForm((f) => ({ ...f, name: e.target.value }))}
                     placeholder="e.g. Haircut, Facial, Manicure"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">Category</label>
+                  <label className="block text-xs font-semibold mb-1">Category</label>
                   <input
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                     value={serviceForm.category}
                     onChange={(e) => setServiceForm((f) => ({ ...f, category: e.target.value }))}
                     placeholder="e.g. Hair, Nails, Skin, Makeup"
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">Description</label>
+                  <label className="block text-xs font-semibold mb-1">Description</label>
                   <textarea
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 resize-none"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5] resize-none"
                     rows={2}
                     value={serviceForm.description}
                     onChange={(e) => setServiceForm((f) => ({ ...f, description: e.target.value }))}
@@ -625,32 +599,32 @@ export const SalonManagement: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-1">Price ($)</label>
+                    <label className="block text-xs font-semibold mb-1">Price ($)</label>
                     <input
                       type="number"
                       min="0"
                       step="0.01"
-                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                      className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B]"
                       value={serviceForm.price}
                       onChange={(e) => setServiceForm((f) => ({ ...f, price: e.target.value }))}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-1">Duration (min)</label>
+                    <label className="block text-xs font-semibold mb-1">Duration (min)</label>
                     <input
                       type="number"
                       min="5"
                       step="5"
-                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                      className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B]"
                       value={serviceForm.durationMinutes}
                       onChange={(e) => setServiceForm((f) => ({ ...f, durationMinutes: e.target.value }))}
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">Instructions (optional)</label>
+                  <label className="block text-xs font-semibold mb-1">Instructions (optional)</label>
                   <textarea
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500 resize-none"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B] resize-none"
                     rows={2}
                     value={serviceForm.instructions}
                     onChange={(e) => setServiceForm((f) => ({ ...f, instructions: e.target.value }))}
@@ -663,24 +637,19 @@ export const SalonManagement: React.FC = () => {
                     id="svc-active"
                     checked={serviceForm.isActive}
                     onChange={(e) => setServiceForm((f) => ({ ...f, isActive: e.target.checked }))}
-                    className="accent-purple-500"
+                    className="accent-[#6657F5]"
                   />
-                  <label htmlFor="svc-active" className="text-sm text-slate-300">Active (bookable by AI receptionist)</label>
+                  <label htmlFor="svc-active" className="text-xs text-[#080D1B]">
+                    Active (bookable by AI receptionist)
+                  </label>
                 </div>
               </div>
 
               <div className="flex justify-end gap-3 pt-2">
-                <button
-                  onClick={() => setShowServiceForm(false)}
-                  className="px-4 py-2 text-slate-400 hover:text-white text-sm transition-colors"
-                >
+                <button onClick={() => setShowServiceForm(false)} className="oc-btn-secondary-light px-4 py-2 text-xs">
                   Cancel
                 </button>
-                <button
-                  onClick={saveService}
-                  disabled={savingService}
-                  className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
-                >
+                <button onClick={saveService} disabled={savingService} className="oc-btn-primary px-4 py-2 text-xs">
                   {savingService ? 'Saving…' : editingService ? 'Update Service' : 'Create Service'}
                 </button>
               </div>
@@ -689,20 +658,18 @@ export const SalonManagement: React.FC = () => {
         </div>
       )}
 
-      {/* ── Staff Form Modal ── */}
+      {/* Staff Form Modal */}
       {showStaffForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-xl w-full max-w-lg shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#080D1B]/70 p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-oc-elevated max-h-[90vh] overflow-y-auto text-[#080D1B]">
             <div className="p-6 space-y-4">
-              <h3 className="text-lg font-bold text-white">
-                {editingStaff ? 'Edit Staff Member' : 'Add Staff Member'}
-              </h3>
+              <h3 className="text-lg font-bold">{editingStaff ? 'Edit Staff Member' : 'Add Staff Member'}</h3>
 
               <div className="space-y-3">
                 <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">Full Name *</label>
+                  <label className="block text-xs font-semibold mb-1">Full Name *</label>
                   <input
-                    className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B]"
                     value={staffForm.name}
                     onChange={(e) => setStaffForm((f) => ({ ...f, name: e.target.value }))}
                     placeholder="e.g. Sarah Johnson"
@@ -710,19 +677,19 @@ export const SalonManagement: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-1">Phone</label>
+                    <label className="block text-xs font-semibold mb-1">Phone</label>
                     <input
-                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                      className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B]"
                       value={staffForm.phone}
                       onChange={(e) => setStaffForm((f) => ({ ...f, phone: e.target.value }))}
                       placeholder="+1 555 000 0000"
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-1">Email</label>
+                    <label className="block text-xs font-semibold mb-1">Email</label>
                     <input
                       type="email"
-                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                      className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B]"
                       value={staffForm.email}
                       onChange={(e) => setStaffForm((f) => ({ ...f, email: e.target.value }))}
                       placeholder="staff@example.com"
@@ -730,7 +697,7 @@ export const SalonManagement: React.FC = () => {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-slate-300 mb-1">Working Days</label>
+                  <label className="block text-xs font-semibold mb-1">Working Days</label>
                   <div className="flex gap-2 flex-wrap">
                     {DAY_LABELS.map((d, i) => (
                       <button
@@ -739,8 +706,8 @@ export const SalonManagement: React.FC = () => {
                         onClick={() => toggleDay(i)}
                         className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                           staffForm.workingDays.includes(i)
-                            ? 'bg-purple-600 text-white'
-                            : 'bg-slate-700 text-slate-400 hover:bg-slate-600'
+                            ? 'bg-[#6657F5] text-white'
+                            : 'bg-slate-100 text-[#64748B] hover:bg-slate-200'
                         }`}
                       >
                         {d}
@@ -750,19 +717,19 @@ export const SalonManagement: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-1">Start Time</label>
+                    <label className="block text-xs font-semibold mb-1">Start Time</label>
                     <input
                       type="time"
-                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                      className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B]"
                       value={staffForm.workingHoursStart}
                       onChange={(e) => setStaffForm((f) => ({ ...f, workingHoursStart: e.target.value }))}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-slate-300 mb-1">End Time</label>
+                    <label className="block text-xs font-semibold mb-1">End Time</label>
                     <input
                       type="time"
-                      className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-purple-500"
+                      className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B]"
                       value={staffForm.workingHoursEnd}
                       onChange={(e) => setStaffForm((f) => ({ ...f, workingHoursEnd: e.target.value }))}
                     />
@@ -774,24 +741,17 @@ export const SalonManagement: React.FC = () => {
                     id="staff-active"
                     checked={staffForm.isActive}
                     onChange={(e) => setStaffForm((f) => ({ ...f, isActive: e.target.checked }))}
-                    className="accent-purple-500"
+                    className="accent-[#6657F5]"
                   />
-                  <label htmlFor="staff-active" className="text-sm text-slate-300">Active</label>
+                  <label htmlFor="staff-active" className="text-xs text-[#080D1B]">Active</label>
                 </div>
               </div>
 
               <div className="flex justify-end gap-3 pt-2">
-                <button
-                  onClick={() => setShowStaffForm(false)}
-                  className="px-4 py-2 text-slate-400 hover:text-white text-sm transition-colors"
-                >
+                <button onClick={() => setShowStaffForm(false)} className="oc-btn-secondary-light px-4 py-2 text-xs">
                   Cancel
                 </button>
-                <button
-                  onClick={saveStaff}
-                  disabled={savingStaff}
-                  className="px-4 py-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors"
-                >
+                <button onClick={saveStaff} disabled={savingStaff} className="oc-btn-primary px-4 py-2 text-xs">
                   {savingStaff ? 'Saving…' : editingStaff ? 'Update Staff' : 'Add Staff'}
                 </button>
               </div>
@@ -800,29 +760,26 @@ export const SalonManagement: React.FC = () => {
         </div>
       )}
 
-      {/* ── Staff Service Assignment Modal ── */}
+      {/* Staff Service Assignment Modal */}
       {assigningStaff && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-xl w-full max-w-md shadow-2xl max-h-[80vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#080D1B]/70 p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-oc-elevated max-h-[80vh] overflow-y-auto text-[#080D1B]">
             <div className="p-6 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-white">
-                  <span className="text-purple-400">{assigningStaff.name}</span> — Assigned Services
+                <h3 className="text-lg font-bold">
+                  <span className="text-[#6657F5]">{assigningStaff.name}</span> — Assigned Services
                 </h3>
-                <button
-                  onClick={() => setAssigningStaff(null)}
-                  className="text-slate-400 hover:text-white transition-colors"
-                >
+                <button onClick={() => setAssigningStaff(null)} className="text-[#64748B] hover:text-[#080D1B]">
                   <XCircle className="w-5 h-5" />
                 </button>
               </div>
-              <p className="text-sm text-slate-400">
+              <p className="text-xs text-[#64748B]">
                 Toggle which services this staff member can perform. Only assigned services can be booked with them.
               </p>
 
               {loadingStaffServices ? (
                 <div className="flex justify-center py-6">
-                  <div className="w-6 h-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
+                  <div className="w-6 h-6 border-2 border-[#6657F5] border-t-transparent rounded-full animate-spin" />
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -832,26 +789,22 @@ export const SalonManagement: React.FC = () => {
                       <button
                         key={svc.id}
                         onClick={() => toggleServiceAssignment(svc.id)}
-                        className={`w-full flex items-center justify-between p-3 rounded-lg border transition-colors ${
+                        className={`w-full flex items-center justify-between p-3 rounded-xl border transition-colors ${
                           assigned
-                            ? 'bg-purple-500/10 border-purple-500/50 text-white'
-                            : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-600'
+                            ? 'bg-[#6657F5]/10 border-[#6657F5]/40 text-[#080D1B]'
+                            : 'bg-[#F8FAFC] border-slate-200 text-[#64748B] hover:border-slate-300'
                         }`}
                       >
                         <div className="text-left">
-                          <span className="font-medium text-sm">{svc.name}</span>
-                          <span className="text-xs text-slate-500 ml-2">{svc.durationMinutes}min</span>
+                          <span className="font-semibold text-xs">{svc.name}</span>
+                          <span className="text-[11px] text-[#64748B] ml-2">{svc.durationMinutes}min</span>
                         </div>
-                        {assigned ? (
-                          <UserCheck className="w-4 h-4 text-purple-400" />
-                        ) : (
-                          <Plus className="w-4 h-4" />
-                        )}
+                        {assigned ? <UserCheck className="w-4 h-4 text-[#6657F5]" /> : <Plus className="w-4 h-4" />}
                       </button>
                     );
                   })}
                   {services.filter((s) => s.isActive).length === 0 && (
-                    <p className="text-slate-500 text-sm text-center py-4">No active services to assign.</p>
+                    <p className="text-[#64748B] text-xs text-center py-4">No active services to assign.</p>
                   )}
                 </div>
               )}

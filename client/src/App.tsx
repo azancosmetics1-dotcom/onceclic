@@ -1,59 +1,63 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
-// Public Marketing & Legal Pages
+// Keep landing page eager for immediate first paint
 import { Home } from './pages/Home';
-import { Pricing } from './pages/Pricing';
-import { Terms } from './pages/Terms';
-import { Privacy } from './pages/Privacy';
-import { RefundPolicy } from './pages/RefundPolicy';
-import { CookiePolicy } from './pages/CookiePolicy';
-import { AcceptableUse } from './pages/AcceptableUse';
-import { Security } from './pages/Security';
-import { About } from './pages/About';
-import { FAQ } from './pages/FAQ';
-import { Disclaimer } from './pages/Disclaimer';
-import { Contact } from './pages/Contact';
 
-// Auth & Verification
-import { Login } from './pages/Login';
-import { Signup } from './pages/Signup';
-import { VerifyEmail } from './pages/VerifyEmail';
-import { ForgotPassword } from './pages/ForgotPassword';
-import { ResetPassword } from './pages/ResetPassword';
-import { AuthCallback } from './pages/AuthCallback';
-import { Onboarding } from './pages/Onboarding';
-import { Welcome } from './pages/Welcome';
+// Route-based lazy loading for public marketing, legal, auth, dashboard & hosted widgets
+const AIWebsiteBuilder = lazy(() => import('./pages/AIWebsiteBuilder').then((m) => ({ default: m.AIWebsiteBuilder })));
+const AIReceptionistPublic = lazy(() => import('./pages/AIReceptionistPublic').then((m) => ({ default: m.AIReceptionistPublic })));
+const Pricing = lazy(() => import('./pages/Pricing').then((m) => ({ default: m.Pricing })));
+const Terms = lazy(() => import('./pages/Terms').then((m) => ({ default: m.Terms })));
+const Privacy = lazy(() => import('./pages/Privacy').then((m) => ({ default: m.Privacy })));
+const RefundPolicy = lazy(() => import('./pages/RefundPolicy').then((m) => ({ default: m.RefundPolicy })));
+const CookiePolicy = lazy(() => import('./pages/CookiePolicy').then((m) => ({ default: m.CookiePolicy })));
+const AcceptableUse = lazy(() => import('./pages/AcceptableUse').then((m) => ({ default: m.AcceptableUse })));
+const Security = lazy(() => import('./pages/Security').then((m) => ({ default: m.Security })));
+const About = lazy(() => import('./pages/About').then((m) => ({ default: m.About })));
+const FAQ = lazy(() => import('./pages/FAQ').then((m) => ({ default: m.FAQ })));
+const Disclaimer = lazy(() => import('./pages/Disclaimer').then((m) => ({ default: m.Disclaimer })));
+const Contact = lazy(() => import('./pages/Contact').then((m) => ({ default: m.Contact })));
 
-// App Dashboard
-import { AppLayout } from './components/AppLayout';
-import { Dashboard } from './pages/Dashboard';
-import { AnalyticsPage } from './pages/Analytics';
-import { IntegrationsPage } from './pages/Integrations';
-import { AIEmployeePage } from './pages/AIEmployee';
-import { AIReceptionistPage } from './pages/AIReceptionist';
-import { KnowledgeBase } from './pages/KnowledgeBase';
-import { AppointmentsPage } from './pages/Appointments';
-import { ConversationsPage } from './pages/Conversations';
-import { EmailPage } from './pages/Email';
-import { BillingPage } from './pages/Billing';
-import { SettingsPage } from './pages/Settings';
-import { SalonManagement } from './pages/SalonManagement';
-import { AdminTrialsPage } from './pages/AdminTrials';
-// Public Hosted Chat & Dedicated Booking
-import { HostedChat } from './pages/HostedChat';
-import { PublicBooking } from './pages/PublicBooking';
+const Login = lazy(() => import('./pages/Login').then((m) => ({ default: m.Login })));
+const Signup = lazy(() => import('./pages/Signup').then((m) => ({ default: m.Signup })));
+const VerifyEmail = lazy(() => import('./pages/VerifyEmail').then((m) => ({ default: m.VerifyEmail })));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword').then((m) => ({ default: m.ForgotPassword })));
+const ResetPassword = lazy(() => import('./pages/ResetPassword').then((m) => ({ default: m.ResetPassword })));
+const AuthCallback = lazy(() => import('./pages/AuthCallback').then((m) => ({ default: m.AuthCallback })));
+const Onboarding = lazy(() => import('./pages/Onboarding').then((m) => ({ default: m.Onboarding })));
+const Welcome = lazy(() => import('./pages/Welcome').then((m) => ({ default: m.Welcome })));
+
+const AppLayout = lazy(() => import('./components/AppLayout').then((m) => ({ default: m.AppLayout })));
+const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
+const AnalyticsPage = lazy(() => import('./pages/Analytics').then((m) => ({ default: m.AnalyticsPage })));
+const IntegrationsPage = lazy(() => import('./pages/Integrations').then((m) => ({ default: m.IntegrationsPage })));
+const AIEmployeePage = lazy(() => import('./pages/AIEmployee').then((m) => ({ default: m.AIEmployeePage })));
+const AIReceptionistPage = lazy(() => import('./pages/AIReceptionist').then((m) => ({ default: m.AIReceptionistPage })));
+const KnowledgeBase = lazy(() => import('./pages/KnowledgeBase').then((m) => ({ default: m.KnowledgeBase })));
+const AppointmentsPage = lazy(() => import('./pages/Appointments').then((m) => ({ default: m.AppointmentsPage })));
+const ConversationsPage = lazy(() => import('./pages/Conversations').then((m) => ({ default: m.ConversationsPage })));
+const EmailPage = lazy(() => import('./pages/Email').then((m) => ({ default: m.EmailPage })));
+const BillingPage = lazy(() => import('./pages/Billing').then((m) => ({ default: m.BillingPage })));
+const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })));
+const SalonManagement = lazy(() => import('./pages/SalonManagement').then((m) => ({ default: m.SalonManagement })));
+const AdminTrialsPage = lazy(() => import('./pages/AdminTrials').then((m) => ({ default: m.AdminTrialsPage })));
+
+const HostedChat = lazy(() => import('./pages/HostedChat').then((m) => ({ default: m.HostedChat })));
+const PublicBooking = lazy(() => import('./pages/PublicBooking').then((m) => ({ default: m.PublicBooking })));
+
+const RouteFallback: React.FC = () => (
+  <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
+    <div className="w-8 h-8 border-2 border-[#6657F5] border-t-transparent rounded-full animate-spin" />
+  </div>
+);
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
+    return <RouteFallback />;
   }
 
   if (!user) {
@@ -67,9 +71,12 @@ export const App: React.FC = () => {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Routes>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
           {/* Public Marketing & Legal */}
           <Route path="/" element={<Home />} />
+          <Route path="/ai-website-builder" element={<AIWebsiteBuilder />} />
+          <Route path="/ai-receptionist" element={<AIReceptionistPublic />} />
           <Route path="/pricing" element={<Pricing />} />
           <Route path="/terms" element={<Terms />} />
           <Route path="/privacy-policy" element={<Privacy />} />
@@ -143,7 +150,8 @@ export const App: React.FC = () => {
 
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+          </Routes>
+        </Suspense>
       </BrowserRouter>
     </AuthProvider>
   );

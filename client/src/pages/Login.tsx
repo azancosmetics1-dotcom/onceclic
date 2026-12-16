@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
-import { Bot, ArrowRight, AlertCircle } from 'lucide-react';
+import { ArrowRight, AlertCircle } from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
 
 export const Login: React.FC = () => {
   const { login } = useAuth();
@@ -77,51 +78,51 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 lg:px-8 min-w-0">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center min-w-0">
-        <Link to="/" className="inline-flex items-center space-x-2.5 mb-6">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20 shrink-0">
-            <Bot className="w-6 h-6 text-slate-950 stroke-[2.5]" />
-          </div>
-          <span className="text-2xl font-black tracking-tight text-white">
-            ONCE<span className="text-emerald-400">Clic</span>
-          </span>
+    <div className="min-h-screen bg-[#080D1B] oc-grid-dark flex flex-col justify-center py-8 sm:py-12 px-4 sm:px-6 lg:px-8 min-w-0 relative overflow-hidden">
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[520px] h-[240px] bg-[#6657F5]/15 blur-[120px] pointer-events-none" />
+
+      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center min-w-0 relative">
+        <Link to="/" className="inline-block mb-6">
+          <BrandLogo variant="dark" size="lg" />
         </Link>
-        <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Sign in to your account</h2>
+        <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+          Sign in to your account
+        </h1>
         <p className="mt-2 text-xs text-slate-400">
           Or{' '}
-          <Link to="/signup" className="font-semibold text-emerald-400 hover:text-emerald-300">
+          <Link to="/signup" className="font-semibold text-[#A5B4FC] hover:text-white transition">
             start your 14-day free trial
           </Link>
         </p>
       </div>
 
-      <div className="mt-6 sm:mt-8 sm:mx-auto sm:w-full sm:max-w-md min-w-0">
-        <div className="bg-slate-900 border border-slate-800 py-6 sm:py-8 px-4 sm:px-10 shadow-xl rounded-2xl sm:rounded-3xl space-y-6 min-w-0">
+      <div className="mt-6 sm:mt-8 sm:mx-auto sm:w-full sm:max-w-md min-w-0 relative">
+        <div className="bg-white border border-slate-200/80 py-7 sm:py-8 px-5 sm:px-9 shadow-oc-elevated rounded-2xl space-y-6 min-w-0 text-[#080D1B]">
           {error && (
-            <div className="bg-rose-500/10 border border-rose-500/20 rounded-xl p-4 space-y-2 text-xs text-rose-300">
-              <div className="flex items-start space-x-3">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 space-y-2 text-xs text-rose-700">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <span>{error}</span>
               </div>
               {isUnverified && (
-                <div className="pt-2 border-t border-rose-500/20 flex items-center justify-between">
+                <div className="pt-2 border-t border-rose-200 flex items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={handleResend}
-                    className="font-semibold text-emerald-400 hover:text-emerald-300 underline"
+                    className="font-semibold text-[#6657F5] hover:underline"
                   >
                     Resend verification email
                   </button>
-                  <Link to={`/verify-email?email=${encodeURIComponent(email)}`} className="text-slate-400 hover:text-slate-300">
+                  <Link
+                    to={`/verify-email?email=${encodeURIComponent(email)}`}
+                    className="text-[#64748B] hover:text-[#080D1B] font-medium"
+                  >
                     Verify account &rarr;
                   </Link>
                 </div>
               )}
               {resendStatus && (
-                <div className="text-emerald-400 font-medium pt-1">
-                  {resendStatus}
-                </div>
+                <div className="text-emerald-700 font-medium pt-1">{resendStatus}</div>
               )}
             </div>
           )}
@@ -131,10 +132,10 @@ export const Login: React.FC = () => {
             type="button"
             onClick={handleGoogleLogin}
             disabled={googleLoading || loading}
-            className="w-full flex items-center justify-center space-x-3 py-2.5 px-4 bg-slate-800/90 hover:bg-slate-800 border border-slate-700 hover:border-slate-600 rounded-xl text-sm font-semibold text-white shadow-sm transition disabled:opacity-50"
+            className="w-full flex items-center justify-center gap-3 py-2.5 px-4 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 rounded-xl text-sm font-semibold text-[#080D1B] shadow-oc-sm transition disabled:opacity-50"
           >
             {googleLoading ? (
-              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              <div className="w-5 h-5 border-2 border-[#6657F5] border-t-transparent rounded-full animate-spin" />
             ) : (
               <>
                 <svg className="w-5 h-5" viewBox="0 0 24 24">
@@ -162,31 +163,31 @@ export const Login: React.FC = () => {
 
           {/* Divider */}
           <div className="relative flex items-center justify-center">
-            <div className="border-t border-slate-800 w-full" />
-            <span className="bg-slate-900 px-3 text-[11px] font-medium uppercase tracking-wider text-slate-500 absolute">
+            <div className="border-t border-slate-200 w-full" />
+            <span className="bg-white px-3 text-[11px] font-medium uppercase tracking-wider text-[#64748B] absolute">
               Or with email
             </span>
           </div>
 
           <form className="space-y-4" onSubmit={handleSubmit}>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Email address</label>
+              <label className="block text-xs font-semibold text-[#080D1B] mb-1.5">Email address</label>
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@company.com"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-[#080D1B] placeholder-slate-400 focus:outline-none focus:border-[#6657F5] focus:bg-white transition"
               />
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold text-slate-300">Password</label>
+                <label className="block text-xs font-semibold text-[#080D1B]">Password</label>
                 <Link
                   to="/forgot-password"
-                  className="text-xs font-medium text-emerald-400 hover:text-emerald-300 transition"
+                  className="text-xs font-semibold text-[#6657F5] hover:text-[#5546E8] transition"
                 >
                   Forgot password?
                 </Link>
@@ -197,17 +198,17 @@ export const Login: React.FC = () => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-[#080D1B] placeholder-slate-400 focus:outline-none focus:border-[#6657F5] focus:bg-white transition"
               />
             </div>
 
             <button
               type="submit"
               disabled={loading || googleLoading}
-              className="w-full flex items-center justify-center space-x-2 py-3 px-4 border border-transparent rounded-xl shadow-md text-sm font-bold text-slate-950 bg-emerald-500 hover:bg-emerald-400 focus:outline-none disabled:opacity-50 transition"
+              className="oc-btn-primary w-full py-3 px-4 text-sm"
             >
               {loading ? (
-                <div className="w-5 h-5 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
+                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
               ) : (
                 <>
                   <span>Sign In</span>

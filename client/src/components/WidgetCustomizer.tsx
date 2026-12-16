@@ -19,12 +19,12 @@ import {
 const HEX_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
 const DEFAULT_THEME: WidgetSettings = {
-  primaryColor: '#10b981',
-  secondaryColor: '#059669',
-  backgroundColor: '#0f172a',
-  textColor: '#f8fafc',
-  buttonColor: '#10b981',
-  accentColor: '#34d399',
+  primaryColor: '#6657F5',
+  secondaryColor: '#111A2D',
+  backgroundColor: '#080D1B',
+  textColor: '#F8FAFC',
+  buttonColor: '#6657F5',
+  accentColor: '#22D3EE',
   logoUrl: '',
   welcomeMessage: '',
   widgetTitle: '',
@@ -167,20 +167,20 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
 
   if (loading) {
     return (
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl sm:rounded-3xl p-6 text-xs text-slate-400">
+      <div className="oc-card-light p-6 text-xs text-[#64748B]">
         Loading widget customization settings...
       </div>
     );
   }
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl sm:rounded-3xl p-5 sm:p-8 space-y-6 min-w-0">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
-        <div className="flex items-start sm:items-center space-x-2.5">
-          <Palette className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
+    <div className="oc-card-light p-5 sm:p-8 space-y-6 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+        <div className="flex items-start sm:items-center gap-2.5">
+          <Palette className="w-5 h-5 text-[#6657F5] shrink-0 mt-0.5 sm:mt-0" />
           <div>
-            <h2 className="text-base font-bold text-white">Website Widget Branding & Appearance</h2>
-            <p className="text-xs text-slate-400">
+            <h2 className="text-base font-bold text-[#080D1B]">Website Widget Branding &amp; Appearance</h2>
+            <p className="text-xs text-[#64748B]">
               Customize colors, logo, welcome greeting, title, and screen placement for your live embedded widget.
             </p>
           </div>
@@ -188,7 +188,7 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
         <button
           type="button"
           onClick={handleResetDefaults}
-          className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition self-start sm:self-auto"
+          className="oc-btn-secondary-light px-3 py-1.5 text-xs self-start sm:self-auto"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>Reset Defaults</span>
@@ -197,16 +197,16 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
 
       {saveMessage && (
         <div
-          className={`p-3.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${
+          className={`p-3.5 rounded-xl border flex items-center gap-2 text-xs font-medium ${
             saveMessage.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-              : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+              : 'bg-rose-50 border-rose-200 text-rose-700'
           }`}
         >
           {saveMessage.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           ) : (
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
           )}
           <span>{saveMessage.text}</span>
         </div>
@@ -215,10 +215,9 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
         {/* Controls Column */}
         <form onSubmit={handleSave} className="lg:col-span-7 space-y-5">
-          {/* Title & Welcome Message */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label className="block text-xs font-semibold text-[#080D1B] mb-1.5">
                 Widget Title / Business Display Name
               </label>
               <input
@@ -227,16 +226,16 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
                 placeholder={orgName || 'Acme Dental Studio'}
                 value={form.widgetTitle || ''}
                 onChange={(e) => setForm((prev) => ({ ...prev, widgetTitle: e.target.value }))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5] focus:bg-white"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Widget Screen Position</label>
+              <label className="block text-xs font-semibold text-[#080D1B] mb-1.5">Widget Screen Position</label>
               <select
                 value={form.position}
                 onChange={(e) => setForm((prev) => ({ ...prev, position: e.target.value as any }))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5] focus:bg-white"
               >
                 <option value="bottom-right">Bottom Right (Default)</option>
                 <option value="bottom-left">Bottom Left</option>
@@ -245,18 +244,17 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">Welcome Message</label>
+            <label className="block text-xs font-semibold text-[#080D1B] mb-1.5">Welcome Message</label>
             <textarea
               rows={2}
               maxLength={500}
               placeholder={`Hi there! Welcome to ${previewTitle}. How can I help you today?`}
               value={form.welcomeMessage || ''}
               onChange={(e) => setForm((prev) => ({ ...prev, welcomeMessage: e.target.value }))}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500 resize-none"
+              className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5] focus:bg-white resize-none"
             />
           </div>
 
-          {/* Colors Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
             {(
               [
@@ -268,25 +266,25 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
                 ['accentColor', 'Accent Color'],
               ] as Array<[keyof WidgetSettings, string]>
             ).map(([field, label]) => {
-              const val = String(form[field] || DEFAULT_THEME[field] || '#10b981');
-              const safePickerVal = HEX_RE.test(val) ? val : '#10b981';
+              const val = String(form[field] || DEFAULT_THEME[field] || '#6657F5');
+              const safePickerVal = HEX_RE.test(val) ? val : '#6657F5';
               return (
-                <div key={field} className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
-                  <label className="block text-[11px] font-semibold text-slate-300">{label}</label>
-                  <div className="flex items-center space-x-2">
+                <div key={field} className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+                  <label className="block text-[11px] font-semibold text-[#080D1B]">{label}</label>
+                  <div className="flex items-center gap-2">
                     <input
                       type="color"
                       aria-label={label}
                       value={safePickerVal}
                       onChange={(e) => handleColorChange(field, e.target.value)}
-                      className="w-8 h-8 rounded cursor-pointer border border-slate-700 bg-transparent p-0"
+                      className="w-8 h-8 rounded cursor-pointer border border-slate-300 bg-transparent p-0"
                     />
                     <input
                       type="text"
                       value={val}
                       maxLength={7}
                       onChange={(e) => handleColorChange(field, e.target.value)}
-                      className="flex-1 min-w-0 bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
+                      className="flex-1 min-w-0 bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-mono text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                     />
                   </div>
                 </div>
@@ -294,15 +292,14 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
             })}
           </div>
 
-          {/* Logo URL / Upload */}
-          <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-semibold text-slate-300">Brand Logo (Upload or Image URL)</label>
+              <label className="text-xs font-semibold text-[#080D1B]">Brand Logo (Upload or Image URL)</label>
               {form.logoUrl && (
                 <button
                   type="button"
                   onClick={() => setForm((prev) => ({ ...prev, logoUrl: '' }))}
-                  className="text-[11px] text-rose-400 hover:text-rose-300 inline-flex items-center space-x-1"
+                  className="text-[11px] text-rose-600 hover:underline inline-flex items-center gap-1"
                 >
                   <X className="w-3 h-3" />
                   <span>Remove Logo</span>
@@ -315,9 +312,9 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
                 placeholder="https://yourbusiness.com/logo.png"
                 value={form.logoUrl && !form.logoUrl.startsWith('data:') ? form.logoUrl : ''}
                 onChange={(e) => setForm((prev) => ({ ...prev, logoUrl: e.target.value }))}
-                className="flex-1 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="flex-1 bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
               />
-              <label className="inline-flex items-center justify-center space-x-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg cursor-pointer transition shrink-0">
+              <label className="oc-btn-secondary-light px-3.5 py-2 text-xs cursor-pointer shrink-0">
                 <Upload className="w-3.5 h-3.5" />
                 <span>Upload Logo</span>
                 <input
@@ -330,14 +327,13 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
             </div>
           </div>
 
-          {/* Display Options */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">Launcher Button Style</label>
+              <label className="block text-xs font-semibold text-[#080D1B] mb-1.5">Launcher Button Style</label>
               <select
                 value={form.launcherShape || 'circle'}
                 onChange={(e) => setForm((prev) => ({ ...prev, launcherShape: e.target.value as any }))}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
               >
                 <option value="circle">Circular Icon</option>
                 <option value="rounded">Rounded Square</option>
@@ -347,45 +343,41 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
 
             {form.launcherShape === 'pill' && (
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">Launcher Button Label</label>
+                <label className="block text-xs font-semibold text-[#080D1B] mb-1.5">Launcher Button Label</label>
                 <input
                   type="text"
                   maxLength={36}
                   value={form.buttonLabel || 'Chat with us'}
                   onChange={(e) => setForm((prev) => ({ ...prev, buttonLabel: e.target.value }))}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                 />
               </div>
             )}
           </div>
 
-          <div className="flex flex-wrap gap-5 pt-1 text-xs text-slate-300">
-            <label className="inline-flex items-center space-x-2 cursor-pointer">
+          <div className="flex flex-wrap gap-5 pt-1 text-xs text-[#080D1B]">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={form.websiteChatEnabled !== false}
                 onChange={(e) => setForm((prev) => ({ ...prev, websiteChatEnabled: e.target.checked }))}
-                className="w-4 h-4 rounded accent-emerald-500"
+                className="w-4 h-4 rounded accent-[#6657F5]"
               />
               <span>Publish website widget live</span>
             </label>
-            <label className="inline-flex items-center space-x-2 cursor-pointer">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={form.showPoweredBy !== false}
                 onChange={(e) => setForm((prev) => ({ ...prev, showPoweredBy: e.target.checked }))}
-                className="w-4 h-4 rounded accent-emerald-500"
+                className="w-4 h-4 rounded accent-[#6657F5]"
               />
               <span>Show &ldquo;Powered by ONCEClic&rdquo; footer</span>
             </label>
           </div>
 
           <div className="pt-2">
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full sm:w-auto px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition shadow-md shadow-emerald-500/20 disabled:opacity-50 inline-flex items-center justify-center space-x-1.5"
-            >
+            <button type="submit" disabled={saving} className="oc-btn-primary w-full sm:w-auto px-6 py-2.5 text-xs">
               <Save className="w-4 h-4" />
               <span>{saving ? 'Saving Widget Theme...' : 'Save Widget Appearance'}</span>
             </button>
@@ -394,7 +386,7 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
 
         {/* Live Widget Preview Column */}
         <div className="lg:col-span-5 flex flex-col space-y-3">
-          <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="flex items-center justify-between text-xs text-[#64748B]">
             <span className="font-semibold uppercase tracking-wider">Live Widget Preview</span>
             <span className="text-[11px] font-mono">
               {form.position === 'bottom-left' ? 'Left' : 'Right'} &bull;{' '}
@@ -403,7 +395,7 @@ export const WidgetCustomizer: React.FC<WidgetCustomizerProps> = ({ orgName }) =
           </div>
 
           <div
-            className="rounded-2xl border border-slate-800 bg-slate-950 p-4 flex flex-col justify-between min-h-[430px] relative overflow-hidden"
+            className="rounded-2xl border border-slate-200 bg-[#080D1B] p-4 flex flex-col justify-between min-h-[430px] relative overflow-hidden"
             data-testid="widget-live-preview"
           >
             {/* Preview Chat Card */}

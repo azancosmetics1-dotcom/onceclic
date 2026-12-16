@@ -1,126 +1,103 @@
 import React, { useEffect } from 'react';
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/Footer';
-import { ShieldCheck, Lock, Key, CheckCircle2, Server, EyeOff, FileCode2, Mail } from 'lucide-react';
+import { ShieldCheck, Lock, Key, Server, EyeOff, FileCode2, Mail } from 'lucide-react';
 
 export const Security: React.FC = () => {
   useEffect(() => {
     document.title = 'Security & Trust — ONCEClic';
   }, []);
 
+  const pillars = [
+    {
+      icon: Lock,
+      title: 'Multi-Tenant Data Isolation',
+      desc: 'All customer data, appointment schedules, and business knowledge base entries are segregated by organization IDs at the database layer.',
+    },
+    {
+      icon: ShieldCheck,
+      title: 'Role-Based Access Control (RBAC)',
+      desc: 'Granular team role permissions (Owner, Manager, Employee) ensure sensitive settings, API tokens, and billing actions remain restricted to authorized members.',
+    },
+    {
+      icon: Key,
+      title: 'Server-Side Secret Isolation',
+      desc: 'OAuth access tokens, API credentials, and internal provider keys are stored exclusively on backend servers and never exposed to browser clients.',
+    },
+    {
+      icon: FileCode2,
+      title: 'Cryptographic Webhook Verification',
+      desc: 'Inbound payment and integration webhooks are verified using HMAC-SHA256 signatures and timestamp validation to prevent spoofing and replay attacks.',
+    },
+    {
+      icon: EyeOff,
+      title: 'AI Grounding & Anti-Injection',
+      desc: 'Prompt injection defense layers and factual grounding constraints restrict AI responses to your verified knowledge base.',
+    },
+    {
+      icon: Server,
+      title: 'Merchant of Record (Creem)',
+      desc: 'Credit card details and financial credentials are processed directly by Creem. ONCEClic never stores or transmits raw credit card numbers.',
+    },
+  ];
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-slate-950">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#080D1B] flex flex-col">
       <Navbar />
 
-      <main className="flex-1 py-16 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full">
-        <div className="mb-10 pb-6 border-b border-slate-800">
-          <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold uppercase tracking-wider mb-4">
+      <section className="bg-[#080D1B] text-white py-16 sm:py-20 border-b border-white/10 oc-grid-dark">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111A2D] border border-white/15 text-xs font-semibold text-[#22D3EE]">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Architecture & Trust</span>
+            <span>Architecture &amp; Trust</span>
           </div>
-          <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
-            Security & Trust
+          <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight">
+            Security &amp; Trust
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-2">
-            How ONCEClic protects your business knowledge, customer conversations, and integrations.
+          <p className="text-base text-slate-300 max-w-2xl">
+            How ONCEClic protects your business knowledge, customer conversations, and connected calendars.
           </p>
         </div>
+      </section>
 
-        <div className="space-y-8 text-sm text-slate-300 leading-relaxed">
-          {/* Commitment */}
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-4">
-            <h2 className="text-lg font-bold text-white">Our Security Principles</h2>
-            <p>
-              At <strong>ONCEClic</strong>, security is built into our core architectural design. We implement strict tenant isolation, server-side credential management, and AI prompt-grounding defenses to ensure your business operations remain protected.
-            </p>
-          </section>
+      <main className="flex-1 py-16 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full space-y-8">
+        <section className="oc-card-light p-6 sm:p-8 space-y-3">
+          <h2 className="text-lg font-bold text-[#080D1B]">Our Security Principles</h2>
+          <p className="text-sm text-[#64748B] leading-relaxed">
+            At <strong className="text-[#080D1B]">ONCEClic</strong>, security is built into our core architecture. We enforce strict tenant isolation, server-side credential management, and AI prompt-grounding defenses to protect your organization and customer interactions.
+          </p>
+        </section>
 
-          {/* Architecture Grid */}
-          <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Multi-Tenant Isolation */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
-                <Lock className="w-5 h-5" />
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {pillars.map((p) => {
+            const Icon = p.icon;
+            return (
+              <div key={p.title} className="oc-card-light p-6 space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-[#6657F5]/10 text-[#6657F5] flex items-center justify-center">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-bold text-[#080D1B]">{p.title}</h3>
+                <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed">{p.desc}</p>
               </div>
-              <h3 className="text-base font-bold text-white">Multi-Tenant Tenant Isolation</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                All customer data, appointment schedules, and business knowledge base entries are strictly segregated by organization IDs at the database layer. No cross-tenant data leakage is permitted.
-              </p>
-            </div>
+            );
+          })}
+        </section>
 
-            {/* Role-Based Access Control */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-              <h3 className="text-base font-bold text-white">Role-Based Access (RBAC)</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Granular team role permissions (Owner, Manager, Staff) ensure that sensitive settings, API tokens, and billing actions are only accessible by authorized members.
-              </p>
-            </div>
-
-            {/* Server-Side Credentials */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
-                <Key className="w-5 h-5" />
-              </div>
-              <h3 className="text-base font-bold text-white">Server-Side Secret Isolation</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                OAuth access tokens, API credentials, and internal provider keys are stored exclusively on secure backend servers and are never exposed to browser clients.
-              </p>
-            </div>
-
-            {/* Webhook HMAC Verification */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
-                <FileCode2 className="w-5 h-5" />
-              </div>
-              <h3 className="text-base font-bold text-white">Cryptographic Webhook Verification</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Inbound payment and integration webhooks are verified using HMAC-SHA256 signature hashes and timestamp validation to prevent spoofing and replay attacks.
-              </p>
-            </div>
-
-            {/* AI Safety & Anti-Injection */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
-                <EyeOff className="w-5 h-5" />
-              </div>
-              <h3 className="text-base font-bold text-white">AI Grounding & Anti-Injection</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Prompt injection defense layers and factual grounding constraints restrict AI responses strictly to your verified knowledge base, preventing prompt leaking and malicious prompt overrides.
-              </p>
-            </div>
-
-            {/* Merchant of Record Security */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
-                <Server className="w-5 h-5" />
-              </div>
-              <h3 className="text-base font-bold text-white">Secure Merchant of Record (Creem)</h3>
-              <p className="text-xs text-slate-400 leading-relaxed">
-                Credit card details and financial credentials are processed directly by Creem. OnceClic never stores or transmits raw credit card numbers.
-              </p>
-            </div>
-          </section>
-
-          {/* Vulnerability Reporting */}
-          <section className="bg-slate-900 border border-emerald-500/20 rounded-2xl p-6 sm:p-8 space-y-4">
-            <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-              <Mail className="w-5 h-5 text-emerald-400" />
-              <span>Responsible Security Disclosure</span>
-            </h2>
-            <p>
-              If you identify a security vulnerability or have a security-related question, please contact our security team directly:
-            </p>
-            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs font-mono">
-              <span className="text-slate-400">Security Contact: </span>
-              <a href="mailto:kamiabc007@gmail.com" className="text-emerald-400 hover:underline font-bold">
-                kamiabc007@gmail.com
-              </a>
-            </div>
-          </section>
-        </div>
+        <section className="bg-[#080D1B] text-white rounded-2xl p-6 sm:p-8 space-y-4 shadow-oc-card">
+          <h2 className="text-lg font-bold flex items-center gap-2">
+            <Mail className="w-5 h-5 text-[#22D3EE]" />
+            <span>Responsible Security Disclosure</span>
+          </h2>
+          <p className="text-sm text-slate-300 leading-relaxed">
+            If you identify a security vulnerability or have a security-related question, please contact our team directly:
+          </p>
+          <div className="bg-[#111A2D] border border-white/10 rounded-xl p-4 text-xs font-mono">
+            <span className="text-slate-400">Security Contact: </span>
+            <a href="mailto:kamiabc007@gmail.com" className="text-[#22D3EE] hover:underline font-bold">
+              kamiabc007@gmail.com
+            </a>
+          </div>
+        </section>
       </main>
 
       <Footer />

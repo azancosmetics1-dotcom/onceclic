@@ -2,18 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
 import { EmailConnection } from '@onceclic/shared';
 import { Badge } from '../components/Badge';
-import {
-  Mail,
-  Save,
-  CheckCircle2,
-  AlertCircle,
-  Copy,
-  Check,
-  Send,
-  Zap,
-  Server,
-  Key,
-} from 'lucide-react';
+import { Mail, Save, CheckCircle2, AlertCircle, Copy, Check, Zap, Server } from 'lucide-react';
 
 export const EmailPage: React.FC = () => {
   const [connection, setConnection] = useState<EmailConnection | null>(null);
@@ -23,7 +12,6 @@ export const EmailPage: React.FC = () => {
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
-  // Form inputs
   const [formData, setFormData] = useState({
     providerType: 'WEBHOOK' as 'WEBHOOK' | 'SMTP_IMAP',
     smtpHost: '',
@@ -95,7 +83,7 @@ export const EmailPage: React.FC = () => {
   if (loading) {
     return (
       <div className="flex justify-center py-20">
-        <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+        <div className="w-8 h-8 border-2 border-[#6657F5] border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
@@ -105,19 +93,18 @@ export const EmailPage: React.FC = () => {
 
   return (
     <div className="space-y-6 sm:space-y-8 max-w-5xl w-full min-w-0">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 min-w-0">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2 flex-wrap">
-            <Mail className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-400 flex-shrink-0" />
+          <h1 className="text-xl sm:text-2xl font-extrabold text-[#080D1B] flex items-center gap-2 flex-wrap">
+            <Mail className="w-6 h-6 text-[#6657F5] shrink-0" />
             <span>Automated Email Answering</span>
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-[#64748B] mt-1">
             Connect your business email to automatically answer incoming customer questions and schedule appointments.
           </p>
         </div>
 
-        <div className="flex items-center space-x-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <Badge variant="warning">COMING SOON</Badge>
           <Badge variant={connection?.isActive ? 'success' : 'neutral'}>
             {connection?.isActive ? 'EMAIL CONNECTED' : 'EMAIL NOT CONNECTED'}
@@ -125,35 +112,33 @@ export const EmailPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 flex items-start space-x-2.5 text-xs text-amber-200">
-        <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-2.5 text-xs text-amber-900">
+        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
         <span>
           <strong>Coming Soon:</strong> Automated inbound email answering is currently in development. Your live AI receptionist operates on Website AI Voice, Website Live Chat, and Calendar Booking with owner email alerts.
         </span>
       </div>
 
       {saveSuccess && (
-        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex items-center space-x-2 text-xs text-emerald-400 font-semibold break-words">
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-2 text-xs text-emerald-700 font-semibold">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>Email settings updated successfully!</span>
         </div>
       )}
 
-      {/* Integration Method 1: Forwarding & Inbound Webhook (Recommended) */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl sm:rounded-3xl p-5 sm:p-8 space-y-6 min-w-0">
+      <div className="oc-card-light p-5 sm:p-8 space-y-6 min-w-0">
         <div className="min-w-0">
-          <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 flex-wrap">
-            <Zap className="w-5 h-5 text-emerald-400 flex-shrink-0" />
-            <span>Option 1: Inbound Email Webhook & Forwarding (Recommended)</span>
+          <h2 className="text-sm sm:text-base font-bold text-[#080D1B] flex items-center gap-2 flex-wrap">
+            <Zap className="w-5 h-5 text-[#6657F5] shrink-0" />
+            <span>Option 1: Inbound Email Webhook &amp; Forwarding (Recommended)</span>
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-[#64748B] mt-1">
             Forward your support email to your dedicated address or configure SendGrid/Mailgun webhook.
           </p>
         </div>
 
-        {/* Inbound Address */}
         <div className="space-y-2 min-w-0">
-          <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block">
+          <label className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] block">
             Dedicated Inbound Reception Address
           </label>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
@@ -161,36 +146,32 @@ export const EmailPage: React.FC = () => {
               type="text"
               readOnly
               value={connection?.inboundAddress || ''}
-              className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-emerald-400 font-mono focus:outline-none min-w-0 truncate"
+              className="flex-1 bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-[#6657F5] font-mono focus:outline-none min-w-0 truncate"
             />
             <button
               onClick={() => copy(connection?.inboundAddress || '', 'address')}
-              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-750 text-slate-200 text-xs font-semibold rounded-xl transition flex items-center justify-center space-x-1.5 shrink-0"
+              className="oc-btn-secondary-light px-4 py-2.5 text-xs shrink-0"
             >
-              {copiedAddress ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedAddress ? <Check className="w-3.5 h-3.5 text-[#6657F5]" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedAddress ? 'Copied' : 'Copy'}</span>
             </button>
           </div>
         </div>
 
-        {/* Webhook Endpoint URL */}
         <div className="space-y-2 min-w-0">
-          <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block">
+          <label className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] block">
             Inbound Provider Webhook URL
           </label>
-          <div className="flex items-center min-w-0">
-            <input
-              type="text"
-              readOnly
-              value={webhookUrl}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-300 font-mono focus:outline-none min-w-0 truncate"
-            />
-          </div>
+          <input
+            type="text"
+            readOnly
+            value={webhookUrl}
+            className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-[#080D1B] font-mono focus:outline-none min-w-0 truncate"
+          />
         </div>
 
-        {/* Webhook Secret Token */}
         <div className="space-y-2 min-w-0">
-          <label className="text-xs font-semibold uppercase tracking-wider text-slate-400 block">
+          <label className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] block">
             Webhook Secret Token (Header: x-webhook-token)
           </label>
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0">
@@ -198,116 +179,111 @@ export const EmailPage: React.FC = () => {
               type="text"
               readOnly
               value={connection?.webhookToken || ''}
-              className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-300 font-mono focus:outline-none min-w-0 truncate"
+              className="flex-1 bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-[#080D1B] font-mono focus:outline-none min-w-0 truncate"
             />
             <button
               onClick={() => copy(connection?.webhookToken || '', 'token')}
-              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-750 text-slate-200 text-xs font-semibold rounded-xl transition flex items-center justify-center space-x-1.5 shrink-0"
+              className="oc-btn-secondary-light px-4 py-2.5 text-xs shrink-0"
             >
-              {copiedToken ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedToken ? <Check className="w-3.5 h-3.5 text-[#6657F5]" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedToken ? 'Copied' : 'Copy'}</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Integration Method 2: Direct SMTP & IMAP */}
-      <form onSubmit={handleSave} className="bg-slate-900 border border-slate-800 rounded-2xl sm:rounded-3xl p-5 sm:p-8 space-y-6 min-w-0">
+      <form onSubmit={handleSave} className="oc-card-light p-5 sm:p-8 space-y-6 min-w-0">
         <div className="min-w-0">
-          <h2 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 flex-wrap">
-            <Server className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+          <h2 className="text-sm sm:text-base font-bold text-[#080D1B] flex items-center gap-2 flex-wrap">
+            <Server className="w-5 h-5 text-[#6657F5] shrink-0" />
             <span>Option 2: Direct SMTP / IMAP Mailbox Connection</span>
           </h2>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs text-[#64748B] mt-1">
             Provide your mail server credentials if you prefer direct connection over webhooks.
           </p>
         </div>
 
-        <div className="flex items-center space-x-3 p-4 bg-slate-950 border border-slate-800 rounded-2xl min-w-0">
+        <div className="flex items-center gap-3 p-4 bg-[#F8FAFC] border border-slate-200 rounded-xl min-w-0">
           <input
             type="checkbox"
             id="isActive"
             checked={formData.isActive}
             onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-            className="w-5 h-5 rounded text-emerald-500 accent-emerald-500 cursor-pointer shrink-0"
+            className="w-4 h-4 rounded accent-[#6657F5] cursor-pointer shrink-0"
           />
-          <label htmlFor="isActive" className="text-xs font-semibold text-white cursor-pointer">
+          <label htmlFor="isActive" className="text-xs font-semibold text-[#080D1B] cursor-pointer">
             Enable Automatic AI Email Replies
           </label>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 min-w-0">
           <div className="space-y-4 min-w-0">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Outgoing Mail (SMTP)</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748B]">Outgoing Mail (SMTP)</h3>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">SMTP Host</label>
+              <label className="block text-xs font-semibold text-[#080D1B] mb-1">SMTP Host</label>
               <input
                 type="text"
                 placeholder="smtp.mailgun.org"
                 value={formData.smtpHost}
                 onChange={(e) => setFormData({ ...formData, smtpHost: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">SMTP Port</label>
+              <label className="block text-xs font-semibold text-[#080D1B] mb-1">SMTP Port</label>
               <input
                 type="number"
                 value={formData.smtpPort}
                 onChange={(e) => setFormData({ ...formData, smtpPort: parseInt(e.target.value, 10) || 587 })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">SMTP Username</label>
+              <label className="block text-xs font-semibold text-[#080D1B] mb-1">SMTP Username</label>
               <input
                 type="text"
                 value={formData.smtpUser}
                 onChange={(e) => setFormData({ ...formData, smtpUser: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
               />
             </div>
           </div>
 
           <div className="space-y-4 min-w-0">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Incoming Mail (IMAP)</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748B]">Incoming Mail (IMAP)</h3>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">IMAP Host</label>
+              <label className="block text-xs font-semibold text-[#080D1B] mb-1">IMAP Host</label>
               <input
                 type="text"
                 placeholder="imap.mailgun.org"
                 value={formData.imapHost}
                 onChange={(e) => setFormData({ ...formData, imapHost: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">IMAP Port</label>
+              <label className="block text-xs font-semibold text-[#080D1B] mb-1">IMAP Port</label>
               <input
                 type="number"
                 value={formData.imapPort}
                 onChange={(e) => setFormData({ ...formData, imapPort: parseInt(e.target.value, 10) || 993 })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">IMAP Username</label>
+              <label className="block text-xs font-semibold text-[#080D1B] mb-1">IMAP Username</label>
               <input
                 type="text"
                 value={formData.imapUser}
                 onChange={(e) => setFormData({ ...formData, imapUser: e.target.value })}
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
               />
             </div>
           </div>
         </div>
 
-        <div className="pt-4 border-t border-slate-800 flex justify-end">
-          <button
-            type="submit"
-            disabled={saving}
-            className="w-full sm:w-auto px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition flex items-center justify-center space-x-1.5 shadow-md shadow-emerald-500/20 disabled:opacity-50"
-          >
+        <div className="pt-4 border-t border-slate-100 flex justify-end">
+          <button type="submit" disabled={saving} className="oc-btn-primary w-full sm:w-auto px-6 py-2.5 text-xs">
             <Save className="w-4 h-4" />
             <span>{saving ? 'Saving...' : 'Save Email Configuration'}</span>
           </button>

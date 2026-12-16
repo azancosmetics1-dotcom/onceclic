@@ -691,11 +691,11 @@ export const AppointmentsPage: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-black text-white flex items-center space-x-2 tracking-tight">
-            <CalendarIcon className="w-6 h-6 text-emerald-400 shrink-0" />
+          <h1 className="text-2xl font-extrabold text-[#080D1B] flex items-center gap-2 tracking-tight">
+            <CalendarIcon className="w-6 h-6 text-[#6657F5] shrink-0" />
             <span>{termBookings} &amp; Scheduling</span>
           </h1>
-          <p className="text-xs text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-[#64748B] mt-1">
             {isRestaurant
               ? `Native reservation schedule, party sizes, blocks, and availability (${orgTimezone}).`
               : isClinic
@@ -705,11 +705,11 @@ export const AppointmentsPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <div className="flex rounded-xl bg-slate-900 border border-slate-800 p-1">
+          <div className="flex rounded-xl bg-white border border-slate-200 p-1 shadow-oc-sm">
             <button
               onClick={() => setActiveTab('list')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                activeTab === 'list' ? 'bg-emerald-500 text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'
+                activeTab === 'list' ? 'bg-[#6657F5] text-white shadow-sm' : 'text-[#64748B] hover:text-[#080D1B]'
               }`}
             >
               {termBookings} ({appointments.length})
@@ -717,7 +717,9 @@ export const AppointmentsPage: React.FC = () => {
             <button
               onClick={() => setActiveTab('availability')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                activeTab === 'availability' ? 'bg-emerald-500 text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'
+                activeTab === 'availability'
+                  ? 'bg-[#6657F5] text-white shadow-sm'
+                  : 'text-[#64748B] hover:text-[#080D1B]'
               }`}
             >
               Availability Rules
@@ -726,12 +728,12 @@ export const AppointmentsPage: React.FC = () => {
 
           {activeTab === 'list' && (
             <>
-              <div className="flex rounded-xl bg-slate-900 border border-slate-800 p-1">
+              <div className="flex rounded-xl bg-white border border-slate-200 p-1 shadow-oc-sm">
                 <button
                   type="button"
                   onClick={() => setViewMode('calendar')}
-                  className={`inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                    viewMode === 'calendar' ? 'bg-slate-800 text-emerald-400' : 'text-slate-400 hover:text-white'
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    viewMode === 'calendar' ? 'bg-[#080D1B] text-white' : 'text-[#64748B] hover:text-[#080D1B]'
                   }`}
                 >
                   <LayoutGrid className="w-3.5 h-3.5" />
@@ -740,8 +742,8 @@ export const AppointmentsPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setViewMode('list')}
-                  className={`inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
-                    viewMode === 'list' ? 'bg-slate-800 text-emerald-400' : 'text-slate-400 hover:text-white'
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+                    viewMode === 'list' ? 'bg-[#080D1B] text-white' : 'text-[#64748B] hover:text-[#080D1B]'
                   }`}
                 >
                   <List className="w-3.5 h-3.5" />
@@ -752,7 +754,7 @@ export const AppointmentsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openBlockModal(cursorYmd)}
-                className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 font-semibold text-xs rounded-xl transition shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-xs rounded-xl transition shrink-0"
               >
                 <Ban className="w-3.5 h-3.5" />
                 <span>Block Time / Holiday</span>
@@ -761,7 +763,7 @@ export const AppointmentsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openAddModal(cursorYmd)}
-                className="inline-flex items-center space-x-1.5 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition shadow-md shadow-emerald-500/20 shrink-0"
+                className="oc-btn-primary px-4 py-2 text-xs shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 <span>Add {termBooking}</span>
@@ -772,12 +774,12 @@ export const AppointmentsPage: React.FC = () => {
       </div>
 
       {actionError && (
-        <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
-          <span className="flex items-center space-x-2">
+        <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+          <span className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{actionError}</span>
           </span>
-          <button onClick={() => setActionError(null)} className="text-rose-200 hover:text-white font-semibold">
+          <button onClick={() => setActionError(null)} className="text-rose-700 hover:underline font-semibold">
             Dismiss
           </button>
         </div>
@@ -786,15 +788,15 @@ export const AppointmentsPage: React.FC = () => {
       {activeTab === 'list' && (
         <div className="space-y-4 min-w-0">
           {/* Status Filter */}
-          <div className="flex items-center space-x-2 overflow-x-auto pb-1 text-xs max-w-full">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs max-w-full">
             {['ALL', 'CONFIRMED', 'REQUESTED', 'COMPLETED', 'CANCELED', 'NO_SHOW'].map((st) => (
               <button
                 key={st}
                 onClick={() => setFilterStatus(st)}
-                className={`px-3 py-1.5 rounded-lg font-medium border transition shrink-0 ${
+                className={`px-3 py-1.5 rounded-lg font-semibold border transition shrink-0 ${
                   filterStatus === st
-                    ? 'bg-slate-800 border-emerald-500/50 text-emerald-400 font-bold'
-                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    ? 'bg-[#6657F5] border-[#6657F5] text-white'
+                    : 'bg-white border-slate-200 text-[#64748B] hover:text-[#080D1B]'
                 }`}
               >
                 {st}
@@ -804,17 +806,14 @@ export const AppointmentsPage: React.FC = () => {
 
           {loading ? (
             <div className="flex justify-center py-20">
-              <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+              <div className="w-8 h-8 border-2 border-[#6657F5] border-t-transparent rounded-full animate-spin" />
             </div>
           ) : loadError ? (
-            <div className="bg-slate-900 border border-rose-500/30 rounded-3xl p-8 text-center space-y-3">
-              <AlertCircle className="w-8 h-8 text-rose-400 mx-auto" />
-              <h3 className="text-sm font-bold text-white">Unable to load {termBookings.toLowerCase()}</h3>
-              <p className="text-xs text-rose-300">{loadError}</p>
-              <button
-                onClick={loadData}
-                className="inline-flex items-center space-x-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold rounded-xl transition"
-              >
+            <div className="oc-card-light border-rose-200 p-8 text-center space-y-3">
+              <AlertCircle className="w-8 h-8 text-rose-600 mx-auto" />
+              <h3 className="text-sm font-bold text-[#080D1B]">Unable to load {termBookings.toLowerCase()}</h3>
+              <p className="text-xs text-rose-600">{loadError}</p>
+              <button onClick={loadData} className="oc-btn-secondary-light px-4 py-2 text-xs">
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Retry</span>
               </button>
@@ -822,12 +821,12 @@ export const AppointmentsPage: React.FC = () => {
           ) : viewMode === 'calendar' ? (
             <div className="space-y-5">
               {/* Calendar Navigation Toolbar */}
-              <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center space-x-2">
+              <div className="oc-card-light p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => handleNavigateCalendar(-1)}
-                    className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 hover:text-white"
+                    className="p-2 rounded-lg bg-[#F8FAFC] border border-slate-200 text-[#080D1B] hover:bg-slate-100"
                     aria-label="Previous period"
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -835,19 +834,19 @@ export const AppointmentsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setCursorYmd(getTodayInTimezone(orgTimezone))}
-                    className="px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-xs font-semibold text-emerald-400 hover:border-emerald-500/40"
+                    className="px-3 py-1.5 rounded-lg bg-[#F8FAFC] border border-slate-200 text-xs font-semibold text-[#6657F5] hover:border-[#6657F5]/40"
                   >
                     Today
                   </button>
                   <button
                     type="button"
                     onClick={() => handleNavigateCalendar(1)}
-                    className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-300 hover:text-white"
+                    className="p-2 rounded-lg bg-[#F8FAFC] border border-slate-200 text-[#080D1B] hover:bg-slate-100"
                     aria-label="Next period"
                   >
                     <ChevronRight className="w-4 h-4" />
                   </button>
-                  <span className="text-xs sm:text-sm font-bold text-white ml-2">
+                  <span className="text-xs sm:text-sm font-bold text-[#080D1B] ml-2">
                     {calendarSubView === 'day'
                       ? formatYmdLabel(cursorYmd)
                       : calendarSubView === 'week'
@@ -860,16 +859,14 @@ export const AppointmentsPage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex rounded-xl bg-slate-950 border border-slate-800 p-1 self-start sm:self-auto">
+                <div className="flex rounded-xl bg-[#F8FAFC] border border-slate-200 p-1 self-start sm:self-auto">
                   {(['day', 'week', 'month'] as CalendarSubView[]).map((sub) => (
                     <button
                       key={sub}
                       type="button"
                       onClick={() => setCalendarSubView(sub)}
                       className={`px-3 py-1 rounded-lg text-xs font-semibold capitalize transition ${
-                        calendarSubView === sub
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:text-white'
+                        calendarSubView === sub ? 'bg-[#6657F5] text-white' : 'text-[#64748B] hover:text-[#080D1B]'
                       }`}
                     >
                       {sub}
@@ -889,28 +886,28 @@ export const AppointmentsPage: React.FC = () => {
                 const dayBlocks = blocks.filter((b) => doesIntervalOverlapYmd(b.startTime, b.endTime, cursorYmd, orgTimezone));
 
                 return (
-                  <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                  <div className="oc-card-light p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                       <div>
-                        <h3 className="text-sm font-bold text-white">{formatYmdLabel(cursorYmd)}</h3>
-                        <p className="text-[11px] text-slate-400">
+                        <h3 className="text-sm font-bold text-[#080D1B]">{formatYmdLabel(cursorYmd)}</h3>
+                        <p className="text-[11px] text-[#64748B]">
                           {dayClosed
                             ? 'Closed per weekly availability rules'
                             : `Open ${dayRule?.startTime || '09:00'} – ${dayRule?.endTime || '17:00'} (${orgTimezone})`}
                         </p>
                       </div>
-                      <div className="flex items-center space-x-2">
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => openBlockModal(cursorYmd)}
-                          className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-semibold"
+                          className="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-semibold"
                         >
                           Block Date/Time
                         </button>
                         <button
                           type="button"
                           onClick={() => openAddModal(cursorYmd)}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
+                          className="oc-btn-primary px-3 py-1.5 text-xs"
                         >
                           + Book on Day
                         </button>
@@ -922,16 +919,16 @@ export const AppointmentsPage: React.FC = () => {
                         {dayBlocks.map((blk) => (
                           <div
                             key={blk.id}
-                            className="flex items-center justify-between p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs"
+                            className="flex items-center justify-between p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs"
                           >
-                            <div className="flex items-center space-x-2.5">
-                              <Ban className="w-4 h-4 text-amber-400 shrink-0" />
+                            <div className="flex items-center gap-2.5">
+                              <Ban className="w-4 h-4 text-amber-600 shrink-0" />
                               <div>
-                                <span className="font-bold text-amber-200">{blk.title}</span>
-                                <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-500/20 text-[10px] font-semibold text-amber-300">
+                                <span className="font-bold text-[#080D1B]">{blk.title}</span>
+                                <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 text-[10px] font-semibold text-amber-800">
                                   {blk.blockType.replace(/_/g, ' ')}
                                 </span>
-                                <div className="text-[11px] text-amber-200/80 font-mono mt-0.5">
+                                <div className="text-[11px] text-[#64748B] font-mono mt-0.5">
                                   {blk.isAllDay
                                     ? 'All Day'
                                     : `${formatTimeInTimezone(blk.startTime, orgTimezone)} – ${formatTimeInTimezone(blk.endTime, orgTimezone)}`}
@@ -941,7 +938,7 @@ export const AppointmentsPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => handleDeleteBlock(blk.id)}
-                              className="p-1.5 text-amber-300 hover:text-rose-400 transition"
+                              className="p-1.5 text-[#64748B] hover:text-rose-600 transition"
                               title="Remove block"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -952,7 +949,7 @@ export const AppointmentsPage: React.FC = () => {
                     )}
 
                     {dayAppts.length === 0 ? (
-                      <div className="text-center py-10 text-xs text-slate-400">
+                      <div className="text-center py-10 text-xs text-[#64748B]">
                         No {termBookings.toLowerCase()} scheduled on {formatYmdLabel(cursorYmd)}.
                       </div>
                     ) : (
@@ -964,21 +961,21 @@ export const AppointmentsPage: React.FC = () => {
                               key={appt.id}
                               type="button"
                               onClick={() => openAppointmentDetails(appt)}
-                              className="w-full text-left p-3.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-emerald-500/50 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                              className="w-full text-left p-3.5 rounded-xl bg-[#F8FAFC] border border-slate-200 hover:border-[#6657F5]/50 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                             >
                               <div className="space-y-1">
-                                <div className="flex items-center space-x-2 flex-wrap">
-                                  <span className="font-mono text-xs font-bold text-emerald-400">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="font-mono text-xs font-bold text-[#6657F5]">
                                     {formatTimeInTimezone(appt.startTime, orgTimezone)} – {formatTimeInTimezone(appt.endTime, orgTimezone)}
                                   </span>
-                                  <span className="text-sm font-bold text-white">{appt.customerName}</span>
+                                  <span className="text-sm font-bold text-[#080D1B]">{appt.customerName}</span>
                                 </div>
-                                <div className="text-xs text-slate-400">
+                                <div className="text-xs text-[#64748B]">
                                   {appt.serviceName} &bull; {computeDurationMinutes(appt)} min
                                 </div>
                               </div>
-                              <div className="flex items-center space-x-2">
-                                <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                              <div className="flex items-center gap-2">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white text-[#64748B] border border-slate-200">
                                   {src === 'AI' ? 'AI Receptionist' : src === 'MANUAL' ? 'Manual' : 'Legacy / Unknown'}
                                 </span>
                                 <Badge
@@ -1020,8 +1017,8 @@ export const AppointmentsPage: React.FC = () => {
                     return (
                       <div
                         key={ymd}
-                        className={`bg-slate-900 border rounded-2xl p-3 flex flex-col min-h-[220px] ${
-                          isToday ? 'border-emerald-500/60' : 'border-slate-800'
+                        className={`bg-white border rounded-2xl p-3 flex flex-col min-h-[220px] shadow-oc-sm ${
+                          isToday ? 'border-[#6657F5] ring-2 ring-[#6657F5]/15' : 'border-slate-200'
                         }`}
                       >
                         <button
@@ -1030,19 +1027,19 @@ export const AppointmentsPage: React.FC = () => {
                             setCursorYmd(ymd);
                             setCalendarSubView('day');
                           }}
-                          className="text-left pb-2 mb-2 border-b border-slate-800/80 hover:opacity-90"
+                          className="text-left pb-2 mb-2 border-b border-slate-100 hover:opacity-90"
                         >
                           <div className="flex items-center justify-between">
-                            <span className="text-[11px] font-bold uppercase text-slate-400">
+                            <span className="text-[11px] font-bold uppercase text-[#64748B]">
                               {shortDays[weekday]}
                             </span>
                             {isClosed && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-[#64748B]">
                                 Closed
                               </span>
                             )}
                           </div>
-                          <div className={`text-sm font-black mt-0.5 ${isToday ? 'text-emerald-400' : 'text-white'}`}>
+                          <div className={`text-sm font-extrabold mt-0.5 ${isToday ? 'text-[#6657F5]' : 'text-[#080D1B]'}`}>
                             {ymd.slice(5)}
                           </div>
                         </button>
@@ -1051,14 +1048,14 @@ export const AppointmentsPage: React.FC = () => {
                           {dayBlocks.map((blk) => (
                             <div
                               key={blk.id}
-                              className="p-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-200 flex items-center justify-between gap-1"
+                              className="p-1.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] text-amber-800 flex items-center justify-between gap-1"
                               title={blk.title}
                             >
                               <span className="truncate font-semibold">{blk.title}</span>
                               <button
                                 type="button"
                                 onClick={() => handleDeleteBlock(blk.id)}
-                                className="text-amber-300 hover:text-rose-400 shrink-0"
+                                className="text-amber-700 hover:text-rose-600 shrink-0"
                                 title="Delete block"
                               >
                                 <X className="w-3 h-3" />
@@ -1075,16 +1072,16 @@ export const AppointmentsPage: React.FC = () => {
                                 onClick={() => openAppointmentDetails(appt)}
                                 className={`w-full text-left p-2 rounded-lg border text-[11px] transition ${
                                   appt.status === AppointmentStatus.CANCELED
-                                    ? 'bg-rose-950/30 border-rose-800/40 text-rose-200 opacity-70'
-                                    : 'bg-slate-950 border-slate-800 hover:border-emerald-500/50 text-slate-200'
+                                    ? 'bg-rose-50 border-rose-200 text-rose-800 opacity-75'
+                                    : 'bg-[#F8FAFC] border-slate-200 hover:border-[#6657F5]/50 text-[#080D1B]'
                                 }`}
                               >
-                                <div className="font-mono font-bold text-emerald-400 text-[10px]">
+                                <div className="font-mono font-bold text-[#6657F5] text-[10px]">
                                   {formatTimeInTimezone(appt.startTime, orgTimezone)}
                                 </div>
                                 <div className="font-bold truncate">{appt.customerName}</div>
-                                <div className="text-[10px] text-slate-400 truncate">{appt.serviceName}</div>
-                                <div className="mt-1 flex items-center justify-between text-[9px] text-slate-400">
+                                <div className="text-[10px] text-[#64748B] truncate">{appt.serviceName}</div>
+                                <div className="mt-1 flex items-center justify-between text-[9px] text-[#64748B]">
                                   <span>{appt.status}</span>
                                   <span>{src === 'AI' ? 'AI' : src === 'MANUAL' ? 'Manual' : '—'}</span>
                                 </div>
@@ -1100,10 +1097,10 @@ export const AppointmentsPage: React.FC = () => {
 
               {/* MONTH VIEW */}
               {calendarSubView === 'month' && (
-                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-4 overflow-x-auto">
+                <div className="oc-card-light p-3 sm:p-4 overflow-x-auto">
                   <div className="grid grid-cols-7 gap-1.5 min-w-[640px]">
                     {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
-                      <div key={d} className="text-center text-[11px] font-bold uppercase text-slate-500 py-1.5">
+                      <div key={d} className="text-center text-[11px] font-bold uppercase text-[#64748B] py-1.5">
                         {d}
                       </div>
                     ))}
@@ -1125,33 +1122,33 @@ export const AppointmentsPage: React.FC = () => {
                           }}
                           className={`min-h-[86px] p-2 rounded-xl border text-left transition flex flex-col justify-between ${
                             isToday
-                              ? 'border-emerald-500/60 bg-emerald-500/5'
+                              ? 'border-[#6657F5] bg-[#6657F5]/5'
                               : inMonth
-                              ? 'border-slate-800 bg-slate-950/80 hover:border-slate-700'
-                              : 'border-slate-900 bg-slate-950/30 opacity-50'
+                              ? 'border-slate-200 bg-[#F8FAFC] hover:border-slate-300'
+                              : 'border-slate-100 bg-slate-50/50 opacity-50'
                           }`}
                         >
                           <div className="flex items-center justify-between w-full">
-                            <span className={`text-xs font-bold ${isToday ? 'text-emerald-400' : 'text-slate-200'}`}>
+                            <span className={`text-xs font-bold ${isToday ? 'text-[#6657F5]' : 'text-[#080D1B]'}`}>
                               {Number(ymd.slice(8))}
                             </span>
                             {dayBlocks.length > 0 && (
-                              <span className="w-2 h-2 rounded-full bg-amber-400" title="Blocked / Holiday" />
+                              <span className="w-2 h-2 rounded-full bg-amber-500" title="Blocked / Holiday" />
                             )}
                           </div>
                           <div className="space-y-1 w-full mt-1">
                             {dayBlocks.slice(0, 1).map((b) => (
-                              <div key={b.id} className="truncate px-1 py-0.5 rounded bg-amber-500/15 text-[9px] text-amber-300 font-semibold">
+                              <div key={b.id} className="truncate px-1 py-0.5 rounded bg-amber-50 text-[9px] text-amber-800 font-semibold">
                                 {b.title}
                               </div>
                             ))}
                             {dayAppts.slice(0, 2).map((a) => (
-                              <div key={a.id} className="truncate px-1 py-0.5 rounded bg-emerald-500/15 text-[9px] text-emerald-300 font-medium">
+                              <div key={a.id} className="truncate px-1 py-0.5 rounded bg-[#6657F5]/10 text-[9px] text-[#6657F5] font-medium">
                                 {formatTimeInTimezone(a.startTime, orgTimezone)} {a.customerName}
                               </div>
                             ))}
                             {dayAppts.length > 2 && (
-                              <div className="text-[9px] text-slate-400 font-semibold">
+                              <div className="text-[9px] text-[#64748B] font-semibold">
                                 +{dayAppts.length - 2} more
                               </div>
                             )}
@@ -1165,25 +1162,25 @@ export const AppointmentsPage: React.FC = () => {
 
               {/* Active Calendar Blocks & Holidays List */}
               {blocks.length > 0 && (
-                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center space-x-2">
-                    <Ban className="w-3.5 h-3.5 text-amber-400" />
+                <div className="oc-card-light p-4 sm:p-5 space-y-3">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#64748B] flex items-center gap-2">
+                    <Ban className="w-3.5 h-3.5 text-amber-600" />
                     <span>Scheduled Blocks, Breaks &amp; Holidays ({blocks.length})</span>
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     {blocks.map((blk) => (
                       <div
                         key={blk.id}
-                        className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs"
+                        className="flex items-center justify-between p-3 rounded-xl bg-[#F8FAFC] border border-slate-200 text-xs"
                       >
                         <div className="min-w-0 pr-2">
-                          <div className="flex items-center space-x-2">
-                            <span className="font-bold text-white truncate">{blk.title}</span>
-                            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] font-semibold text-amber-300 shrink-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-[#080D1B] truncate">{blk.title}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-semibold text-amber-800 shrink-0">
                               {blk.blockType.replace(/_/g, ' ')}
                             </span>
                           </div>
-                          <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                          <div className="text-[11px] font-mono text-[#64748B] mt-0.5">
                             {formatDateInTimezone(blk.startTime, orgTimezone)}{' '}
                             {blk.isAllDay
                               ? '(All Day)'
@@ -1193,7 +1190,7 @@ export const AppointmentsPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleDeleteBlock(blk.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-400 transition shrink-0"
+                          className="p-1.5 text-[#64748B] hover:text-rose-600 transition shrink-0"
                           title="Delete block"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -1205,10 +1202,10 @@ export const AppointmentsPage: React.FC = () => {
               )}
             </div>
           ) : filteredAppointments.length === 0 ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 sm:p-12 text-center space-y-3">
-              <CalendarIcon className="w-10 h-10 text-slate-600 mx-auto" />
-              <h3 className="text-sm font-bold text-white">No {termBookings.toLowerCase()} found</h3>
-              <p className="text-xs text-slate-400">
+            <div className="oc-card-light p-8 sm:p-12 text-center space-y-3">
+              <CalendarIcon className="w-10 h-10 text-slate-300 mx-auto" />
+              <h3 className="text-sm font-bold text-[#080D1B]">No {termBookings.toLowerCase()} found</h3>
+              <p className="text-xs text-[#64748B]">
                 {isRestaurant
                   ? 'Customers can reserve tables through your AI receptionist, or you can add a manual reservation above.'
                   : isClinic
@@ -1217,11 +1214,11 @@ export const AppointmentsPage: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+            <div className="oc-card-light overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-800 bg-slate-950/60 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    <tr className="border-b border-slate-200 bg-[#F8FAFC] text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
                       <th className="py-3 px-4">{termCustomer} / ID</th>
                       <th className="py-3 px-4">Contact</th>
                       <th className="py-3 px-4">Service &amp; Duration</th>
@@ -1232,7 +1229,7 @@ export const AppointmentsPage: React.FC = () => {
                       <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/80 text-xs">
+                  <tbody className="divide-y divide-slate-100 text-xs">
                     {filteredAppointments.map((appt) => {
                       const durationMin = computeDurationMinutes(appt);
                       const source = resolveBookingSource(appt);
@@ -1242,45 +1239,41 @@ export const AppointmentsPage: React.FC = () => {
                           : null;
 
                       return (
-                        <tr key={appt.id} className="hover:bg-slate-800/30 transition align-top">
+                        <tr key={appt.id} className="hover:bg-[#F8FAFC] transition align-top">
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-white">{appt.customerName}</div>
-                            <div className="text-[11px] font-mono text-slate-500 mt-0.5" title={appt.id}>
+                            <div className="font-bold text-[#080D1B]">{appt.customerName}</div>
+                            <div className="text-[11px] font-mono text-[#64748B] mt-0.5" title={appt.id}>
                               ID: {appt.id}
                             </div>
                             {appt.notes && (
-                              <p className="text-[11px] text-slate-400 mt-1 max-w-xs break-words">
-                                {appt.notes}
-                              </p>
+                              <p className="text-[11px] text-[#64748B] mt-1 max-w-xs break-words">{appt.notes}</p>
                             )}
                           </td>
-                          <td className="py-3.5 px-4 text-slate-300 space-y-1">
+                          <td className="py-3.5 px-4 text-[#334155] space-y-1">
                             {displayEmail && (
-                              <div className="flex items-center space-x-1.5">
-                                <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                              <div className="flex items-center gap-1.5">
+                                <Mail className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
                                 <span className="truncate max-w-[180px]">{displayEmail}</span>
                               </div>
                             )}
                             {appt.customerPhone && (
-                              <div className="flex items-center space-x-1.5 font-mono">
-                                <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                              <div className="flex items-center gap-1.5 font-mono">
+                                <Phone className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
                                 <span>{appt.customerPhone}</span>
                               </div>
                             )}
-                            {!displayEmail && !appt.customerPhone && (
-                              <span className="text-slate-500">—</span>
-                            )}
+                            {!displayEmail && !appt.customerPhone && <span className="text-[#64748B]">—</span>}
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-semibold text-emerald-400">{appt.serviceName}</div>
-                            <div className="text-[11px] text-slate-400 mt-0.5 flex items-center space-x-1">
-                              <Clock className="w-3 h-3 text-slate-500" />
+                            <div className="font-semibold text-[#6657F5]">{appt.serviceName}</div>
+                            <div className="text-[11px] text-[#64748B] mt-0.5 flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
                               <span>{durationMin} min</span>
                             </div>
                           </td>
-                          <td className="py-3.5 px-4 font-mono text-slate-200 whitespace-nowrap">
+                          <td className="py-3.5 px-4 font-mono text-[#080D1B] whitespace-nowrap">
                             <div>{formatDateInTimezone(appt.startTime, orgTimezone)}</div>
-                            <div className="text-slate-400 text-[11px] mt-0.5">
+                            <div className="text-[#64748B] text-[11px] mt-0.5">
                               {formatTimeInTimezone(appt.startTime, orgTimezone)} –{' '}
                               {formatTimeInTimezone(appt.endTime, orgTimezone)}
                             </div>
@@ -1302,36 +1295,36 @@ export const AppointmentsPage: React.FC = () => {
                           </td>
                           <td className="py-3.5 px-4">
                             {source === 'AI' ? (
-                              <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30 whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#6657F5]/10 text-[#6657F5] border border-[#6657F5]/20 whitespace-nowrap">
                                 <Bot className="w-3 h-3" />
                                 <span>AI Receptionist</span>
                               </span>
                             ) : source === 'MANUAL' ? (
-                              <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
                                 <UserCheck className="w-3 h-3" />
                                 <span>Manual</span>
                               </span>
                             ) : (
-                              <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-[#64748B] border border-slate-200 whitespace-nowrap">
                                 <span>Legacy / Unknown</span>
                               </span>
                             )}
                           </td>
-                          <td className="py-3.5 px-4 text-[11px] text-slate-400 whitespace-nowrap font-mono">
+                          <td className="py-3.5 px-4 text-[11px] text-[#64748B] whitespace-nowrap font-mono">
                             {formatDateInTimezone(appt.createdAt, orgTimezone)}
                           </td>
                           <td className="py-3.5 px-4 text-right">
                             <div className="inline-flex flex-wrap justify-end gap-1.5">
                               <button
                                 onClick={() => openAppointmentDetails(appt)}
-                                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold rounded-lg transition"
+                                className="px-2.5 py-1 bg-[#F8FAFC] hover:bg-slate-100 text-[#080D1B] border border-slate-200 text-[11px] font-semibold rounded-lg transition"
                               >
                                 Details
                               </button>
                               {appt.status !== AppointmentStatus.CONFIRMED && (
                                 <button
                                   onClick={() => handleStatusChange(appt.id, AppointmentStatus.CONFIRMED)}
-                                  className="px-2.5 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 text-[11px] font-semibold rounded-lg transition"
+                                  className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-semibold rounded-lg transition"
                                 >
                                   Confirm
                                 </button>
@@ -1339,7 +1332,7 @@ export const AppointmentsPage: React.FC = () => {
                               {appt.status === AppointmentStatus.CONFIRMED && (
                                 <button
                                   onClick={() => handleStatusChange(appt.id, AppointmentStatus.COMPLETED)}
-                                  className="px-2.5 py-1 bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 text-[11px] font-semibold rounded-lg transition"
+                                  className="px-2.5 py-1 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 text-[11px] font-semibold rounded-lg transition"
                                 >
                                   Complete
                                 </button>
@@ -1347,7 +1340,7 @@ export const AppointmentsPage: React.FC = () => {
                               {appt.status !== AppointmentStatus.CANCELED && (
                                 <button
                                   onClick={() => handleStatusChange(appt.id, AppointmentStatus.CANCELED)}
-                                  className="px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 text-[11px] font-semibold rounded-lg transition"
+                                  className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold rounded-lg transition"
                                 >
                                   Cancel
                                 </button>
@@ -1367,19 +1360,19 @@ export const AppointmentsPage: React.FC = () => {
 
       {/* Availability Rules Tab */}
       {activeTab === 'availability' && (
-        <form onSubmit={handleSaveRules} className="bg-slate-900 border border-slate-800 rounded-3xl p-5 sm:p-8 space-y-6 min-w-0">
+        <form onSubmit={handleSaveRules} className="oc-card-light p-5 sm:p-8 space-y-6 min-w-0">
           <div>
-            <h3 className="text-base font-bold text-white flex items-center space-x-2">
-              <Clock className="w-5 h-5 text-emerald-400 shrink-0" />
+            <h3 className="text-base font-bold text-[#080D1B] flex items-center gap-2">
+              <Clock className="w-5 h-5 text-[#6657F5] shrink-0" />
               <span>Weekly Availability Rules</span>
             </h3>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-[#64748B] mt-1">
               Configure which days, operating hours, slot durations, and buffer minutes your business accepts appointments ({orgTimezone}).
             </p>
           </div>
 
           {rulesSavedNotice && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700">
               {rulesSavedNotice}
             </div>
           )}
@@ -1403,40 +1396,40 @@ export const AppointmentsPage: React.FC = () => {
               return (
                 <div
                   key={dayIdx}
-                  className="flex flex-col lg:flex-row lg:items-center justify-between p-3.5 bg-slate-950 border border-slate-850 rounded-2xl gap-3 min-w-0"
+                  className="flex flex-col lg:flex-row lg:items-center justify-between p-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl gap-3 min-w-0"
                 >
-                  <div className="flex items-center space-x-3 w-36">
+                  <div className="flex items-center gap-3 w-36">
                     <input
                       type="checkbox"
                       checked={rule.isAvailable}
                       onChange={(e) => updateDayRule(dayIdx, { isAvailable: e.target.checked })}
-                      className="w-4 h-4 rounded text-emerald-500 accent-emerald-500"
+                      className="w-4 h-4 rounded accent-[#6657F5]"
                     />
-                    <span className="text-xs font-bold text-white">{daysOfWeek[dayIdx]}</span>
+                    <span className="text-xs font-bold text-[#080D1B]">{daysOfWeek[dayIdx]}</span>
                   </div>
 
                   {rule.isAvailable ? (
                     <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
-                      <div className="flex items-center space-x-1.5">
-                        <span className="text-slate-400">Open:</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[#64748B]">Open:</span>
                         <input
                           type="time"
                           value={rule.startTime}
                           onChange={(e) => updateDayRule(dayIdx, { startTime: e.target.value })}
-                          className="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-white text-xs"
+                          className="bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-[#080D1B] text-xs"
                         />
                       </div>
-                      <div className="flex items-center space-x-1.5">
-                        <span className="text-slate-400">Close:</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[#64748B]">Close:</span>
                         <input
                           type="time"
                           value={rule.endTime}
                           onChange={(e) => updateDayRule(dayIdx, { endTime: e.target.value })}
-                          className="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-white text-xs"
+                          className="bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-[#080D1B] text-xs"
                         />
                       </div>
-                      <div className="flex items-center space-x-1.5">
-                        <span className="text-slate-400">Slot (min):</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[#64748B]">Slot (min):</span>
                         <input
                           type="number"
                           min={5}
@@ -1448,11 +1441,11 @@ export const AppointmentsPage: React.FC = () => {
                               slotDurationMinutes: Math.max(5, parseInt(e.target.value, 10) || 30),
                             })
                           }
-                          className="w-16 bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-white text-xs"
+                          className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1 text-[#080D1B] text-xs"
                         />
                       </div>
-                      <div className="flex items-center space-x-1.5">
-                        <span className="text-slate-400">Buffer (min):</span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[#64748B]">Buffer (min):</span>
                         <input
                           type="number"
                           min={0}
@@ -1464,24 +1457,20 @@ export const AppointmentsPage: React.FC = () => {
                               bufferMinutes: Math.max(0, parseInt(e.target.value, 10) || 0),
                             })
                           }
-                          className="w-16 bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-white text-xs"
+                          className="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1 text-[#080D1B] text-xs"
                         />
                       </div>
                     </div>
                   ) : (
-                    <span className="text-xs text-slate-500 italic">Closed</span>
+                    <span className="text-xs text-[#64748B] italic">Closed</span>
                   )}
                 </div>
               );
             })}
           </div>
 
-          <div className="pt-4 border-t border-slate-800 flex justify-end">
-            <button
-              type="submit"
-              disabled={savingRules}
-              className="w-full sm:w-auto px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition shadow-md shadow-emerald-500/20 disabled:opacity-50"
-            >
+          <div className="pt-4 border-t border-slate-100 flex justify-end">
+            <button type="submit" disabled={savingRules} className="oc-btn-primary w-full sm:w-auto px-6 py-2.5 text-xs">
               {savingRules ? 'Saving...' : 'Save Availability Rules'}
             </button>
           </div>
@@ -1490,20 +1479,20 @@ export const AppointmentsPage: React.FC = () => {
 
       {/* Manual Booking Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full p-5 sm:p-8 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-[#080D1B]/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-5 sm:p-8 space-y-5 shadow-oc-elevated max-h-[90vh] overflow-y-auto text-[#080D1B]">
             <div>
-              <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-                <CalendarIcon className="w-5 h-5 text-emerald-400" />
+              <h2 className="text-lg font-bold flex items-center gap-2">
+                <CalendarIcon className="w-5 h-5 text-[#6657F5]" />
                 <span>Add {termBooking}</span>
               </h2>
-              <p className="text-[11px] text-slate-400 mt-1">
+              <p className="text-[11px] text-[#64748B] mt-1">
                 Books directly into your verified schedule ({orgTimezone}) with real-time conflict and calendar protection.
               </p>
             </div>
 
             {bookingError && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 flex items-start space-x-2">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{bookingError}</span>
               </div>
@@ -1511,7 +1500,7 @@ export const AppointmentsPage: React.FC = () => {
 
             <form onSubmit={handleCreateAppointment} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-[#080D1B] mb-1">
                   {isRestaurant ? 'Reservation Type' : 'Configured Service'}
                 </label>
                 {serviceOptions.length > 0 ? (
@@ -1523,7 +1512,7 @@ export const AppointmentsPage: React.FC = () => {
                       const matched = serviceOptions.find((s) => s.name === val);
                       setSelectedServiceId(matched?.id);
                     }}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2.5 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                   >
                     {serviceOptions.map((srv) => (
                       <option key={srv.id || srv.name} value={srv.name}>
@@ -1538,25 +1527,25 @@ export const AppointmentsPage: React.FC = () => {
                     value={selectedServiceName}
                     onChange={(e) => setSelectedServiceName(e.target.value)}
                     placeholder={defaultService}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                   />
                 )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Date</label>
+                  <label className="block text-xs font-semibold text-[#080D1B] mb-1">Date</label>
                   <input
                     type="date"
                     required
                     min={getTodayInTimezone(orgTimezone)}
                     value={selectedDate}
                     onChange={(e) => setSelectedDate(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#080D1B] mb-1">
                     {termCustomer} Full Name
                   </label>
                   <input
@@ -1565,43 +1554,43 @@ export const AppointmentsPage: React.FC = () => {
                     placeholder="John Doe"
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                   />
                 </div>
               </div>
 
               {isRestaurant && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Party Size (Guests)</label>
+                  <label className="block text-xs font-semibold text-[#080D1B] mb-1">Party Size (Guests)</label>
                   <input
                     type="number"
                     min={1}
                     max={50}
                     value={partySize}
                     onChange={(e) => setPartySize(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                   />
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-[#080D1B] mb-1.5">
                   Available Time Slots ({orgTimezone})
                 </label>
                 {loadingSlots ? (
-                  <div className="p-4 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-400">
+                  <div className="p-4 bg-[#F8FAFC] border border-slate-200 rounded-xl text-xs text-[#64748B]">
                     Checking availability...
                   </div>
                 ) : slotsError ? (
-                  <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-xs text-rose-300">
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700">
                     {slotsError}
                   </div>
                 ) : availableSlots.length === 0 ? (
-                  <div className="p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-400">
+                  <div className="p-3 bg-[#F8FAFC] border border-slate-200 rounded-xl text-xs text-[#64748B]">
                     No open slots on {selectedDate}. Try another date or adjust Availability Rules.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto p-2 bg-slate-950 border border-slate-800 rounded-xl">
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-40 overflow-y-auto p-2 bg-[#F8FAFC] border border-slate-200 rounded-xl">
                     {availableSlots.map((slot) => {
                       const active = selectedStartTime === slot.startTime;
                       return (
@@ -1611,8 +1600,8 @@ export const AppointmentsPage: React.FC = () => {
                           onClick={() => setSelectedStartTime(slot.startTime)}
                           className={`px-2 py-2 rounded-lg text-xs font-semibold transition border ${
                             active
-                              ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-bold'
-                              : 'bg-slate-900 text-slate-200 border-slate-800 hover:border-emerald-500/50'
+                              ? 'bg-[#6657F5] text-white border-[#6657F5]'
+                              : 'bg-white text-[#080D1B] border-slate-200 hover:border-[#6657F5]/50'
                           }`}
                         >
                           {formatTimeInTimezone(slot.startTime, orgTimezone)}
@@ -1625,54 +1614,54 @@ export const AppointmentsPage: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Phone <span className="text-slate-500 font-normal">(Phone or Email required)</span>
+                  <label className="block text-xs font-semibold text-[#080D1B] mb-1">
+                    Phone <span className="text-[#64748B] font-normal">(Phone or Email required)</span>
                   </label>
                   <input
                     type="tel"
                     placeholder="+1 555-0199"
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Email <span className="text-slate-500 font-normal">(Optional if phone set)</span>
+                  <label className="block text-xs font-semibold text-[#080D1B] mb-1">
+                    Email <span className="text-[#64748B] font-normal">(Optional if phone set)</span>
                   </label>
                   <input
                     type="email"
                     placeholder="john@example.com"
                     value={customerEmail}
                     onChange={(e) => setCustomerEmail(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Notes</label>
+                <label className="block text-xs font-semibold text-[#080D1B] mb-1">Notes</label>
                 <textarea
                   rows={2}
                   placeholder="Optional appointment notes..."
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500 resize-none"
+                  className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5] resize-none"
                 />
               </div>
 
-              <div className="flex items-center justify-end space-x-3 pt-3 border-t border-slate-800">
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white transition"
+                  className="oc-btn-secondary-light px-4 py-2 text-xs"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={bookingSubmitting || !selectedStartTime}
-                  className="px-5 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl transition shadow-md shadow-emerald-500/20 disabled:opacity-50"
+                  className="oc-btn-primary px-5 py-2 text-xs"
                 >
                   {bookingSubmitting ? 'Booking...' : `Confirm ${termBooking}`}
                 </button>
@@ -1684,48 +1673,44 @@ export const AppointmentsPage: React.FC = () => {
 
       {/* Block Time / Holiday Modal */}
       {showBlockModal && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-md w-full p-5 sm:p-7 space-y-5 shadow-2xl">
+        <div className="fixed inset-0 bg-[#080D1B]/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 sm:p-7 space-y-5 shadow-oc-elevated text-[#080D1B]">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-white flex items-center space-x-2">
-                <Ban className="w-5 h-5 text-amber-400" />
+              <h2 className="text-lg font-bold flex items-center gap-2">
+                <Ban className="w-5 h-5 text-amber-600" />
                 <span>Block Time / Holiday</span>
               </h2>
-              <button
-                type="button"
-                onClick={() => setShowBlockModal(false)}
-                className="text-slate-400 hover:text-white"
-              >
+              <button type="button" onClick={() => setShowBlockModal(false)} className="text-[#64748B] hover:text-[#080D1B]">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {blockError && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
                 {blockError}
               </div>
             )}
 
             <form onSubmit={handleCreateBlock} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Title</label>
+                <label className="block text-xs font-semibold text-[#080D1B] mb-1">Title</label>
                 <input
                   type="text"
                   required
                   placeholder="Lunch Break, Holiday Closure, or Staff Time Off"
                   value={blockTitle}
                   onChange={(e) => setBlockTitle(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-4 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Block Type</label>
+                  <label className="block text-xs font-semibold text-[#080D1B] mb-1">Block Type</label>
                   <select
                     value={blockType}
                     onChange={(e) => setBlockType(e.target.value as CalendarBlockType)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                   >
                     <option value="BUSINESS_BLOCK">Blocked Period / Break</option>
                     <option value="HOLIDAY">Holiday / Full Closure</option>
@@ -1735,11 +1720,11 @@ export const AppointmentsPage: React.FC = () => {
 
                 {blockType === 'STAFF_TIME_OFF' && staffList.length > 0 && (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1">Staff Member</label>
+                    <label className="block text-xs font-semibold text-[#080D1B] mb-1">Staff Member</label>
                     <select
                       value={blockStaffId}
                       onChange={(e) => setBlockStaffId(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B] focus:outline-none focus:border-[#6657F5]"
                     >
                       <option value="">All / Unspecified</option>
                       {staffList.map((st) => (
@@ -1752,19 +1737,19 @@ export const AppointmentsPage: React.FC = () => {
                 )}
               </div>
 
-              <label className="flex items-center space-x-2 text-xs text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-[#080D1B] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={blockIsAllDay}
                   onChange={(e) => setBlockIsAllDay(e.target.checked)}
-                  className="w-4 h-4 rounded accent-emerald-500"
+                  className="w-4 h-4 rounded accent-[#6657F5]"
                 />
                 <span>All-day closure ({orgTimezone})</span>
               </label>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-[#080D1B] mb-1">
                     {blockIsAllDay ? 'Start Date' : 'Date'}
                   </label>
                   <input
@@ -1772,41 +1757,41 @@ export const AppointmentsPage: React.FC = () => {
                     required
                     value={blockDate}
                     onChange={(e) => setBlockDate(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
+                    className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B]"
                   />
                 </div>
                 {blockIsAllDay ? (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1">End Date</label>
+                    <label className="block text-xs font-semibold text-[#080D1B] mb-1">End Date</label>
                     <input
                       type="date"
                       required
                       min={blockDate}
                       value={blockEndDate}
                       onChange={(e) => setBlockEndDate(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B]"
                     />
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1">Start</label>
+                      <label className="block text-xs font-semibold text-[#080D1B] mb-1">Start</label>
                       <input
                         type="time"
                         required
                         value={blockStartTime}
                         onChange={(e) => setBlockStartTime(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2 py-2 text-xs text-white"
+                        className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-2 py-2 text-xs text-[#080D1B]"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1">End</label>
+                      <label className="block text-xs font-semibold text-[#080D1B] mb-1">End</label>
                       <input
                         type="time"
                         required
                         value={blockEndTime}
                         onChange={(e) => setBlockEndTime(e.target.value)}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-2 py-2 text-xs text-white"
+                        className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-2 py-2 text-xs text-[#080D1B]"
                       />
                     </div>
                   </div>
@@ -1814,29 +1799,21 @@ export const AppointmentsPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1">Notes (Optional)</label>
+                <label className="block text-xs font-semibold text-[#080D1B] mb-1">Notes (Optional)</label>
                 <input
                   type="text"
                   value={blockNotes}
                   onChange={(e) => setBlockNotes(e.target.value)}
                   placeholder="Optional reason or internal note"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
+                  className="w-full bg-[#F8FAFC] border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B]"
                 />
               </div>
 
-              <div className="flex items-center justify-end space-x-3 pt-2 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowBlockModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white"
-                >
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
+                <button type="button" onClick={() => setShowBlockModal(false)} className="oc-btn-secondary-light px-4 py-2 text-xs">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={blockSubmitting}
-                  className="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs rounded-xl transition disabled:opacity-50"
-                >
+                <button type="submit" disabled={blockSubmitting} className="oc-btn-primary px-5 py-2 text-xs">
                   {blockSubmitting ? 'Saving...' : 'Save Block'}
                 </button>
               </div>
@@ -1847,35 +1824,35 @@ export const AppointmentsPage: React.FC = () => {
 
       {/* Appointment Details & Reschedule Modal */}
       {selectedAppointment && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-lg w-full p-5 sm:p-7 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-[#080D1B]/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-5 sm:p-7 space-y-5 shadow-oc-elevated max-h-[90vh] overflow-y-auto text-[#080D1B]">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-bold text-white">{selectedAppointment.customerName}</h2>
-                <p className="text-xs text-emerald-400 font-semibold mt-0.5">
+                <h2 className="text-lg font-bold text-[#080D1B]">{selectedAppointment.customerName}</h2>
+                <p className="text-xs text-[#6657F5] font-semibold mt-0.5">
                   {selectedAppointment.serviceName} &bull; {computeDurationMinutes(selectedAppointment)} min
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedAppointment(null)}
-                className="text-slate-400 hover:text-white"
+                className="text-[#64748B] hover:text-[#080D1B]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2 text-xs">
+            <div className="bg-[#F8FAFC] border border-slate-200 rounded-2xl p-4 space-y-2 text-xs">
               <div className="flex justify-between">
-                <span className="text-slate-400">Date &amp; Time ({orgTimezone}):</span>
-                <span className="font-mono font-semibold text-white">
+                <span className="text-[#64748B]">Date &amp; Time ({orgTimezone}):</span>
+                <span className="font-mono font-semibold text-[#080D1B]">
                   {formatDateInTimezone(selectedAppointment.startTime, orgTimezone)}{' '}
                   {formatTimeInTimezone(selectedAppointment.startTime, orgTimezone)} –{' '}
                   {formatTimeInTimezone(selectedAppointment.endTime, orgTimezone)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Status:</span>
+                <span className="text-[#64748B]">Status:</span>
                 <Badge
                   variant={
                     selectedAppointment.status === AppointmentStatus.CONFIRMED
@@ -1891,8 +1868,8 @@ export const AppointmentsPage: React.FC = () => {
                 </Badge>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Source:</span>
-                <span className="text-slate-200 font-semibold">
+                <span className="text-[#64748B]">Source:</span>
+                <span className="text-[#080D1B] font-semibold">
                   {resolveBookingSource(selectedAppointment) === 'AI'
                     ? 'AI Receptionist'
                     : resolveBookingSource(selectedAppointment) === 'MANUAL'
@@ -1902,26 +1879,26 @@ export const AppointmentsPage: React.FC = () => {
               </div>
               {selectedAppointment.customerPhone && (
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Phone:</span>
-                  <span className="font-mono text-slate-200">{selectedAppointment.customerPhone}</span>
+                  <span className="text-[#64748B]">Phone:</span>
+                  <span className="font-mono text-[#080D1B]">{selectedAppointment.customerPhone}</span>
                 </div>
               )}
               {selectedAppointment.customerEmail &&
                 !SYNTHETIC_GUEST_EMAIL_RE.test(selectedAppointment.customerEmail) && (
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Email:</span>
-                    <span className="text-slate-200">{selectedAppointment.customerEmail}</span>
+                    <span className="text-[#64748B]">Email:</span>
+                    <span className="text-[#080D1B]">{selectedAppointment.customerEmail}</span>
                   </div>
                 )}
               {selectedAppointment.partySize && (
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Party Size:</span>
-                  <span className="text-slate-200">{selectedAppointment.partySize} guests</span>
+                  <span className="text-[#64748B]">Party Size:</span>
+                  <span className="text-[#080D1B]">{selectedAppointment.partySize} guests</span>
                 </div>
               )}
               {selectedAppointment.notes && (
-                <div className="pt-2 border-t border-slate-800/80 text-slate-300">
-                  <span className="text-slate-500 block text-[11px] mb-0.5">Notes:</span>
+                <div className="pt-2 border-t border-slate-200 text-[#334155]">
+                  <span className="text-[#64748B] block text-[11px] mb-0.5">Notes:</span>
                   {selectedAppointment.notes}
                 </div>
               )}
@@ -1933,7 +1910,7 @@ export const AppointmentsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setRescheduleOpen((v) => !v)}
-                    className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#6657F5]/10 hover:bg-[#6657F5]/15 text-[#6657F5] border border-[#6657F5]/25 rounded-xl text-xs font-semibold"
                   >
                     <CalendarClock className="w-3.5 h-3.5" />
                     <span>{rescheduleOpen ? 'Hide Reschedule' : 'Reschedule'}</span>
@@ -1942,7 +1919,7 @@ export const AppointmentsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleStatusChange(selectedAppointment.id, AppointmentStatus.CONFIRMED)}
-                      className="px-3 py-2 bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-semibold"
+                      className="px-3 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-semibold"
                     >
                       Confirm
                     </button>
@@ -1951,7 +1928,7 @@ export const AppointmentsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleStatusChange(selectedAppointment.id, AppointmentStatus.COMPLETED)}
-                      className="px-3 py-2 bg-sky-500/15 text-sky-400 border border-sky-500/30 rounded-xl text-xs font-semibold"
+                      className="px-3 py-2 bg-cyan-50 text-cyan-800 border border-cyan-200 rounded-xl text-xs font-semibold"
                     >
                       Complete
                     </button>
@@ -1959,17 +1936,17 @@ export const AppointmentsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleStatusChange(selectedAppointment.id, AppointmentStatus.CANCELED)}
-                    className="px-3 py-2 bg-rose-500/15 text-rose-400 border border-rose-500/30 rounded-xl text-xs font-semibold"
+                    className="px-3 py-2 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl text-xs font-semibold"
                   >
                     Cancel {termBooking}
                   </button>
                 </div>
 
                 {rescheduleOpen && (
-                  <form onSubmit={handleRescheduleSubmit} className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
-                    <div className="text-xs font-bold text-white">Select New Date &amp; Time ({orgTimezone})</div>
+                  <form onSubmit={handleRescheduleSubmit} className="bg-[#F8FAFC] border border-slate-200 rounded-2xl p-4 space-y-3">
+                    <div className="text-xs font-bold text-[#080D1B]">Select New Date &amp; Time ({orgTimezone})</div>
                     {rescheduleError && (
-                      <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
+                      <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
                         {rescheduleError}
                       </div>
                     )}
@@ -1978,12 +1955,12 @@ export const AppointmentsPage: React.FC = () => {
                       min={getTodayInTimezone(orgTimezone)}
                       value={rescheduleDate}
                       onChange={(e) => setRescheduleDate(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-[#080D1B]"
                     />
                     {loadingRescheduleSlots ? (
-                      <div className="text-xs text-slate-400">Loading available slots...</div>
+                      <div className="text-xs text-[#64748B]">Loading available slots...</div>
                     ) : availableRescheduleSlots.length === 0 ? (
-                      <div className="text-xs text-slate-400">No available slots on {rescheduleDate}.</div>
+                      <div className="text-xs text-[#64748B]">No available slots on {rescheduleDate}.</div>
                     ) : (
                       <div className="grid grid-cols-3 gap-2 max-h-36 overflow-y-auto">
                         {availableRescheduleSlots.map((slot) => (
@@ -1993,8 +1970,8 @@ export const AppointmentsPage: React.FC = () => {
                             onClick={() => setRescheduleStartTime(slot.startTime)}
                             className={`px-2 py-1.5 rounded-lg text-xs font-semibold border transition ${
                               rescheduleStartTime === slot.startTime
-                                ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-bold'
-                                : 'bg-slate-900 text-slate-200 border-slate-800 hover:border-emerald-500/50'
+                                ? 'bg-[#6657F5] text-white border-[#6657F5]'
+                                : 'bg-white text-[#080D1B] border-slate-200 hover:border-[#6657F5]/50'
                             }`}
                           >
                             {formatTimeInTimezone(slot.startTime, orgTimezone)}
@@ -2006,7 +1983,7 @@ export const AppointmentsPage: React.FC = () => {
                       <button
                         type="submit"
                         disabled={rescheduleSubmitting || !rescheduleStartTime}
-                        className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs rounded-xl disabled:opacity-50"
+                        className="oc-btn-primary px-4 py-2 text-xs"
                       >
                         {rescheduleSubmitting ? 'Rescheduling...' : 'Confirm Reschedule'}
                       </button>

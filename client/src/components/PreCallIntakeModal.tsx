@@ -78,12 +78,12 @@ export const PreCallIntakeModal: React.FC<PreCallIntakeModalProps> = ({
   const selectedServiceObj = activeServices.find((s) => s.id === serviceId);
   const todayIso = getTodayYmdInTimezone(timezone);
 
-  const themePrimary = widgetSettings?.primaryColor || '#10b981';
-  const themeSecondary = widgetSettings?.secondaryColor || '#059669';
-  const themeBackground = widgetSettings?.backgroundColor || '#0f172a';
-  const themeText = widgetSettings?.textColor || '#f8fafc';
+  const themePrimary = widgetSettings?.primaryColor || '#6657F5';
+  const themeSecondary = widgetSettings?.secondaryColor || '#111A2D';
+  const themeBackground = widgetSettings?.backgroundColor || '#080D1B';
+  const themeText = widgetSettings?.textColor || '#F8FAFC';
   const themeButton = widgetSettings?.buttonColor || themePrimary;
-  const themeAccent = widgetSettings?.accentColor || '#34d399';
+  const themeAccent = widgetSettings?.accentColor || '#22D3EE';
   const themeLogoUrl = widgetSettings?.logoUrl || '';
 
   const handleFormSubmit = async (e: React.FormEvent) => {
@@ -224,7 +224,7 @@ export const PreCallIntakeModal: React.FC<PreCallIntakeModalProps> = ({
                   }
                 }}
                 disabled={submitting}
-                className="w-full bg-slate-950/80 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
+                className="w-full bg-[#080D1B]/80 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#6657F5]"
               />
               {fieldErrors.customerName && (
                 <p className="text-[11px] text-rose-400 mt-1">{fieldErrors.customerName}</p>
@@ -250,7 +250,7 @@ export const PreCallIntakeModal: React.FC<PreCallIntakeModalProps> = ({
                       }
                     }}
                     disabled={submitting}
-                    className="w-full bg-slate-950/80 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
+                    className="w-full bg-[#080D1B]/80 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                   />
                   {fieldErrors.customerPhone && (
                     <p className="text-[11px] text-rose-400 mt-1">{fieldErrors.customerPhone}</p>
@@ -273,7 +273,7 @@ export const PreCallIntakeModal: React.FC<PreCallIntakeModalProps> = ({
                       }
                     }}
                     disabled={submitting}
-                    className="w-full bg-slate-950/80 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
+                    className="w-full bg-[#080D1B]/80 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                   />
                   {fieldErrors.customerEmail && (
                     <p className="text-[11px] text-rose-400 mt-1">{fieldErrors.customerEmail}</p>
@@ -304,7 +304,7 @@ export const PreCallIntakeModal: React.FC<PreCallIntakeModalProps> = ({
                   }
                 }}
                 disabled={submitting}
-                className="w-full bg-slate-950/80 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
+                className="w-full bg-[#080D1B]/80 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#6657F5]"
               >
                 <option value="">Select a service...</option>
                 {activeServices.map((srv) => {
@@ -342,7 +342,7 @@ export const PreCallIntakeModal: React.FC<PreCallIntakeModalProps> = ({
                     }
                   }}
                   disabled={submitting}
-                  className="w-full bg-slate-950/80 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
+                  className="w-full bg-[#080D1B]/80 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                 />
                 {fieldErrors.preferredDate && (
                   <p className="text-[11px] text-rose-400 mt-1">{fieldErrors.preferredDate}</p>
@@ -365,7 +365,7 @@ export const PreCallIntakeModal: React.FC<PreCallIntakeModalProps> = ({
                     }
                   }}
                   disabled={submitting}
-                  className="w-full bg-slate-950/80 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
+                  className="w-full bg-[#080D1B]/80 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#6657F5]"
                 />
                 {fieldErrors.preferredTime && (
                   <p className="text-[11px] text-rose-400 mt-1">{fieldErrors.preferredTime}</p>
@@ -387,7 +387,7 @@ export const PreCallIntakeModal: React.FC<PreCallIntakeModalProps> = ({
                     }
                   }}
                   disabled={submitting}
-                  className="mt-0.5 rounded border-slate-700 bg-slate-900 text-emerald-500 focus:ring-emerald-500 shrink-0"
+                  className="mt-0.5 rounded border-white/20 bg-[#111A2D] text-[#6657F5] focus:ring-[#6657F5] shrink-0"
                 />
                 <span className="opacity-90">
                   I consent to sharing my name, contact information, and appointment preferences with{' '}
