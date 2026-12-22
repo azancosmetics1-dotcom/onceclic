@@ -37,9 +37,9 @@ async function runFinalAllowancesAndFeatureAuditTests() {
 
   const origCreemConfig = JSON.parse(JSON.stringify(config.creem));
   config.creem.plans = {
-    STARTER: { id: 'STARTER', name: 'Starter', priceUsd: 19, productId: 'prod_creem_starter_audit', voiceMinutes: 249 },
-    PRO: { id: 'PRO', name: 'ONCEClic Pro', priceUsd: 49, productId: 'prod_creem_pro_audit', voiceMinutes: 699 },
-    BUSINESS: { id: 'BUSINESS', name: 'Business', priceUsd: 99, productId: 'prod_creem_biz_audit', voiceMinutes: 1199 },
+    STARTER: { id: 'STARTER', name: 'Starter', priceUsd: 19, productId: 'prod_creem_starter_audit', voiceMinutes: 199 },
+    PRO: { id: 'PRO', name: 'Pro', priceUsd: 49, productId: 'prod_creem_pro_audit', voiceMinutes: 399 },
+    BUSINESS: { id: 'BUSINESS', name: 'Business', priceUsd: 99, productId: 'prod_creem_biz_audit', voiceMinutes: 699 },
   };
   config.creem.environment = 'test';
   config.creem.apiKey = 'creem_test_key';
@@ -63,28 +63,31 @@ async function runFinalAllowancesAndFeatureAuditTests() {
     // -----------------------------------------------------------------------
     // 1-4. Authoritative voice allowances (199 / 249 / 699 / 1,199)
     // -----------------------------------------------------------------------
+    assert.strictEqual(SUBSCRIPTION_PLANS.FREE.voiceMinutes, 0);
     assert.strictEqual(SUBSCRIPTION_PLANS.TRIAL.voiceMinutes, 199);
-    assert.strictEqual(SUBSCRIPTION_PLANS.STARTER.voiceMinutes, 249);
+    assert.strictEqual(SUBSCRIPTION_PLANS.STARTER.voiceMinutes, 199);
     assert.strictEqual(SUBSCRIPTION_PLANS.STARTER.priceUsd, 19);
-    assert.strictEqual(SUBSCRIPTION_PLANS.PRO.voiceMinutes, 699);
+    assert.strictEqual(SUBSCRIPTION_PLANS.PRO.voiceMinutes, 399);
     assert.strictEqual(SUBSCRIPTION_PLANS.PRO.priceUsd, 49);
-    assert.strictEqual(SUBSCRIPTION_PLANS.BUSINESS.voiceMinutes, 1199);
+    assert.strictEqual(SUBSCRIPTION_PLANS.BUSINESS.voiceMinutes, 699);
     assert.strictEqual(SUBSCRIPTION_PLANS.BUSINESS.priceUsd, 99);
 
     assert.strictEqual(DEFAULT_TRIAL_VOICE_MINUTES, 199);
     assert.deepStrictEqual(DEFAULT_VOICE_PLAN_LIMITS, {
+      FREE: 0,
       TRIAL: 199,
-      STARTER: 249,
-      PRO: 699,
-      BUSINESS: 1199,
+      STARTER: 199,
+      PRO: 399,
+      BUSINESS: 699,
     });
     assert.deepStrictEqual(config.voice.planLimits, {
+      FREE: 0,
       TRIAL: 199,
-      STARTER: 249,
-      PRO: 699,
-      BUSINESS: 1199,
+      STARTER: 199,
+      PRO: 399,
+      BUSINESS: 699,
     });
-    console.log('  ✓ 1-4. Shared & backend plan allowances verified: Trial=199, Starter=249 ($19), Pro=699 ($49), Business=1199 ($99)');
+    console.log('  ✓ 1-4. Shared & backend plan allowances verified: Free=0, Trial=199, Starter=199 ($19), Pro=399 ($49), Business=699 ($99)');
 
     // -----------------------------------------------------------------------
     // 5-8. Displayed = Enforced, remaining calculations & trial/paid provisioning
@@ -157,8 +160,8 @@ async function runFinalAllowancesAndFeatureAuditTests() {
 
     const starterUsage = await VoiceService.getVoiceUsage(lifeOrg);
     assert.strictEqual(starterUsage.planTier, 'STARTER');
-    assert.strictEqual(starterUsage.includedMinutes, 249);
-    assert.strictEqual(starterUsage.remainingMinutes, 249);
+    assert.strictEqual(starterUsage.includedMinutes, 199);
+    assert.strictEqual(starterUsage.remainingMinutes, 199);
 
     // Consume 100 minutes in current cycle
     await db.execute(
@@ -186,9 +189,9 @@ async function runFinalAllowancesAndFeatureAuditTests() {
     });
     const proUsage = await VoiceService.getVoiceUsage(lifeOrg);
     assert.strictEqual(proUsage.planTier, 'PRO');
-    assert.strictEqual(proUsage.includedMinutes, 699);
+    assert.strictEqual(proUsage.includedMinutes, 399);
     assert.strictEqual(proUsage.usedMinutes, 100);
-    assert.strictEqual(proUsage.remainingMinutes, 599);
+    assert.strictEqual(proUsage.remainingMinutes, 299);
 
     // Upgrade PRO -> BUSINESS: consumed 100 min preserved!
     await CreemBillingService.handleWebhookEvent({
@@ -205,11 +208,11 @@ async function runFinalAllowancesAndFeatureAuditTests() {
     });
     const bizUsage = await VoiceService.getVoiceUsage(lifeOrg);
     assert.strictEqual(bizUsage.planTier, 'BUSINESS');
-    assert.strictEqual(bizUsage.includedMinutes, 1199);
+    assert.strictEqual(bizUsage.includedMinutes, 699);
     assert.strictEqual(bizUsage.usedMinutes, 100);
-    assert.strictEqual(bizUsage.remainingMinutes, 1099);
+    assert.strictEqual(bizUsage.remainingMinutes, 599);
 
-    // Downgrade BUSINESS -> STARTER: consumed 100 min still preserved (249 - 100 = 149)
+    // Downgrade BUSINESS -> STARTER: consumed 100 min still preserved (199 - 100 = 99)
     await CreemBillingService.handleWebhookEvent({
       id: `evt_down_starter_${Date.now()}`,
       eventType: 'subscription.paid',
@@ -224,9 +227,9 @@ async function runFinalAllowancesAndFeatureAuditTests() {
     });
     const downUsage = await VoiceService.getVoiceUsage(lifeOrg);
     assert.strictEqual(downUsage.planTier, 'STARTER');
-    assert.strictEqual(downUsage.includedMinutes, 249);
+    assert.strictEqual(downUsage.includedMinutes, 199);
     assert.strictEqual(downUsage.usedMinutes, 100);
-    assert.strictEqual(downUsage.remainingMinutes, 149);
+    assert.strictEqual(downUsage.remainingMinutes, 99);
     console.log('  ✓ 9-11. Idempotent webhooks & usage preservation verified across STARTER -> PRO -> BUSINESS -> STARTER');
 
     // -----------------------------------------------------------------------
@@ -328,14 +331,13 @@ async function runFinalAllowancesAndFeatureAuditTests() {
     // 15. Homepage audit: no Telnyx/Vapi phone receptionist or 8-step onboarding claims; interactive sample clearly labeled
     assert.ok(!/Telnyx|Vapi|8-step/i.test(homeSrc), 'Home.tsx must not advertise Telnyx, Vapi, or 8-step onboarding');
     assert.ok(!/24\/7 AI Phone Receptionist/i.test(homeSrc), 'Home.tsx must not advertise AI Phone Receptionist as live');
-    assert.ok(homeSrc.includes('Interactive Sample') && homeSrc.includes('4-step onboarding'), 'Home.tsx shows accurate Sample label & 4-step setup');
-    assert.ok(homeSrc.includes('PSTN phone numbers are Coming Soon'), 'Home.tsx marks PSTN phone numbers as Coming Soon');
+    assert.ok(homeSrc.includes('Live Sample Demo') && homeSrc.includes('One Unified Platform'), 'Home.tsx shows accurate Sample label & unified platform positioning');
+    assert.ok(homeSrc.includes('business phone numbers are marked Coming Soon'), 'Home.tsx marks PSTN phone numbers as Coming Soon');
 
-    // 16. Pricing audit: Deepgram pipeline, native + Google Calendar, accurate 249/699/1,199 + 199 trial, no Gemini Live / fake tier gates
+    // 16. Pricing audit: unified 4 plans (Free $0, Starter $19/199m, Pro $49/399m, Business $99/699m)
     assert.ok(!/Gemini Live|Flash-Lite/i.test(pricingSrc), 'Pricing.tsx must not misstate Gemini Live or Flash-Lite for voice');
     assert.ok(!/Enterprise Analytics|Multi-Calendar Team Scheduling|Advanced Multi-Staff/i.test(pricingSrc), 'Pricing.tsx must not claim unimplemented tier gates');
-    assert.ok(pricingSrc.includes('249') && pricingSrc.includes('699') && pricingSrc.includes('1,199') && pricingSrc.includes('199'));
-    assert.ok(pricingSrc.includes('Deepgram Flux') && pricingSrc.includes('Deepgram Aura'));
+    assert.ok(pricingSrc.includes('199') && pricingSrc.includes('399') && pricingSrc.includes('699') && pricingSrc.includes('$0'));
     assert.ok(pricingSrc.includes('Coming Soon'), 'Pricing.tsx marks PSTN Coming Soon');
 
     // 17. FAQ, About, RefundPolicy, Terms, ResendEmailService, PublicKnowledgeGroundingService accuracy
@@ -351,7 +353,7 @@ async function runFinalAllowancesAndFeatureAuditTests() {
     assert.ok(emailPageSrc.includes('COMING SOON'), 'Email.tsx clearly warns users that inbound email answering is Coming Soon');
     assert.ok(!/syncKnowledgeToVapi|handleSyncToVapi|vapiSyncStatus|Sync to AI Receptionist/i.test(knowledgeSrc), 'KnowledgeBase.tsx must not expose obsolete Vapi sync UI');
     assert.ok(!/Gmail,\s*Instagram\s*&\s*Facebook integrations/i.test(onboardingSrc), 'Onboarding.tsx must not advertise unimplemented social/email integrations');
-    assert.ok(onboardingSrc.includes('199 AI voice minutes'), 'Onboarding.tsx must advertise 199 trial voice minutes');
+    assert.ok(onboardingSrc.includes('AI Website Builder and AI Receptionist access under one unified ONCEClic account'), 'Onboarding.tsx must describe unified ONCEClic account');
     assert.ok(!/Google Calendar,\s*Gmail,\s*(?:or|and)\s*Instagram/i.test(termsSrc + '\n' + privacySrc), 'Legal pages must not claim active Gmail/Instagram automation');
     console.log('  ✓ 14-18. Homepage, Pricing, Legal, Emails & Integrations pass complete feature-honesty audit');
 

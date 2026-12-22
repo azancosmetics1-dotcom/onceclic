@@ -10,6 +10,7 @@ export interface GenerateResponseParams {
   messages: ChatMessageParam[];
   temperature?: number;
   maxTokens?: number;
+  timeoutMs?: number;
 }
 
 export interface GenerateResponseResult {
@@ -90,12 +91,15 @@ export class OpenAIProvider implements IAIProvider {
     }
 
     try {
-      const completion = await this.client.chat.completions.create({
-        model: this.chatModel,
-        messages: params.messages,
-        temperature: params.temperature ?? 0.3,
-        max_tokens: params.maxTokens ?? 500,
-      });
+      const completion = await this.client.chat.completions.create(
+        {
+          model: this.chatModel,
+          messages: params.messages,
+          temperature: params.temperature ?? 0.3,
+          max_tokens: params.maxTokens ?? 500,
+        },
+        params.timeoutMs ? { timeout: params.timeoutMs } : undefined
+      );
 
       const choice = completion.choices[0];
       const content = choice?.message?.content || '';
@@ -322,10 +326,12 @@ export class GeminiProvider implements IAIProvider {
       };
     }
 
+    const timeoutMs = typeof params.timeoutMs === 'number' && params.timeoutMs > 0 ? params.timeoutMs : 15000;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
     try {
       const url = `${this.apiBaseUrl}/models/${encodeURIComponent(this.model)}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000);
 
       const res = await fetch(url, {
         method: 'POST',
@@ -333,7 +339,6 @@ export class GeminiProvider implements IAIProvider {
         body: JSON.stringify(payload),
         signal: controller.signal,
       });
-      clearTimeout(timeoutId);
 
       if (!res.ok) {
         let errorMsg = `HTTP ${res.status} ${res.statusText}`;
@@ -386,6 +391,8 @@ export class GeminiProvider implements IAIProvider {
     } catch (err: any) {
       console.error('[GeminiProvider] Generation failed:', this.sanitizeErrorMessage(err.message || ''));
       throw new Error(`Gemini generation error: ${this.sanitizeErrorMessage(err.message || 'Unknown error')}`);
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 

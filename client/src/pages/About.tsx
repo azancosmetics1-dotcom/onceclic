@@ -121,11 +121,11 @@ export const About: React.FC = () => {
             <span>Transparent Access &amp; Pricing</span>
           </h2>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            We offer three transparent monthly plans — <strong className="text-white">Starter ($19/mo)</strong>, <strong className="text-white">ONCEClic Pro ($49/mo)</strong>, and <strong className="text-white">Business ($99/mo)</strong> — with a <strong className="text-white">14-day free trial ($0, no credit card required)</strong>. Billing is handled securely through <strong className="text-white">Creem</strong> as our Merchant of Record.
+            We offer four unified monthly plans covering both AI Website Builder and AI Receptionist — <strong className="text-white">Free ($0/mo)</strong>, <strong className="text-white">Starter ($19/mo)</strong>, <strong className="text-white">Pro ($49/mo)</strong>, and <strong className="text-white">Business ($99/mo)</strong>. Billing is handled securely through <strong className="text-white">Creem</strong> as our Merchant of Record.
           </p>
           <div className="pt-1">
             <Link to="/signup" className="oc-btn-primary px-6 py-3 text-xs">
-              <span>Start 14-Day Free Trial</span>
+              <span>Get Started Free</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

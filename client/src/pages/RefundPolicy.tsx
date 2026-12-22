@@ -30,16 +30,16 @@ export const RefundPolicy: React.FC = () => {
           <div className="bg-[#080D1B] text-white rounded-2xl p-6 sm:p-8 shadow-oc-card space-y-3">
             <h2 className="text-base font-bold flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[#22D3EE]" />
-              <span>Core Billing &amp; Trial Transparency</span>
+              <span>Core Billing &amp; Free Plan Transparency</span>
             </h2>
             <ul className="space-y-2 text-xs sm:text-sm text-slate-300">
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[#22D3EE] shrink-0 mt-0.5" />
-                <span><strong className="text-white">14-Day Free Trial:</strong> All new accounts start with a 14-day free trial ($0.00). No credit card or payment information is required to access the trial.</span>
+                <span><strong className="text-white">Permanent Free Plan ($0/mo):</strong> All new accounts start on our permanent Free plan ($0.00/month) with AI Website Builder and AI chat/lead capture within Free limits (0 recurring voice minutes). No credit card is required.</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[#22D3EE] shrink-0 mt-0.5" />
-                <span><strong className="text-white">No Automatic Charges:</strong> You will never be charged automatically when your trial ends. Paid subscriptions begin only if you choose to manually upgrade to a paid plan (Starter $19/mo, Pro $49/mo, Business $99/mo).</span>
+                <span><strong className="text-white">No Automatic Charges:</strong> Free accounts never automatically convert into a paid charge. Paid subscriptions begin only if you choose to manually upgrade to a paid plan (Starter $19/mo, Pro $49/mo, Business $99/mo).</span>
               </li>
               <li className="flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[#22D3EE] shrink-0 mt-0.5" />
@@ -49,22 +49,23 @@ export const RefundPolicy: React.FC = () => {
           </div>
 
           <section className="oc-card-light p-6 sm:p-8 space-y-3">
-            <h2 className="text-lg font-bold text-[#080D1B]">1. Free Trial &amp; Non-Automatic Conversion</h2>
+            <h2 className="text-lg font-bold text-[#080D1B]">1. Free Plan &amp; Non-Automatic Conversion</h2>
             <p>
-              ONCEClic provides a 14-day free trial (with 199 AI voice minutes) for businesses to evaluate our website AI voice &amp; chat receptionist and real-time calendar booking capabilities.
+              ONCEClic provides a permanent Free plan ($0.00/month) for businesses to build and publish a website, capture leads, and run AI chat within Free limits (0 recurring voice minutes; paid voice plans begin with Starter). Legacy 14-day free trial accounts retain their original trial terms and allowance until their trial concludes.
             </p>
             <p>
-              Because trial access is 100% free and requires no credit card or payment credentials at signup, <strong className="text-[#080D1B]">your trial will never automatically convert into a paid charge</strong>. When your trial concludes, your account transitions to an inactive state while preserving your configuration, business hours, and knowledge base.
+              Because the Free plan (and any legacy trial) requires no credit card or payment credentials at signup, <strong className="text-[#080D1B]">your account will never automatically convert into a paid charge</strong>. When a legacy trial concludes or a paid subscription is canceled, your account transitions to the permanent Free plan while preserving your configuration, business hours, and knowledge base.
             </p>
           </section>
 
           <section className="oc-card-light p-6 sm:p-8 space-y-3">
             <h2 className="text-lg font-bold text-[#080D1B]">2. Upgrades, Recurring Renewal &amp; Pricing</h2>
-            <p>You may upgrade to any of our three published monthly plans at any time:</p>
+            <p>You may subscribe or upgrade to any of our published monthly plans at any time:</p>
             <ul className="list-disc pl-5 space-y-1 text-xs sm:text-sm text-[#475569]">
-              <li><strong className="text-[#080D1B]">Starter:</strong> $19.00 USD per month (includes 249 AI voice minutes/month and core website AI receptionist features).</li>
-              <li><strong className="text-[#080D1B]">ONCEClic Pro:</strong> $49.00 USD per month (includes 699 AI voice minutes/month, email notifications &amp; lead recovery, and full booking features).</li>
-              <li><strong className="text-[#080D1B]">Business:</strong> $99.00 USD per month (includes 1,199 AI voice minutes/month, high-volume website voice usage, and priority support).</li>
+              <li><strong className="text-[#080D1B]">Free:</strong> $0.00 USD per month (permanent monthly plan with 1 AI-powered website and AI receptionist chat).</li>
+              <li><strong className="text-[#080D1B]">Starter:</strong> $19.00 USD per month (includes 2 websites, 1 custom domain, and 199 AI voice minutes/month).</li>
+              <li><strong className="text-[#080D1B]">Pro:</strong> $49.00 USD per month (includes 5 websites, 5 custom domains, and 399 AI voice minutes/month).</li>
+              <li><strong className="text-[#080D1B]">Business:</strong> $99.00 USD per month (includes 15 websites, 15 custom domains, and 699 AI voice minutes/month).</li>
             </ul>
             <p>
               <strong className="text-[#080D1B]">Recurring Renewal:</strong> Upgrades require completing checkout through our Merchant of Record, <strong className="text-[#080D1B]">Creem</strong>. Paid subscriptions renew automatically on a recurring monthly billing cycle on the same calendar day each month until you cancel.

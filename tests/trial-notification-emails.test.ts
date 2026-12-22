@@ -53,6 +53,8 @@ export async function runTrialNotificationEmailTests() {
       businessKnowledge: 'Alice Dental Clinic is open Monday to Friday 9 AM to 5 PM. Address: 1 Dental Road. Phone: 555-1234.',
     });
 
+    await TrialService.redeemTrial({ userId, organizationId: orgId, email: testUserEmail });
+
     // Set deterministic timestamps:
     // Trial started: 2026-01-01T10:00:00Z
     // Trial expires: 2026-01-08T10:00:00Z (exactly 7 days)
@@ -164,8 +166,19 @@ export async function runTrialNotificationEmailTests() {
     if (!expirationEmail.html?.includes('$19/month') || !expirationEmail.text?.includes('$19/month')) {
       throw new Error('Expiration email must clearly mention $19/month for Pro upgrade.');
     }
-    if (!expirationEmail.html?.includes('Upgrade to Pro') || !expirationEmail.html?.includes('/app/billing')) {
-      throw new Error('Expiration email must include Upgrade to Pro button linking to /app/billing.');
+    if (
+      (!expirationEmail.html?.includes('Choose a Paid Plan') && !expirationEmail.html?.includes('Upgrade to Pro')) ||
+      !expirationEmail.html?.includes('/app/billing')
+    ) {
+      throw new Error('Expiration email must include upgrade button linking to /app/billing.');
+    }
+    if (
+      !expirationEmail.text?.includes('199 voice minutes') ||
+      !expirationEmail.text?.includes('399 voice minutes') ||
+      !expirationEmail.text?.includes('699 voice minutes') ||
+      !expirationEmail.text?.includes('Free — $0/month')
+    ) {
+      throw new Error('Expiration email must list Free ($0/mo) and Starter/Pro/Business (199/399/699 minutes).');
     }
     if (!expirationEmail.html?.includes('No automatic payment was taken') && !expirationEmail.html?.includes('no automatic payment')) {
       throw new Error('Expiration email must clearly state no automatic payment was taken.');

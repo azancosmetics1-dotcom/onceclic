@@ -45,6 +45,12 @@ export async function runComposioIntegrationTests() {
     industry: 'Clinic',
     businessKnowledge: 'Tenant A Dental Clinic is open Monday to Friday 9 AM to 5 PM. Address: 1 Dental Road.',
   });
+  await db.execute('UPDATE business_settings SET services = $1 WHERE organization_id = $2', [
+    JSON.stringify([
+      { id: 'srv_comp_dental', name: 'Dental Cleaning', durationMinutes: 30, price: 95, isActive: true },
+    ]),
+    orgAId,
+  ]);
 
   const userB = await AuthService.register({
     email: `comp_b_${Date.now()}@example.com`,

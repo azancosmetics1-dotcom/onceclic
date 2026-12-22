@@ -108,9 +108,9 @@ export async function runMigrationAndPricingSafetyTests(): Promise<void> {
   // ==========================================
   console.log('\n[4. Pricing & Voice Plan Limit Consistency]');
   assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.TRIAL, 199, 'Trial voice limit is 199 minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.STARTER, 249, 'Starter voice limit is 249 minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.PRO, 699, 'Pro voice limit is 699 minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.BUSINESS, 1199, 'Business voice limit is 1199 minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.STARTER, 199, 'Starter voice limit is 199 minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.PRO, 399, 'Pro voice limit is 399 minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.BUSINESS, 699, 'Business voice limit is 699 minutes');
 
   const customerBilling = toCustomerBillingConfig(config);
   assert.strictEqual(customerBilling.monthlyPriceUsd, 19, 'Core customer billing is $19/mo');

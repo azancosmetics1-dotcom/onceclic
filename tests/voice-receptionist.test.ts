@@ -362,7 +362,7 @@ export async function runVoiceReceptionistTests() {
   const voiceUsage = await VoiceService.getVoiceUsage(orgAId);
   assert.strictEqual(voiceUsage.usedMinutes >= 2.0, true, 'Used minutes calculated from call records');
   assert.ok(
-    [199, 249, 699, 1199].includes(voiceUsage.includedMinutes),
+    [0, 199, 399, 699].includes(voiceUsage.includedMinutes),
     `Plan limit retrieved (${voiceUsage.includedMinutes})`
   );
   console.log(`  ✓ 13. Usage tracked in customer-facing minutes (${voiceUsage.usedMinutes} / ${voiceUsage.includedMinutes} min)`);

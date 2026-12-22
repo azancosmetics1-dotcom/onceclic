@@ -433,7 +433,7 @@ router.post('/message', async (req: Request, res: Response, next) => {
       if (org) {
         try {
           const { CreemBillingService } = await import('../services/CreemBillingService');
-          const createdSub = await CreemBillingService.createTrialSubscription(organizationId);
+          const createdSub = await CreemBillingService.createFreeSubscription(organizationId);
           sub = {
             status: createdSub.status,
             trial_ends_at: createdSub.trialEndsAt,

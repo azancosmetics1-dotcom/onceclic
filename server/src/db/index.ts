@@ -212,6 +212,15 @@ class EmbeddedDatabase implements IDatabase {
       'calendar_blocks',
       // Migration 037: Voice lead recovery notifications
       'voice_lead_notifications',
+      // Migration 038: AI Website Builder Foundation
+      'websites',
+      'website_generation_jobs',
+      // Migration 039: AI Website Builder Platform
+      'website_pages',
+      'website_revisions',
+      'website_assets',
+      'website_domains',
+      'website_entitlements',
     ];
     for (const t of tableNames) {
       if (!this.tables.has(t)) {
@@ -745,6 +754,50 @@ class EmbeddedDatabase implements IDatabase {
       for (const existing of tableData.values()) {
         if (existing.call_id === row.call_id) {
           throw new Error('duplicate key value violates unique constraint "uq_voice_lead_notif_call_id"');
+        }
+      }
+    }
+    if (table === 'websites') {
+      if (row.version === undefined) row.version = 1;
+      if (row.receptionist_enabled === undefined) row.receptionist_enabled = true;
+      if (row.published_revision_id === undefined) row.published_revision_id = null;
+      if (row.published_at === undefined) row.published_at = null;
+      if (row.published_url === undefined) row.published_url = null;
+      if (row.slug) {
+        for (const existing of tableData.values()) {
+          if (existing.slug === row.slug) {
+            throw new Error('duplicate key value violates unique constraint "websites_slug_key"');
+          }
+        }
+      }
+    }
+    if (table === 'website_pages' && row.website_id && row.slug) {
+      for (const existing of tableData.values()) {
+        if (existing.website_id === row.website_id && existing.slug === row.slug) {
+          throw new Error('duplicate key value violates unique constraint "uq_website_page_slug"');
+        }
+      }
+    }
+    if (table === 'website_domains' && row.domain) {
+      for (const existing of tableData.values()) {
+        if (existing.domain === row.domain) {
+          throw new Error('duplicate key value violates unique constraint "website_domains_domain_key"');
+        }
+      }
+    }
+    if (table === 'website_entitlements' && row.organization_id) {
+      if (row.billing_status === undefined) row.billing_status = 'FREE';
+      if (row.cancel_at_period_end === undefined) row.cancel_at_period_end = false;
+      for (const existing of tableData.values()) {
+        if (existing.organization_id === row.organization_id) {
+          throw new Error('duplicate key value violates unique constraint "website_entitlements_organization_id_key"');
+        }
+      }
+    }
+    if (table === 'website_domains' && row.domain) {
+      for (const existing of tableData.values()) {
+        if (existing.domain === row.domain) {
+          throw new Error('duplicate key value violates unique constraint "website_domains_domain_key"');
         }
       }
     }

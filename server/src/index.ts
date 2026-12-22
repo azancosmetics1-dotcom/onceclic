@@ -24,6 +24,8 @@ import voiceWebhookRoutes from './routes/voiceWebhookRoutes';
 import salonRoutes from './routes/salonRoutes';
 import voiceRecordingRoutes from './routes/voiceRecordingRoutes';
 import adminRoutes from './routes/adminRoutes';
+import websiteRoutes from './routes/websiteRoutes';
+import publicSiteRoutes from './routes/publicSiteRoutes';
 import { GeminiLiveBridgeService } from './services/voice/GeminiLiveBridgeService';
 
 dotenv.config();
@@ -48,28 +50,60 @@ const allowedOrigins = [
 ];
 
 if (config.app.corsOrigin && config.app.corsOrigin !== '*') {
-  const extraOrigins = config.app.corsOrigin.split(',').map((s) => s.trim());
+  const extraOrigins = config.app.corsOrigin.split(',').map((s) => s.trim()).filter(Boolean);
   allowedOrigins.push(...extraOrigins);
 }
 
+if (process.env.FRONTEND_PREVIEW_ORIGINS) {
+  const previewOrigins = process.env.FRONTEND_PREVIEW_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
+  allowedOrigins.push(...previewOrigins);
+}
+
+export const isTrustedAppOrigin = (origin: string): boolean => {
+  if (allowedOrigins.includes(origin)) return true;
+  if (origin === 'https://onceclic.netlify.app') return true;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol === 'https:' && parsed.hostname.endsWith('.onceclic.com')) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+};
+
+const corsMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+const corsAllowedHeaders = [
+  'Content-Type',
+  'Authorization',
+  'x-organization-id',
+  'x-webhook-token',
+  'paddle-signature',
+  'creem-signature',
+  'x-creem-signature',
+  'webhook-signature',
+  'webhook-id',
+  'webhook-timestamp',
+];
+
 app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Allow requests with no origin (e.g. mobile apps, curl, server-to-server, health checks)
-      if (!origin) return callback(null, true);
-      if (
-        allowedOrigins.includes(origin) ||
-        origin.endsWith('.onceclic.com') ||
-        origin.endsWith('.netlify.app')
-      ) {
-        return callback(null, true);
-      }
-      // Permissive fallback to allow embeddable chat widgets on customer websites
-      return callback(null, true);
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-organization-id', 'x-webhook-token', 'paddle-signature', 'creem-signature', 'x-creem-signature', 'webhook-signature', 'webhook-id', 'webhook-timestamp'],
+  cors((req, callback) => {
+    const origin = req.headers.origin;
+    // Allow requests with no origin (mobile apps, curl, server-to-server, health checks)
+    if (!origin) {
+      return callback(null, { origin: true, credentials: true, methods: corsMethods, allowedHeaders: corsAllowedHeaders });
+    }
+    if (isTrustedAppOrigin(origin)) {
+      return callback(null, { origin: true, credentials: true, methods: corsMethods, allowedHeaders: corsAllowedHeaders });
+    }
+    // Public widget & anonymous public chat endpoints must work on arbitrary customer websites without credentials
+    const reqPath = req.path || req.originalUrl || '';
+    if (reqPath.startsWith('/api/public') || reqPath === '/widget.js' || reqPath.startsWith('/api/webhooks')) {
+      return callback(null, { origin: true, credentials: false, methods: corsMethods, allowedHeaders: corsAllowedHeaders });
+    }
+    // Reject untrusted cross-origin browser requests to authenticated dashboard/builder APIs
+    return callback(null, { origin: false, credentials: false });
   })
 );
 
@@ -231,6 +265,8 @@ app.use('/api/voice', voiceRoutes);
 app.use('/api/salon', salonRoutes);
 app.use('/api/voice/recordings', voiceRecordingRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/websites', websiteRoutes);
+app.use('/api/public/sites', publicSiteRoutes);
 
 // Fallback JSON 404 handler for API routes
 app.use('/api', (req, res) => {

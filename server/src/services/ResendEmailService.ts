@@ -1141,15 +1141,15 @@ export class ResendEmailService {
         <p style="margin: 0 0 24px; font-size: 15px; line-height: 1.6; color: #cbd5e1;">
           If you would like to continue using ONCEClic, you can upgrade to:
         </p>
-        <div style="background-color: #020617; border-radius: 12px; border: 1px solid #10b981; padding: 24px; margin-bottom: 28px; text-align: center;">
+        <div style="background-color: #020617; border-radius: 12px; border: 1px solid #6657f5; padding: 24px; margin-bottom: 28px; text-align: center;">
           <h3 style="margin: 0 0 10px; font-size: 22px; font-weight: 700; color: #ffffff;">
-            Plans from <span style="color: #10b981;">$19/month</span>
+            Unified ONCEClic Monthly Plans
           </h3>
           <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: #94a3b8;">
-            Choose a plan that fits your needs. Starter ($19/month, 249 voice minutes), Pro ($49/month, 699 voice minutes), or Business ($99/month, 1,199 voice minutes).
+            Your account continues on our permanent Free plan ($0/month, 0 recurring voice minutes, AI Website Builder &amp; chat within Free limits). For voice minutes and custom domains, upgrade to Starter ($19/month, 199 voice minutes), Pro ($49/month, 399 voice minutes), or Business ($99/month, 699 voice minutes).
           </p>
-          <a href="${upgradeUrl}" style="display: inline-block; background-color: #10b981; color: #ffffff; font-weight: 600; font-size: 15px; text-decoration: none; padding: 14px 32px; border-radius: 10px; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35);">
-            Upgrade to Pro
+          <a href="${upgradeUrl}" style="display: inline-block; background-color: #6657f5; color: #ffffff; font-weight: 600; font-size: 15px; text-decoration: none; padding: 14px 32px; border-radius: 10px; box-shadow: 0 4px 14px rgba(102, 87, 245, 0.35);">
+            Choose a Paid Plan
           </a>
         </div>
         <p style="margin: 0 0 20px; font-size: 13px; line-height: 1.5; color: #64748b;">
@@ -1173,7 +1173,7 @@ export class ResendEmailService {
 </html>
     `.trim();
 
-    const text = `Hi ${name},\n\nYour ONCEClic 14-day free trial has ended.\n\nYour trial access has now expired.\n\nNo automatic payment was taken.\n\nIf you would like to continue using ONCEClic, choose a plan starting from $19/month:\n\nStarter — $19/month (249 voice minutes)\nPro — $49/month (699 voice minutes)\nBusiness — $99/month (1,199 voice minutes)\n\nUpgrade your plan: ${upgradeUrl}\n\nYou can upgrade securely through Creem.\n\nThanks,\nONCEClic`;
+    const text = `Hi ${name},\n\nYour ONCEClic 14-day free trial has ended.\n\nNo automatic payment was taken. Your workspace now continues on our permanent Free plan ($0/month, 0 recurring voice minutes, AI Website Builder & AI chat within Free limits).\n\nIf you need monthly AI voice minutes and custom domains, choose a paid plan:\n\nFree — $0/month (0 recurring voice minutes, AI Website Builder & chat)\nStarter — $19/month (199 voice minutes)\nPro — $49/month (399 voice minutes)\nBusiness — $99/month (699 voice minutes)\n\nUpgrade your plan: ${upgradeUrl}\n\nYou can upgrade securely through Creem.\n\nThanks,\nONCEClic`;
 
     const result = await this.sendEmail({
       to: params.toEmail,

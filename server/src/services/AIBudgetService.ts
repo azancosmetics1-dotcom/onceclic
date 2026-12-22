@@ -7,7 +7,7 @@ export interface BudgetStatus {
   allowed: boolean;
   isExpired?: boolean;
   isExceeded?: boolean;
-  plan: 'TRIAL' | 'PRO' | 'INACTIVE';
+  plan: 'TRIAL' | 'PRO' | 'FREE' | 'INACTIVE';
   budgetUsd: number;
   spentUsd: number;
   remainingUsd: number;
@@ -37,14 +37,15 @@ export class AIBudgetService {
   /**
    * Check budget availability and subscription status server-side
    */
-  static async checkBudget(organizationId: string): Promise<BudgetStatus> {
+  static async checkBudget(organizationId: string, referenceTime: Date = new Date()): Promise<BudgetStatus> {
     let sub = await db.getOne<{
       id: string;
       status: string;
+      plan_tier?: string;
       trial_ends_at: string;
       trialEndsAt?: string;
     }>(
-      `SELECT id, status, trial_ends_at, trial_ends_at as "trialEndsAt" FROM subscriptions WHERE organization_id = $1`,
+      `SELECT id, status, plan_tier, trial_ends_at, trial_ends_at as "trialEndsAt" FROM subscriptions WHERE organization_id = $1`,
       [organizationId]
     );
 
@@ -53,10 +54,11 @@ export class AIBudgetService {
       if (org) {
         try {
           const { CreemBillingService } = await import('./CreemBillingService');
-          const createdSub = await CreemBillingService.createTrialSubscription(organizationId);
+          const createdSub = await CreemBillingService.createFreeSubscription(organizationId);
           sub = {
             id: createdSub.id,
             status: createdSub.status,
+            plan_tier: createdSub.planTier,
             trial_ends_at: createdSub.trialEndsAt,
             trialEndsAt: createdSub.trialEndsAt,
           };
@@ -73,15 +75,19 @@ export class AIBudgetService {
         budgetUsd: 0,
         spentUsd,
         remainingUsd: 0,
-        reason: 'No subscription found. Please start your 14-day free trial or choose an ONCEClic plan starting from $19/month.',
+        reason: 'No subscription found. Please select an ONCEClic plan.',
       };
     }
 
     const status = (sub.status || '').toUpperCase() as SubscriptionStatus;
-    const now = new Date();
+    const planTier = (sub.plan_tier || '').toUpperCase();
+    const now = referenceTime;
 
-    // 1. Check Active Pro Customers (and PAST_DUE grace period)
-    if (status === SubscriptionStatus.ACTIVE || status === SubscriptionStatus.PAST_DUE) {
+    // 1. Check Active Paid Customers (STARTER, PRO, BUSINESS) and PAST_DUE grace period
+    if (
+      (status === SubscriptionStatus.ACTIVE || status === SubscriptionStatus.PAST_DUE) &&
+      (planTier === 'STARTER' || planTier === 'PRO' || planTier === 'BUSINESS')
+    ) {
       const budgetUsd = config.billing.proAiBudgetUsd;
       const remainingUsd = Math.max(0, Math.round((budgetUsd - spentUsd) * 1000000) / 1000000);
 
@@ -110,21 +116,30 @@ export class AIBudgetService {
     if (status === SubscriptionStatus.TRIALING) {
       const trialEnds = new Date(sub.trial_ends_at || sub.trialEndsAt || 0);
 
-      // Check Trial Expiration
+      // Check Trial Expiration -> transition legacy expired trial to permanent FREE
       if (now > trialEnds) {
-        await db.execute('UPDATE subscriptions SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [
-          SubscriptionStatus.EXPIRED,
-          sub.id,
-        ]);
+        await db.execute(
+          `UPDATE subscriptions
+           SET status = $1,
+               plan_tier = 'FREE',
+               included_voice_minutes = 0,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $2`,
+          [SubscriptionStatus.ACTIVE, sub.id]
+        );
 
+        const freeBudgetUsd = config.billing.trialAiBudgetUsd;
+        const remainingUsd = Math.max(0, Math.round((freeBudgetUsd - spentUsd) * 1000000) / 1000000);
         return {
-          allowed: false,
-          isExpired: true,
-          plan: 'TRIAL',
-          budgetUsd: config.billing.trialAiBudgetUsd,
+          allowed: spentUsd < freeBudgetUsd,
+          isExpired: false,
+          plan: 'FREE',
+          budgetUsd: freeBudgetUsd,
           spentUsd,
-          remainingUsd: 0,
-          reason: 'Your 14-day free trial has expired. Upgrade to a paid plan starting from $19/month to continue using your AI receptionist.',
+          remainingUsd,
+          ...(spentUsd >= freeBudgetUsd
+            ? { reason: 'Free plan AI chat budget reached for the current period. Upgrade to Starter ($19/mo) for expanded limits.' }
+            : {}),
         };
       }
 
@@ -161,7 +176,32 @@ export class AIBudgetService {
       };
     }
 
-    // 3. Inactive / Expired / Canceled
+    // 3. Permanent FREE Plan (including expired trials & canceled/expired paid subscriptions)
+    // Allows Free AI chat & website builder within Free budget; voice remains 0 minutes via VoiceService.
+    const freeBudgetUsd = config.billing.trialAiBudgetUsd;
+    const freeRemainingUsd = Math.max(0, Math.round((freeBudgetUsd - spentUsd) * 1000000) / 1000000);
+    if (planTier === 'FREE' || status === SubscriptionStatus.EXPIRED || status === SubscriptionStatus.CANCELED || status === SubscriptionStatus.ACTIVE) {
+      if (spentUsd >= freeBudgetUsd) {
+        return {
+          allowed: false,
+          isExceeded: true,
+          plan: 'TRIAL',
+          budgetUsd: freeBudgetUsd,
+          spentUsd,
+          remainingUsd: 0,
+          reason: 'You have reached the monthly AI chat usage limit for the Free plan. Upgrade to Starter ($19/month) or higher to increase your allocation.',
+        };
+      }
+      return {
+        allowed: true,
+        plan: 'TRIAL',
+        budgetUsd: freeBudgetUsd,
+        spentUsd,
+        remainingUsd: freeRemainingUsd,
+      };
+    }
+
+    // 4. Other inactive states (e.g. PAUSED)
     return {
       allowed: false,
       plan: 'INACTIVE',

@@ -91,7 +91,7 @@ export const Login: React.FC = () => {
         <p className="mt-2 text-xs text-slate-400">
           Or{' '}
           <Link to="/signup" className="font-semibold text-[#A5B4FC] hover:text-white transition">
-            start your 14-day free trial
+            create a free account
           </Link>
         </p>
       </div>

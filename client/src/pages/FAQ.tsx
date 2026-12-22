@@ -43,28 +43,28 @@ export const FAQ: React.FC = () => {
         'No. ONCEClic currently operates through your website visitor’s browser microphone, speakers, and chat interface — no phone number is needed. PSTN phone calling and phone number purchasing are marked Coming Soon.',
     },
     {
-      category: 'Pricing & Trial',
-      question: 'What is the 14-day free trial?',
+      category: 'Pricing & Plans',
+      question: 'Is there a permanent Free plan?',
       answer:
-        'All new accounts receive 14-day trial access to ONCEClic at $0 cost with 199 AI voice minutes included. You can configure your knowledge base, test the live website voice and chat receptionist, configure your calendar, and experience automated booking during your trial.',
+        'Yes. ONCEClic offers a permanent $0/month Free plan that includes 1 AI-powered website (up to 3 pages), 30 AI website generations/month, free *.onceclic.com subdomain publishing, and AI Receptionist chat & lead capture.',
     },
     {
-      category: 'Pricing & Trial',
-      question: 'Do I need a credit card to start the free trial?',
+      category: 'Pricing & Plans',
+      question: 'Do I need a credit card to get started?',
       answer:
-        'No. No credit card or payment information is required to start your 14-day free trial.',
+        'No. No credit card or payment information is required to start on the Free plan ($0/month).',
     },
     {
-      category: 'Pricing & Trial',
+      category: 'Pricing & Plans',
       question: 'How much does ONCEClic cost?',
       answer:
-        'We offer three transparent monthly tiers: Starter ($19/mo, 249 AI voice minutes/month), ONCEClic Pro ($49/mo, 699 AI voice minutes/month), and Business ($99/mo, 1,199 AI voice minutes/month), plus a 14-day cardless free trial with 199 AI voice minutes (max 7 minutes per session).',
+        'ONCEClic offers four unified monthly plans covering both the AI Website Builder and AI Receptionist: Free ($0/mo), Starter ($19/mo, 199 AI voice minutes/month), Pro ($49/mo, 399 AI voice minutes/month), and Business ($99/mo, 699 AI voice minutes/month), with a 7-minute max per voice session.',
     },
     {
-      category: 'Pricing & Trial',
-      question: 'What happens when my free trial ends?',
+      category: 'Pricing & Plans',
+      question: 'Can I upgrade or cancel anytime?',
       answer:
-        'When your 14-day trial ends, you are never automatically charged. You can choose whether to upgrade to Starter ($19/mo), Pro ($49/mo), or Business ($99/mo). If you choose not to upgrade, your settings and knowledge base remain safely preserved.',
+        'Yes. You can upgrade to Starter ($19/mo), Pro ($49/mo), or Business ($99/mo) anytime, or cancel your paid subscription from Billing with access continuing until the end of your paid cycle.',
     },
     {
       category: 'Billing & Merchant of Record',
@@ -123,7 +123,7 @@ export const FAQ: React.FC = () => {
             Frequently Asked Questions
           </h1>
           <p className="text-base text-slate-300 max-w-2xl">
-            Clear answers about the ONCEClic Website AI Receptionist, upcoming AI Website Builder, 14-day free trial, and billing.
+            Clear answers about the ONCEClic AI Website Builder, AI Receptionist, unified monthly plans, and Creem billing.
           </p>
         </div>
       </section>
@@ -173,7 +173,7 @@ export const FAQ: React.FC = () => {
               Contact Support
             </Link>
             <Link to="/signup" className="oc-btn-primary px-6 py-3 text-xs w-full sm:w-auto">
-              <span>Start 14-Day Free Trial</span>
+              <span>Get Started Free</span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

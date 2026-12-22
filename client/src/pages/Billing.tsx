@@ -214,7 +214,11 @@ export const BillingPage: React.FC = () => {
           <div className="space-y-4 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <h2 className="text-xl sm:text-2xl font-extrabold text-white">
-                {isTrial && !hasPaidSubscriptionId ? '14-Day Free Trial' : `${activePlanMeta.name} Plan`}
+                {isTrial && !hasPaidSubscriptionId
+                  ? '14-Day Free Trial'
+                  : currentTier === 'FREE'
+                  ? 'Free Plan'
+                  : `${activePlanMeta.name} Plan`}
               </h2>
               {isCancelScheduled ? (
                 <Badge variant="warning">Canceling at Period End</Badge>
@@ -224,21 +228,23 @@ export const BillingPage: React.FC = () => {
                 <Badge variant="warning">Trial Ending Soon</Badge>
               ) : isTrial ? (
                 <Badge variant="info">Trial Active</Badge>
+              ) : currentTier === 'FREE' ? (
+                <Badge variant="info">Permanent Free ($0/mo)</Badge>
               ) : isExpired ? (
-                <Badge variant="danger">Trial Expired</Badge>
+                <Badge variant="info">Free Plan ($0/mo)</Badge>
               ) : isPastDue ? (
                 <Badge variant="warning">Past Due</Badge>
               ) : isCanceled ? (
-                <Badge variant="danger">Canceled</Badge>
+                <Badge variant="info">Free Plan ($0/mo)</Badge>
               ) : (
-                <Badge variant="danger">Inactive</Badge>
+                <Badge variant="info">Free Plan</Badge>
               )}
             </div>
 
             <div className="space-y-1">
               <div className="flex items-baseline gap-2">
                 <span className="text-3xl sm:text-4xl font-extrabold text-white">
-                  {isTrial && !hasPaidSubscriptionId ? '$0' : `$${activePlanMeta.priceUsd}`}
+                  {(isTrial && !hasPaidSubscriptionId) || currentTier === 'FREE' ? '$0' : `$${activePlanMeta.priceUsd}`}
                 </span>
                 <span className="text-xs sm:text-sm font-medium text-slate-400">
                   {isTrial && !hasPaidSubscriptionId ? 'during 14-day trial' : '/ month recurring'}
@@ -247,6 +253,8 @@ export const BillingPage: React.FC = () => {
               <p className="text-xs font-semibold text-[#22D3EE]">
                 {isTrial && !hasPaidSubscriptionId
                   ? `14-Day Free Trial • ${activePlanMeta.voiceMinutes} AI voice minutes • No credit card required`
+                  : currentTier === 'FREE'
+                  ? 'Permanent Free Plan • AI Website Builder & AI Chat • 0 recurring voice minutes'
                   : `${activePlanMeta.name} • ${activePlanMeta.voiceMinutes} AI voice minutes per month • Cancel anytime`}
               </p>
             </div>
@@ -271,7 +279,7 @@ export const BillingPage: React.FC = () => {
                 {billingStatus?.aiUsageStatus === 'LIMIT_REACHED'
                   ? "You've reached your monthly AI voice minute allowance. Upgrade your subscription below to increase your capacity."
                   : isTrial && !hasPaidSubscriptionId
-                  ? 'Includes 199 AI voice minutes during your 14-day cardless trial. Upgrade below for 249 to 1,199 AI voice minutes per month.'
+                  ? 'Includes 199 AI voice minutes during your 14-day cardless trial. Upgrade below for 199 to 699 AI voice minutes per month, custom domains, and higher website quotas.'
                   : `Includes ${activePlanMeta.voiceMinutes} AI voice minutes per month subject to reasonable-use limits.`}
               </p>
             </div>

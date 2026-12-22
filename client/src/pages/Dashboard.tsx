@@ -229,15 +229,17 @@ export const Dashboard: React.FC = () => {
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-lg font-bold text-[#080D1B]">
-              {SUBSCRIPTION_PLANS[(billing?.planTier as PlanTier) || 'TRIAL']?.name || '14-Day Free Trial'}
+              {SUBSCRIPTION_PLANS[(billing?.planTier as PlanTier) || 'FREE']?.name || 'Free'}
             </span>
             <Badge variant={billing?.subscription?.status === 'ACTIVE' ? 'brand' : 'warning'}>
-              {billing?.subscription?.status || 'TRIALING'}
+              {billing?.subscription?.status || 'ACTIVE'}
             </Badge>
           </div>
           <p className="text-xs text-[#64748B] truncate">
-            {billing?.subscription?.status === 'TRIALING'
-              ? `${billing?.daysRemainingInTrial ?? 14} days remaining in trial`
+            {billing?.planTier === 'TRIAL' && billing?.subscription?.status === 'TRIALING'
+              ? `${billing?.daysRemainingInTrial ?? 0} days remaining in trial`
+              : billing?.planTier === 'FREE'
+              ? 'Permanent Free Plan ($0/month)'
               : billing?.subscription?.status === 'ACTIVE'
               ? 'Active recurring subscription'
               : 'Manage plan in Billing'}

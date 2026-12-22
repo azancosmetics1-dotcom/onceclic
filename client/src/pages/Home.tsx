@@ -73,11 +73,11 @@ export const Home: React.FC = () => {
   const homeFaqs = [
     {
       q: 'What can I use on ONCEClic today?',
-      a: 'The Website AI Receptionist (browser-based AI voice and live text chat, knowledge base grounding, pre-call customer intake, real-time appointment booking, and lead recovery emails) is live and available now with a 14-day cardless free trial.',
+      a: 'ONCEClic combines our AI Website Builder (generate, edit, and publish multi-page business websites) with our Website AI Receptionist (browser-based AI voice and live text chat, knowledge base grounding, appointment booking, and lead capture) in one unified platform.',
     },
     {
-      q: 'Is the AI Website Builder available yet?',
-      a: 'The AI Website Builder and unified website-to-receptionist publishing flow are currently planned capabilities in development. Today, ONCEClic embeds seamlessly onto any existing website (WordPress, Webflow, Shopify, Squarespace, or custom HTML) in one step.',
+      q: 'How do the AI Website Builder and AI Receptionist work together?',
+      a: 'When you publish a website with ONCEClic, you can toggle your organization’s AI Receptionist widget on or off with one click — sharing the same business profile, knowledge base, and appointment calendar under one ONCEClic subscription.',
     },
     {
       q: 'Does the AI Receptionist answer ordinary telephone calls?',
@@ -88,12 +88,12 @@ export const Home: React.FC = () => {
       a: 'ONCEClic includes a built-in native calendar with configurable business hours, service durations, calendar blocks, and double-booking prevention, plus optional two-way Google Calendar synchronization.',
     },
     {
-      q: 'How are AI voice minutes billed and capped?',
-      a: 'Every plan includes a strict monthly voice allowance (14-Day Trial: 199 min, Starter: 249 min/mo, Pro: 699 min/mo, Business: 1,199 min/mo) with a 7-minute (420-second) max session duration and zero surprise overage fees.',
+      q: 'How are AI voice minutes and website plans billed?',
+      a: 'ONCEClic offers four unified monthly plans: Free ($0/mo permanent monthly plan), Starter ($19/mo, 199 voice min/mo), Pro ($49/mo, 399 voice min/mo), and Business ($99/mo, 699 voice min/mo), with a 7-minute (420-second) max session duration and zero overage fees.',
     },
     {
       q: 'Who handles payments and subscriptions?',
-      a: 'All paid subscriptions are processed securely by Creem, our Merchant of Record. No credit card is required for the 14-day free trial, and you can cancel anytime from your Billing dashboard.',
+      a: 'All paid subscriptions are processed securely by Creem, our Merchant of Record. You can start on the Free plan ($0/month) with no credit card required and upgrade or cancel anytime from your Billing dashboard.',
     },
   ];
 
@@ -114,7 +114,7 @@ export const Home: React.FC = () => {
             <div className="lg:col-span-6 space-y-6 text-center lg:text-left">
               <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#111A2D] border border-white/15 text-xs font-medium text-[#A5B4FC]">
                 <span className="w-2 h-2 rounded-full bg-[#22D3EE]" />
-                <span>AI Website Builder (Planned) &bull; AI Receptionist (Live)</span>
+                <span>AI Website Builder + AI Receptionist &bull; One Unified Platform</span>
               </div>
 
               <h1 className="text-4xl sm:text-5xl lg:text-[3.5rem] font-extrabold tracking-tight leading-[1.07] text-white">
@@ -145,11 +145,11 @@ export const Home: React.FC = () => {
               <div className="pt-1 flex flex-wrap items-center justify-center lg:justify-start gap-x-5 gap-y-2 text-xs text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4 text-[#22D3EE]" />
-                  14-Day Free Trial &bull; No Credit Card Required
+                  Free Plan ($0/mo) &bull; No Credit Card Required
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-[#A5B4FC]" />
-                  Plans from $19/mo
+                  Paid Plans from $19/mo
                 </span>
               </div>
             </div>
@@ -848,8 +848,8 @@ export const Home: React.FC = () => {
                 desc: 'Every tier has a transparent monthly voice minute cap. Sessions pause safely if your allowance is reached.',
               },
               {
-                title: 'No Credit Card Trial',
-                desc: 'Evaluate the full Website AI Receptionist and calendar workflow for 14 days at $0 with zero automatic billing.',
+                title: 'Start Free Forever',
+                desc: 'Begin on our permanent $0/month Free plan with an AI-generated website, subdomain publishing, and AI chat receptionist.',
               },
             ].map((item) => (
               <div key={item.title} className="oc-card-light p-6 space-y-2">
@@ -919,7 +919,7 @@ export const Home: React.FC = () => {
               Simple monthly plans, capped with zero overages
             </h2>
             <p className="text-base text-slate-300">
-              Start with a 14-day free trial (199 AI voice minutes, $0, no credit card required). Upgrade anytime.
+              Start on our permanent Free plan ($0/month), or upgrade to Starter ($19/mo), Pro ($49/mo), or Business ($99/mo).
             </p>
           </div>
 
@@ -963,7 +963,7 @@ export const Home: React.FC = () => {
                           : 'oc-btn-secondary-dark w-full py-3 text-sm'
                       }
                     >
-                      <span>Start 14-Day Free Trial</span>
+                      <span>Get Started Free</span>
                     </Link>
 
                     <ul className="space-y-2.5 pt-4 border-t border-white/10 text-xs text-slate-300">
@@ -1059,7 +1059,7 @@ export const Home: React.FC = () => {
             Ready to put intelligence at your front door?
           </h2>
           <p className="text-base sm:text-lg text-slate-300 max-w-xl mx-auto">
-            Launch your 14-day cardless free trial with 199 AI voice minutes, configure your knowledge base, and start welcoming website visitors today.
+            Start on our permanent Free plan ($0/month) with AI Website Builder and AI chat, or choose Starter ($19/mo) and up for monthly AI voice minutes.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
             <Link to="/signup" className="oc-btn-primary w-full sm:w-auto px-8 py-4 text-sm">

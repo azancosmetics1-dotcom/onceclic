@@ -8,10 +8,13 @@ import {
   AuditAction,
   PlanTier,
   PaidPlanTier,
+  ProductFamily,
+  WebsitePlanTier,
 } from '@onceclic/shared';
 import { AuditService } from './AuditService';
 import { TrialService } from './TrialService';
 import { AIBudgetService } from './AIBudgetService';
+import { WebsiteEntitlementService } from './WebsiteEntitlementService';
 import { normalizeEmail } from '../utils/emailNormalizer';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -37,6 +40,34 @@ export class CreemBillingService {
     if (starterId && p === starterId) return 'STARTER';
     if (proId && p === proId) return 'PRO';
     if (businessId && p === businessId) return 'BUSINESS';
+
+    return null;
+  }
+
+  /**
+   * Authoritatively map a Creem Product ID to a Website Builder entitlement tier.
+   * Returns null for receptionist-only or unknown product IDs.
+   */
+  static resolveWebsiteEntitlementFromProductId(
+    productId: string | null | undefined
+  ): { websiteTier: WebsitePlanTier; productFamily: ProductFamily } | null {
+    if (!productId) return null;
+    const p = productId.trim();
+    if (!p || p.includes('placeholder')) return null;
+
+    if (config.creem.environment === 'prod' && (p.toLowerCase().includes('test') || p.toLowerCase().includes('sandbox'))) {
+      return null;
+    }
+
+    const websitePaidId = config.creem.websitePlans?.WEBSITE_PAID?.productId?.trim();
+    const combinedId = config.creem.websitePlans?.COMBINED?.productId?.trim();
+
+    if (websitePaidId && p === websitePaidId) {
+      return { websiteTier: 'WEBSITE_PAID', productFamily: 'WEBSITE_ONLY' };
+    }
+    if (combinedId && p === combinedId) {
+      return { websiteTier: 'COMBINED', productFamily: 'COMBINED' };
+    }
 
     return null;
   }
@@ -250,8 +281,80 @@ export class CreemBillingService {
   }
 
   /**
+   * Initialize a permanent monthly FREE subscription for a new organization.
+   * Free includes 0 recurring voice minutes, AI Website Builder (Free tier), and AI chat.
+   */
+  static async createFreeSubscription(organizationId: string): Promise<Subscription> {
+    const existing = await db.getOne<Subscription>(
+      `SELECT id, organization_id as "organizationId", creem_customer_id as "creemCustomerId",
+              creem_subscription_id as "creemSubscriptionId", creem_checkout_id as "creemCheckoutId",
+              creem_product_id as "creemProductId", paddle_customer_id as "paddleCustomerId",
+              paddle_subscription_id as "paddleSubscriptionId", paddle_transaction_id as "paddleTransactionId",
+              price_id as "priceId", plan_tier as "planTier", status, trial_started_at as "trialStartedAt", trial_ends_at as "trialEndsAt",
+              current_period_start as "currentPeriodStart", current_period_end as "currentPeriodEnd",
+              cancel_at_period_end as "cancelAtPeriodEnd", created_at as "createdAt", updated_at as "updatedAt"
+       FROM subscriptions WHERE organization_id = $1`,
+      [organizationId]
+    );
+    if (existing) {
+      return existing;
+    }
+
+    const subId = uuidv4();
+    const now = new Date();
+    const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0));
+    const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0, 23, 59, 59));
+
+    await db.execute(
+      `INSERT INTO subscriptions (
+         id, organization_id, status, plan_tier, trial_started_at, trial_ends_at,
+         current_period_start, current_period_end, cancel_at_period_end, created_at, updated_at
+       ) VALUES ($1, $2, $3, 'FREE', $4, $5, $6, $7, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [
+        subId,
+        organizationId,
+        SubscriptionStatus.ACTIVE,
+        now.toISOString(),
+        periodEnd.toISOString(),
+        periodStart.toISOString(),
+        periodEnd.toISOString(),
+      ]
+    );
+
+    await WebsiteEntitlementService.syncFromBillingWebhook({
+      organizationId,
+      websiteTier: 'FREE',
+      productFamily: 'UNIFIED',
+      billingStatus: 'FREE',
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: periodEnd.toISOString(),
+    });
+
+    await AuditService.log({
+      organizationId,
+      action: AuditAction.SUBSCRIPTION_CREATED,
+      entityType: 'SUBSCRIPTION',
+      entityId: subId,
+      metadata: { status: SubscriptionStatus.ACTIVE, planTier: 'FREE' },
+    });
+
+    const sub = await db.getOne<Subscription>(
+      `SELECT id, organization_id as "organizationId", creem_customer_id as "creemCustomerId",
+              creem_subscription_id as "creemSubscriptionId", creem_checkout_id as "creemCheckoutId",
+              creem_product_id as "creemProductId", paddle_customer_id as "paddleCustomerId",
+              paddle_subscription_id as "paddleSubscriptionId", paddle_transaction_id as "paddleTransactionId",
+              price_id as "priceId", plan_tier as "planTier", status, trial_started_at as "trialStartedAt", trial_ends_at as "trialEndsAt",
+              current_period_start as "currentPeriodStart", current_period_end as "currentPeriodEnd",
+              cancel_at_period_end as "cancelAtPeriodEnd", created_at as "createdAt", updated_at as "updatedAt"
+       FROM subscriptions WHERE id = $1`,
+      [subId]
+    );
+    return sub!;
+  }
+
+  /**
    * Initialize a default 14-day trial subscription for a new organization.
-   * Enforces 1-trial-per-email policy.
+   * Preserved for legacy trial callers and existing trial tests.
    */
   static async createTrialSubscription(organizationId: string, emailParam?: string): Promise<Subscription> {
     let email = emailParam ? normalizeEmail(emailParam) : '';
@@ -422,6 +525,16 @@ export class CreemBillingService {
       }
     }
 
+    if (!organizationId && (creemSubId || creemCustomerId)) {
+      const entOrgId = await WebsiteEntitlementService.findOrganizationByCreemBilling({
+        creemSubscriptionId: creemSubId,
+        creemCustomerId,
+      });
+      if (entOrgId) {
+        organizationId = entOrgId;
+      }
+    }
+
     if (!organizationId) {
       const customerEmail = object?.customer?.email || (typeof object?.customer === 'string' && object?.customer.includes('@') ? object?.customer : null);
       if (customerEmail) {
@@ -524,6 +637,43 @@ export class CreemBillingService {
       });
     }
 
+    // =========================================================================
+    // LEGACY WEBSITE-ONLY ENTITLEMENT WEBHOOK DISAMBIGUATION
+    // Core unified plans (STARTER, PRO, BUSINESS) always flow through the core
+    // subscription switch below and sync website_entitlements automatically.
+    // =========================================================================
+    const corePlanMatch = this.resolvePlanTierFromProductId(productId);
+    const websitePlanMatch = corePlanMatch ? null : this.resolveWebsiteEntitlementFromProductId(productId);
+    let isWebsiteEntitlementEvent = Boolean(websitePlanMatch);
+    if (!isWebsiteEntitlementEvent && !corePlanMatch && !metadata?.plan_tier && creemSubId) {
+      const coreSub = await db.getOne<{ id: string }>(
+        'SELECT id FROM subscriptions WHERE creem_subscription_id = $1 LIMIT 1',
+        [creemSubId]
+      );
+      if (!coreSub) {
+        const matchedWebsiteOrg = await WebsiteEntitlementService.findOrganizationByCreemBilling({
+          creemSubscriptionId: creemSubId,
+        });
+        if (matchedWebsiteOrg) {
+          isWebsiteEntitlementEvent = true;
+          if (!organizationId) organizationId = matchedWebsiteOrg;
+        }
+      }
+    }
+
+    if (isWebsiteEntitlementEvent) {
+      return this.handleWebsiteEntitlementWebhookEvent({
+        eventType,
+        organizationId,
+        creemSubId,
+        creemCustomerId,
+        productId,
+        websitePlanMatch,
+        object,
+        createdAt: created_at,
+      });
+    }
+
     // Event Handling for Core Plan Subscriptions
     switch (eventType) {
       case 'checkout.completed': {
@@ -561,6 +711,17 @@ export class CreemBillingService {
              WHERE organization_id = $7`,
             [creemCustomerId, subId, creemCheckoutId, productId, matchedTier, SubscriptionStatus.ACTIVE, organizationId]
           );
+
+          await WebsiteEntitlementService.syncFromBillingWebhook({
+            organizationId,
+            websiteTier: matchedTier,
+            productFamily: 'UNIFIED',
+            billingStatus: 'ACTIVE',
+            creemCustomerId,
+            creemSubscriptionId: subId,
+            creemProductId: productId,
+            cancelAtPeriodEnd: false,
+          });
 
           await AuditService.log({
             organizationId,
@@ -630,6 +791,20 @@ export class CreemBillingService {
             ]
           );
 
+          if (matchedTier) {
+            await WebsiteEntitlementService.syncFromBillingWebhook({
+              organizationId,
+              websiteTier: matchedTier,
+              productFamily: 'UNIFIED',
+              billingStatus: 'ACTIVE',
+              creemCustomerId,
+              creemSubscriptionId: creemSubId,
+              creemProductId: productId,
+              cancelAtPeriodEnd: false,
+              currentPeriodEnd: periodEnd ? new Date(periodEnd).toISOString() : null,
+            });
+          }
+
           await AuditService.log({
             organizationId,
             action: AuditAction.SUBSCRIPTION_UPDATED,
@@ -664,22 +839,49 @@ export class CreemBillingService {
 
       case 'subscription.canceled': {
         if (organizationId || creemSubId) {
-          await db.execute(
-            `UPDATE subscriptions
-             SET status = $1,
-                 cancel_at_period_end = TRUE,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE creem_subscription_id = $2 OR (organization_id = $3 AND (creem_subscription_id IS NULL OR creem_subscription_id = $2))`,
-            [SubscriptionStatus.CANCELED, creemSubId, organizationId]
-          );
+          const existingPaid = organizationId
+            ? await db.getOne<{ id: string; creem_subscription_id: string | null; status: string; plan_tier: string | null }>(
+                'SELECT id, creem_subscription_id, status, plan_tier FROM subscriptions WHERE organization_id = $1',
+                [organizationId]
+              )
+            : null;
 
-          if (organizationId) {
-            await AuditService.log({
-              organizationId,
-              action: AuditAction.SUBSCRIPTION_CANCELED,
-              entityType: 'SUBSCRIPTION',
-              metadata: { creemSubscriptionId: creemSubId },
-            });
+          // Guard: do not downgrade if org has a different active paid subscription
+          const hasOtherActiveSub =
+            Boolean(existingPaid?.creem_subscription_id) &&
+            Boolean(creemSubId) &&
+            existingPaid!.creem_subscription_id !== creemSubId &&
+            existingPaid!.status === SubscriptionStatus.ACTIVE;
+
+          if (!hasOtherActiveSub) {
+            await db.execute(
+              `UPDATE subscriptions
+               SET status = $1,
+                   plan_tier = 'FREE',
+                   cancel_at_period_end = TRUE,
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE creem_subscription_id = $2 OR (organization_id = $3 AND (creem_subscription_id IS NULL OR creem_subscription_id = $2))`,
+              [SubscriptionStatus.CANCELED, creemSubId, organizationId]
+            );
+
+            if (organizationId) {
+              await WebsiteEntitlementService.syncFromBillingWebhook({
+                organizationId,
+                websiteTier: 'FREE',
+                productFamily: 'UNIFIED',
+                billingStatus: 'CANCELED',
+                creemCustomerId,
+                creemSubscriptionId: creemSubId,
+                creemProductId: productId,
+                cancelAtPeriodEnd: true,
+              });
+              await AuditService.log({
+                organizationId,
+                action: AuditAction.SUBSCRIPTION_CANCELED,
+                entityType: 'SUBSCRIPTION',
+                metadata: { creemSubscriptionId: creemSubId, downgradedTo: 'FREE' },
+              });
+            }
           }
         }
         break;
@@ -710,21 +912,47 @@ export class CreemBillingService {
       case 'subscription.unpaid':
       case 'subscription.expired': {
         if (organizationId || creemSubId) {
-          await db.execute(
-            `UPDATE subscriptions
-             SET status = $1,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE creem_subscription_id = $2 OR (organization_id = $3 AND (creem_subscription_id IS NULL OR creem_subscription_id = $2))`,
-            [SubscriptionStatus.EXPIRED, creemSubId, organizationId]
-          );
+          const existingPaid = organizationId
+            ? await db.getOne<{ id: string; creem_subscription_id: string | null; status: string }>(
+                'SELECT id, creem_subscription_id, status FROM subscriptions WHERE organization_id = $1',
+                [organizationId]
+              )
+            : null;
 
-          if (organizationId) {
-            await AuditService.log({
-              organizationId,
-              action: AuditAction.SUBSCRIPTION_EXPIRED,
-              entityType: 'SUBSCRIPTION',
-              metadata: { creemSubscriptionId: creemSubId },
-            });
+          const hasOtherActiveSub =
+            Boolean(existingPaid?.creem_subscription_id) &&
+            Boolean(creemSubId) &&
+            existingPaid!.creem_subscription_id !== creemSubId &&
+            existingPaid!.status === SubscriptionStatus.ACTIVE;
+
+          if (!hasOtherActiveSub) {
+            await db.execute(
+              `UPDATE subscriptions
+               SET status = $1,
+                   plan_tier = 'FREE',
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE creem_subscription_id = $2 OR (organization_id = $3 AND (creem_subscription_id IS NULL OR creem_subscription_id = $2))`,
+              [SubscriptionStatus.EXPIRED, creemSubId, organizationId]
+            );
+
+            if (organizationId) {
+              await WebsiteEntitlementService.syncFromBillingWebhook({
+                organizationId,
+                websiteTier: 'FREE',
+                productFamily: 'UNIFIED',
+                billingStatus: 'EXPIRED',
+                creemCustomerId,
+                creemSubscriptionId: creemSubId,
+                creemProductId: productId,
+                cancelAtPeriodEnd: true,
+              });
+              await AuditService.log({
+                organizationId,
+                action: AuditAction.SUBSCRIPTION_EXPIRED,
+                entityType: 'SUBSCRIPTION',
+                metadata: { creemSubscriptionId: creemSubId, downgradedTo: 'FREE' },
+              });
+            }
           }
         }
         break;
@@ -829,20 +1057,20 @@ export class CreemBillingService {
       const org = await db.getOne('SELECT id FROM organizations WHERE id = $1 AND is_active = TRUE', [organizationId]);
       if (org) {
         try {
-          sub = await this.createTrialSubscription(organizationId);
+          sub = await this.createFreeSubscription(organizationId);
         } catch {
           // Fall back if cannot create
         }
       }
     }
 
-    const budgetStatus = await AIBudgetService.checkBudget(organizationId);
+    const budgetStatus = await AIBudgetService.checkBudget(organizationId, referenceTime);
 
     if (!sub) {
       return {
         subscription: null,
         isPro: false,
-        planTier: 'TRIAL',
+        planTier: 'FREE',
         daysRemainingInTrial: 0,
         billingConfigured: config.creem.isConfigured,
         aiBudget: {
@@ -859,18 +1087,19 @@ export class CreemBillingService {
     const trialEndMs = new Date(sub.trialEndsAt).getTime();
     const diffDays = Math.max(0, Math.ceil((trialEndMs - now) / (1000 * 60 * 60 * 24)));
 
-    // Auto-update expired trial if trialing without active subscription
+    // Auto-convert expired legacy trial to permanent FREE if trialing without active paid subscription
     const hasActiveSubscription = Boolean(sub.creemSubscriptionId || sub.paddleSubscriptionId);
     if (sub.status === SubscriptionStatus.TRIALING && !hasActiveSubscription && now > trialEndMs) {
       await db.execute(
-        `UPDATE subscriptions SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+        `UPDATE subscriptions SET status = $1, plan_tier = 'FREE', updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
         [SubscriptionStatus.EXPIRED, sub.id]
       );
       sub.status = SubscriptionStatus.EXPIRED;
+      (sub as any).planTier = 'FREE';
     }
 
     // Determine plan tier and paid entitlement
-    let planTier: PlanTier = 'TRIAL';
+    let planTier: PlanTier = 'FREE';
     const rawTier = (sub as any).planTier || (sub as any).plan_tier;
     const resolvedTier = rawTier ? rawTier.toUpperCase() : null;
 
@@ -880,8 +1109,10 @@ export class CreemBillingService {
 
     if (isPaidActive && resolvedTier) {
       planTier = resolvedTier as PlanTier;
-    } else {
+    } else if (sub.status === SubscriptionStatus.TRIALING && diffDays > 0) {
       planTier = 'TRIAL';
+    } else {
+      planTier = 'FREE';
     }
 
     const isTrialActive = sub.status === SubscriptionStatus.TRIALING && diffDays > 0;
@@ -891,7 +1122,7 @@ export class CreemBillingService {
       subscription: sub,
       isPro,
       planTier,
-      daysRemainingInTrial: diffDays,
+      daysRemainingInTrial: isTrialActive ? diffDays : 0,
       billingConfigured: config.creem.isConfigured,
       aiBudget: {
         budgetUsd: budgetStatus.budgetUsd,
@@ -1332,5 +1563,137 @@ export class CreemBillingService {
     }
 
     return { success: true, message: `Handled phone number recurring billing event: ${eventType}` };
+  }
+
+  /**
+   * Handle Creem webhook events for Website Builder plans (WEBSITE_PAID, COMBINED).
+   * Preserves existing receptionist subscriptions and voice-minute allowances.
+   */
+  private static async handleWebsiteEntitlementWebhookEvent(params: {
+    eventType: string;
+    organizationId?: string;
+    creemSubId?: string | null;
+    creemCustomerId?: string | null;
+    productId?: string | null;
+    websitePlanMatch: { websiteTier: WebsitePlanTier; productFamily: ProductFamily } | null;
+    object: any;
+    createdAt?: number | string;
+  }): Promise<{ success: boolean; message: string }> {
+    const { eventType, organizationId, creemSubId, creemCustomerId, productId, websitePlanMatch, object, createdAt } =
+      params;
+
+    if (!organizationId) {
+      console.warn(`[Creem Website Webhook] Missing organizationId for ${eventType} (sub=${creemSubId}). Skipping.`);
+      return { success: true, message: `Skipped ${eventType}: organization not resolved` };
+    }
+
+    const occurredAt = createdAt
+      ? new Date(
+          typeof createdAt === 'number' ? (createdAt > 1e11 ? createdAt : createdAt * 1000) : Date.parse(createdAt)
+        ).toISOString()
+      : new Date().toISOString();
+
+    const periodEndRaw = object?.current_period_end_date || object?.current_period_end;
+    const currentPeriodEnd = periodEndRaw ? new Date(periodEndRaw).toISOString() : null;
+    const subId = (typeof object?.subscription === 'object' ? object?.subscription?.id : object?.subscription) || creemSubId || null;
+
+    switch (eventType) {
+      case 'checkout.completed':
+      case 'subscription.created':
+      case 'subscription.active':
+      case 'subscription.paid':
+      case 'subscription.updated': {
+        const tier = websitePlanMatch?.websiteTier || 'WEBSITE_PAID';
+        const family = websitePlanMatch?.productFamily || 'WEBSITE_ONLY';
+        const res = await WebsiteEntitlementService.syncFromBillingWebhook({
+          organizationId,
+          websiteTier: tier,
+          productFamily: family,
+          billingStatus: 'ACTIVE',
+          creemCustomerId,
+          creemSubscriptionId: subId,
+          creemProductId: productId,
+          cancelAtPeriodEnd: Boolean(object?.cancel_at_period_end),
+          currentPeriodEnd,
+          occurredAt,
+        });
+        if (!res.applied) {
+          return { success: true, message: res.reason || `Ignored out-of-order ${eventType}` };
+        }
+        await AuditService.log({
+          organizationId,
+          action: AuditAction.SUBSCRIPTION_UPDATED,
+          entityType: 'WEBSITE_ENTITLEMENT',
+          metadata: { eventType, websiteTier: tier, productFamily: family, creemSubscriptionId: subId },
+        });
+        break;
+      }
+
+      case 'subscription.scheduled_cancel': {
+        const current = await WebsiteEntitlementService.getEntitlements(organizationId);
+        await WebsiteEntitlementService.syncFromBillingWebhook({
+          organizationId,
+          websiteTier: current.tier,
+          productFamily: current.productFamily,
+          billingStatus: 'SCHEDULED_CANCEL',
+          creemCustomerId,
+          creemSubscriptionId: subId,
+          creemProductId: productId,
+          cancelAtPeriodEnd: true,
+          currentPeriodEnd,
+          occurredAt,
+        });
+        break;
+      }
+
+      case 'subscription.past_due': {
+        const current = await WebsiteEntitlementService.getEntitlements(organizationId);
+        await WebsiteEntitlementService.syncFromBillingWebhook({
+          organizationId,
+          websiteTier: current.tier,
+          productFamily: current.productFamily,
+          billingStatus: 'PAST_DUE',
+          creemCustomerId,
+          creemSubscriptionId: subId,
+          creemProductId: productId,
+          cancelAtPeriodEnd: false,
+          currentPeriodEnd,
+          occurredAt,
+        });
+        break;
+      }
+
+      case 'subscription.canceled':
+      case 'subscription.unpaid':
+      case 'subscription.expired':
+      case 'refund.created': {
+        const refundStatus = object?.status;
+        if (eventType === 'refund.created' && refundStatus && refundStatus !== 'succeeded') {
+          break;
+        }
+        const status = eventType === 'subscription.expired' || eventType === 'subscription.unpaid' ? 'EXPIRED' : 'CANCELED';
+        await WebsiteEntitlementService.syncFromBillingWebhook({
+          organizationId,
+          websiteTier: 'WEBSITE_FREE',
+          productFamily: 'WEBSITE_ONLY',
+          billingStatus: status,
+          creemCustomerId,
+          creemSubscriptionId: subId,
+          creemProductId: productId,
+          cancelAtPeriodEnd: true,
+          currentPeriodEnd,
+          occurredAt,
+        });
+        await AuditService.log({
+          organizationId,
+          action: AuditAction.SUBSCRIPTION_CANCELED,
+          entityType: 'WEBSITE_ENTITLEMENT',
+          metadata: { eventType, downgradedTo: 'WEBSITE_FREE', creemSubscriptionId: subId },
+        });
+        break;
+      }
+    }
+
+    return { success: true, message: `Handled website entitlement event: ${eventType}` };
   }
 }

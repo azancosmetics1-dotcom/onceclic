@@ -550,7 +550,7 @@ export class PaddleBillingService {
       }
     }
 
-    const budgetStatus = await AIBudgetService.checkBudget(organizationId);
+    const budgetStatus = await AIBudgetService.checkBudget(organizationId, referenceTime);
 
     if (!sub) {
       return {

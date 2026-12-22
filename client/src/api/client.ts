@@ -39,6 +39,18 @@ import {
   AdminTrialRecord,
   PreCallIntakeInput,
   VoiceLeadNotificationRecord,
+  WebsiteRecord,
+  WebsiteBusinessInput,
+  WebsiteTheme,
+  GeneratedWebsiteData,
+  WebsiteGenerationJob,
+  WebsitePageRecord,
+  WebsiteRevisionRecord,
+  WebsiteAssetRecord,
+  WebsiteDomainRecord,
+  WebsiteUsageSummary,
+  PublishedWebsiteSnapshot,
+  WebsiteSection,
 } from '@onceclic/shared';
 
 
@@ -998,6 +1010,217 @@ class ApiClient {
     expiresAt: string;
   }> {
     return this.request(`/voice/recordings/${callRecordId}/url`);
+  }
+
+  // ─── AI Website Builder ───────────────────────────────────────────────────
+
+  async getWebsitePrefill(): Promise<{
+    prefill: Partial<WebsiteBusinessInput>;
+    quota: { allowed: boolean; usedInWindow: number; limitInWindow: number; reason?: string };
+  }> {
+    return this.request('/websites/prefill');
+  }
+
+  async getWebsites(): Promise<WebsiteRecord[]> {
+    return this.request('/websites');
+  }
+
+  async getWebsite(id: string): Promise<
+    WebsiteRecord & {
+      jobs?: WebsiteGenerationJob[];
+      pages?: WebsitePageRecord[];
+      revisions?: WebsiteRevisionRecord[];
+      domains?: WebsiteDomainRecord[];
+    }
+  > {
+    return this.request(`/websites/${id}`);
+  }
+
+  async createWebsite(data: {
+    name: string;
+    slug?: string;
+    businessInput?: WebsiteBusinessInput;
+    themeConfig?: Partial<WebsiteTheme>;
+  }): Promise<WebsiteRecord> {
+    return this.request('/websites', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateWebsite(
+    id: string,
+    data: {
+      name?: string;
+      slug?: string;
+      businessInput?: WebsiteBusinessInput | null;
+      themeConfig?: Partial<WebsiteTheme>;
+      generatedSiteData?: GeneratedWebsiteData | null;
+      receptionistEnabled?: boolean;
+      expectedVersion?: number;
+    }
+  ): Promise<WebsiteRecord> {
+    return this.request(`/websites/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async generateWebsite(
+    id: string,
+    businessInput: WebsiteBusinessInput
+  ): Promise<{
+    website: WebsiteRecord;
+    job: WebsiteGenerationJob;
+    quota: { usedInWindow: number; limitInWindow: number };
+  }> {
+    return this.request(`/websites/${id}/generate`, {
+      method: 'POST',
+      body: JSON.stringify({ businessInput }),
+    });
+  }
+
+  async deleteWebsite(id: string): Promise<void> {
+    return this.request(`/websites/${id}`, { method: 'DELETE' });
+  }
+
+  async getWebsiteUsage(): Promise<WebsiteUsageSummary> {
+    return this.request('/websites/usage');
+  }
+
+  async getWebsiteReceptionistStatus(): Promise<{
+    configured: boolean;
+    aiEmployee: { id: string; name: string; roleTitle: string; status: string } | null;
+    standaloneChatEnabled: boolean;
+    hostedChatPath: string;
+    publicBookingPath: string;
+    setupPath: string;
+  }> {
+    return this.request('/websites/receptionist-status');
+  }
+
+  async listWebsiteAssets(): Promise<WebsiteAssetRecord[]> {
+    return this.request('/websites/assets');
+  }
+
+  async uploadWebsiteAsset(data: {
+    websiteId?: string;
+    filename: string;
+    mimeType: string;
+    base64Data: string;
+    altText?: string;
+    width?: number;
+    height?: number;
+  }): Promise<WebsiteAssetRecord> {
+    return this.request('/websites/assets', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async deleteWebsiteAsset(assetId: string): Promise<void> {
+    return this.request(`/websites/assets/${assetId}`, { method: 'DELETE' });
+  }
+
+  async createWebsitePage(
+    websiteId: string,
+    data: {
+      title: string;
+      slug?: string;
+      showInNav?: boolean;
+      seoTitle?: string;
+      seoDescription?: string;
+      ogImageUrl?: string;
+      sections?: WebsiteSection[];
+    }
+  ): Promise<WebsitePageRecord> {
+    return this.request(`/websites/${websiteId}/pages`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateWebsitePage(
+    websiteId: string,
+    pageId: string,
+    patch: {
+      title?: string;
+      slug?: string;
+      showInNav?: boolean;
+      pageOrder?: number;
+      seoTitle?: string;
+      seoDescription?: string;
+      ogImageUrl?: string | null;
+      sections?: WebsiteSection[];
+    }
+  ): Promise<WebsitePageRecord> {
+    return this.request(`/websites/${websiteId}/pages/${pageId}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+  }
+
+  async setHomeWebsitePage(websiteId: string, pageId: string): Promise<WebsitePageRecord[]> {
+    return this.request(`/websites/${websiteId}/pages/${pageId}/set-home`, { method: 'POST' });
+  }
+
+  async deleteWebsitePage(websiteId: string, pageId: string): Promise<void> {
+    return this.request(`/websites/${websiteId}/pages/${pageId}`, { method: 'DELETE' });
+  }
+
+  async listWebsiteRevisions(websiteId: string): Promise<WebsiteRevisionRecord[]> {
+    return this.request(`/websites/${websiteId}/revisions`);
+  }
+
+  async createWebsiteRevision(websiteId: string, kind: 'AUTO' | 'MANUAL' = 'MANUAL'): Promise<WebsiteRevisionRecord> {
+    return this.request(`/websites/${websiteId}/revisions`, {
+      method: 'POST',
+      body: JSON.stringify({ kind }),
+    });
+  }
+
+  async restoreWebsiteRevision(websiteId: string, revisionId: string): Promise<WebsiteRecord> {
+    return this.request(`/websites/${websiteId}/revisions/${revisionId}/restore`, { method: 'POST' });
+  }
+
+  async publishWebsite(websiteId: string): Promise<{ website: WebsiteRecord; revision: WebsiteRevisionRecord }> {
+    return this.request(`/websites/${websiteId}/publish`, { method: 'POST' });
+  }
+
+  async unpublishWebsite(websiteId: string): Promise<WebsiteRecord> {
+    return this.request(`/websites/${websiteId}/unpublish`, { method: 'POST' });
+  }
+
+  async listWebsiteDomains(websiteId: string): Promise<WebsiteDomainRecord[]> {
+    return this.request(`/websites/${websiteId}/domains`);
+  }
+
+  async addWebsiteDomain(websiteId: string, domain: string): Promise<WebsiteDomainRecord> {
+    return this.request(`/websites/${websiteId}/domains`, {
+      method: 'POST',
+      body: JSON.stringify({ domain }),
+    });
+  }
+
+  async verifyWebsiteDomain(websiteId: string, domainId: string): Promise<WebsiteDomainRecord> {
+    return this.request(`/websites/${websiteId}/domains/${domainId}/verify`, { method: 'POST' });
+  }
+
+  async setPrimaryWebsiteDomain(websiteId: string, domainId: string): Promise<WebsiteDomainRecord[]> {
+    return this.request(`/websites/${websiteId}/domains/${domainId}/primary`, { method: 'POST' });
+  }
+
+  async removeWebsiteDomain(websiteId: string, domainId: string): Promise<void> {
+    return this.request(`/websites/${websiteId}/domains/${domainId}`, { method: 'DELETE' });
+  }
+
+  async getPublicSiteBySlug(slug: string): Promise<PublishedWebsiteSnapshot> {
+    return this.request(`/public/sites/by-slug/${encodeURIComponent(slug)}`);
+  }
+
+  async getPublicSiteByHost(host?: string): Promise<PublishedWebsiteSnapshot> {
+    const query = host ? `?host=${encodeURIComponent(host)}` : '';
+    return this.request(`/public/sites/by-host${query}`);
   }
 }
 

@@ -18,6 +18,7 @@ import {
   ExternalLink,
   ShieldCheck,
   X,
+  Globe,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { BrandLogo } from './BrandLogo';
@@ -36,6 +37,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
       heading: 'Overview',
       items: [
         { label: 'Dashboard', path: '/app', icon: LayoutDashboard },
+        { label: 'Website Builder', path: '/app/websites', icon: Globe, badge: 'NEW' },
         { label: 'Analytics', path: '/app/analytics', icon: BarChart3 },
       ],
     },

@@ -85,7 +85,7 @@ export const Contact: React.FC = () => {
             <div className="pt-6 border-t border-white/10 space-y-2">
               <div className="flex items-center gap-2 text-xs text-slate-300">
                 <ShieldCheck className="w-4 h-4 text-[#22D3EE] shrink-0" />
-                <span>14-Day Free Trial &bull; No Credit Card Required</span>
+                <span>Free Plan ($0/month) &bull; No Credit Card Required</span>
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-300">
                 <CheckCircle2 className="w-4 h-4 text-[#A5B4FC] shrink-0" />

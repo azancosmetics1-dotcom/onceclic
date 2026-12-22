@@ -71,13 +71,14 @@ export async function runTrialUsageAndTwoWayVoiceTests() {
   console.log('================================================================\n');
 
   // -------------------------------------------------------------------------
-  // 1. Verify intended plan limits: Trial 199m, Starter 249m, Pro 699m, Business 1199m
+  // 1. Verify intended plan limits: Free 0m, Trial 199m, Starter 199m, Pro 399m, Business 699m
   // -------------------------------------------------------------------------
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.FREE, 0, 'Free must have 0 recurring voice minutes');
   assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.TRIAL, 199, 'Trial must have 199 minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.STARTER, 249, 'Starter must have 249 minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.PRO, 699, 'Pro must have 699 minutes');
-  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.BUSINESS, 1199, 'Business must have 1,199 minutes');
-  console.log('  ✓ 1. Plan limits verified (Trial: 199m, Starter: 249m, Pro: 699m, Business: 1199m)');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.STARTER, 199, 'Starter must have 199 minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.PRO, 399, 'Pro must have 399 minutes');
+  assert.strictEqual(DEFAULT_VOICE_PLAN_LIMITS.BUSINESS, 699, 'Business must have 699 minutes');
+  console.log('  ✓ 1. Plan limits verified (Free: 0m, Trial: 199m, Starter: 199m, Pro: 399m, Business: 699m)');
 
   // -------------------------------------------------------------------------
   // 2. Trial usage at 17.8 / 30 minutes allows a session (even with >5 call records!)
@@ -238,7 +239,7 @@ export async function runTrialUsageAndTwoWayVoiceTests() {
   );
   const paidUsage = await VoiceService.getVoiceUsage(orgPaid.orgId);
   assert.strictEqual(paidUsage.usedMinutes, 5.0, 'Paid plan usage resets and only counts current billing period (5 min, not 20 min)');
-  assert.strictEqual(paidUsage.includedMinutes, 249, 'Starter plan includedMinutes = 249');
+  assert.strictEqual(paidUsage.includedMinutes, 199, 'Starter plan includedMinutes = 199');
   console.log('  ✓ 6. Trial usage counts full trial total; paid plan usage strictly resets with billing period');
 
   // -------------------------------------------------------------------------

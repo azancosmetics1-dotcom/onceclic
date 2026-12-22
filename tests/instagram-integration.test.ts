@@ -143,6 +143,13 @@ export async function runInstagramIntegrationTests() {
 
   // Update business types in database for accurate testing
   await db.execute(`UPDATE organizations SET business_type = 'Dental Clinic' WHERE id = $1`, [clinicOrgId]);
+  await db.execute(`UPDATE business_settings SET services = $1 WHERE organization_id = $2`, [
+    JSON.stringify([
+      { id: 'srv_ig_teeth', name: 'Teeth Cleaning & Exam', durationMinutes: 30, price: 95, isActive: true },
+      { id: 'srv_ig_consult', name: 'Dental Consultation', durationMinutes: 30, price: 80, isActive: true },
+    ]),
+    clinicOrgId,
+  ]);
   await db.execute(`UPDATE organizations SET business_type = 'Italian Restaurant' WHERE id = $1`, [restaurantOrgId]);
   await db.execute(`UPDATE organizations SET business_type = 'Hair & Beauty Salon' WHERE id = $1`, [salonOrgId]);
 

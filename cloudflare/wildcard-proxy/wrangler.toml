@@ -1,0 +1,13 @@
+name = "onceclic-wildcard-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[vars]
+ORIGIN_HOST = "onceclic.netlify.app"
+ROOT_DOMAIN = "onceclic.com"
+
+# Deploy route on Cloudflare Free (configure in Dashboard or uncomment with your zone):
+# routes = [
+#   { pattern = "*.onceclic.com/*", zone_name = "onceclic.com" }
+# ]

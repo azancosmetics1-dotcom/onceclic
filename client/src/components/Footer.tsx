@@ -88,7 +88,7 @@ export const Footer: React.FC = () => {
               </li>
               <li>
                 <Link to="/signup" className="text-[#A5B4FC] hover:text-white transition font-medium">
-                  Start 14-Day Free Trial
+                  Get Started Free
                 </Link>
               </li>
               <li>

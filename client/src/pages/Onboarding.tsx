@@ -784,11 +784,11 @@ export const Onboarding: React.FC = () => {
             </div>
 
             <div className="space-y-2 max-w-md mx-auto">
-              <h2 className="text-2xl sm:text-3xl font-black text-white">Start Your 14-Day Free Trial</h2>
+              <h2 className="text-2xl sm:text-3xl font-black text-white">Activate Your Free Workspace</h2>
               <div className="inline-flex items-baseline space-x-2">
-                <span className="text-3xl font-black text-[#A5B4FC]">$0</span>
+                <span className="text-3xl font-black text-[#A5B4FC]">$0/mo</span>
                 <span className="text-xs text-slate-400 font-semibold uppercase tracking-wider">
-                  No Credit Card Required
+                  Permanent Free Plan &bull; No Credit Card Required
                 </span>
               </div>
               <p className="text-xs text-slate-400 leading-relaxed pt-1">
@@ -815,7 +815,7 @@ export const Onboarding: React.FC = () => {
                 <span>Website AI Voice, Website Live Chat &amp; Optional Google Calendar Sync</span>
               </div>
               <div className="pt-2 border-t border-white/10 text-[11px] text-slate-400">
-                Includes 199 AI voice minutes during your 14-day free trial. Usage is subject to reasonable-use limits.
+                Includes both AI Website Builder and AI Receptionist access under one unified ONCEClic account.
               </div>
             </div>
 

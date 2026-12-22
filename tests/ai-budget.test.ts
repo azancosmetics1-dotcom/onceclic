@@ -198,16 +198,25 @@ export async function runAIBudgetTests() {
     businessKnowledge: 'Expired Org is open daily 9 AM to 9 PM. Located at 1 Expired Street.',
   });
 
-  // Manually expire the trial by setting trial_ends_at in the past
+  // Permanent FREE does not expire after 14 days, and expired TRIAL transitions to Free AI chat access
   const pastDate = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   await db.execute(
     `UPDATE subscriptions SET trial_ends_at = $1 WHERE organization_id = $2`,
     [pastDate, expOrgId]
   );
 
-  const expStatus = await AIBudgetService.checkBudget(expOrgId);
-  if (expStatus.allowed || !expStatus.isExpired) {
-    throw new Error('Expired trial must block AI generation with isExpired=true.');
+  const freeStatus = await AIBudgetService.checkBudget(expOrgId);
+  if (!freeStatus.allowed || freeStatus.isExpired) {
+    throw new Error('Permanent FREE plan must remain allowed and not expire after 14 days.');
   }
-  console.log('  ✓ 10. Trial expiration blocks continued trial AI usage');
+
+  await db.execute(
+    `UPDATE subscriptions SET plan_tier = 'TRIAL', status = 'TRIALING', trial_ends_at = $1 WHERE organization_id = $2`,
+    [pastDate, expOrgId]
+  );
+  const expTrialStatus = await AIBudgetService.checkBudget(expOrgId);
+  if (!expTrialStatus.allowed || expTrialStatus.isExpired) {
+    throw new Error('Expired legacy trial must transition to permanent Free AI chat access.');
+  }
+  console.log('  ✓ 10. Permanent FREE non-expiry and expired trial Free-tier transition verified');
 }

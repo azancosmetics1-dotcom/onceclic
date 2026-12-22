@@ -79,7 +79,7 @@ export const AIReceptionistPublic: React.FC = () => {
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
               <Link to="/signup" className="oc-btn-primary px-7 py-3.5 text-sm">
-                <span>Start 14-Day Free Trial</span>
+                <span>Get Started Free</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link to="/pricing" className="oc-btn-secondary-dark px-7 py-3.5 text-sm">
@@ -174,7 +174,7 @@ export const AIReceptionistPublic: React.FC = () => {
 
             <div className="flex flex-wrap gap-3 pt-2">
               <Link to="/signup" className="oc-btn-primary px-6 py-3 text-sm">
-                <span>Start 14-Day Free Trial</span>
+                <span>Get Started Free</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link to="/pricing" className="oc-btn-secondary-dark px-6 py-3 text-sm">

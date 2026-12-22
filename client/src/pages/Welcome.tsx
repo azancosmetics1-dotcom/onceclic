@@ -58,7 +58,7 @@ export const Welcome: React.FC = () => {
               Welcome to {planMeta.name}
             </h1>
             <p className="text-sm text-[#64748B] max-w-md mx-auto">
-              Your 14-day free trial is active. Your Website AI Receptionist is ready to answer enquiries and schedule appointments.
+              Your ONCEClic workspace is active. Build your AI-powered website and connect your AI Receptionist in one place.
             </p>
           </div>
 
@@ -80,8 +80,8 @@ export const Welcome: React.FC = () => {
 
             <div className="space-y-2 text-xs text-[#64748B]">
               <div className="flex justify-between">
-                <span>Trial Period:</span>
-                <span className="font-semibold text-[#080D1B]">14 Days Free ($0.00)</span>
+                <span>Current Plan:</span>
+                <span className="font-semibold text-[#080D1B]">{planMeta.name} (${planMeta.priceUsd}.00 / month)</span>
               </div>
               <div className="flex justify-between">
                 <span>Recurring Billing:</span>

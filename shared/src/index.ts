@@ -898,8 +898,183 @@ export interface TrialEligibilityResponse {
 
 export type AIUsageStatus = 'AVAILABLE' | 'LIMITED' | 'LIMIT_REACHED';
 
-export type PlanTier = 'TRIAL' | 'STARTER' | 'PRO' | 'BUSINESS';
+export type UnifiedPlanTier = 'FREE' | 'STARTER' | 'PRO' | 'BUSINESS';
+export type PlanTier = 'TRIAL' | UnifiedPlanTier;
 export type PaidPlanTier = 'STARTER' | 'PRO' | 'BUSINESS';
+
+export interface UnifiedPlanEntitlements {
+  tier: UnifiedPlanTier;
+  name: string;
+  priceUsd: number;
+  billingPeriod: 'month';
+  voiceMinutes: number;
+  maxWebsites: number;
+  maxPagesPerSite: number;
+  dailyAiGenerations: number;
+  monthlyAiGenerations: number;
+  maxStorageBytes: number;
+  maxUploadBytes: number;
+  customDomainAllowed: boolean;
+  maxCustomDomains: number;
+  removeBrandingAllowed: boolean;
+  advancedEditorAllowed: boolean;
+  aiReceptionistIncluded: boolean;
+  aiChatIncluded: boolean;
+  bookingIncluded: boolean;
+  googleCalendarIncluded: boolean;
+  seoLevel: 'basic' | 'advanced';
+  analyticsIncluded: boolean;
+  supportLevel: 'community' | 'standard' | 'priority' | 'dedicated_priority';
+  highlight?: boolean;
+  badge?: string;
+  features: string[];
+}
+
+export const UNIFIED_PLANS: Record<UnifiedPlanTier, UnifiedPlanEntitlements> = {
+  FREE: {
+    tier: 'FREE',
+    name: 'Free',
+    priceUsd: 0,
+    billingPeriod: 'month',
+    voiceMinutes: 0,
+    maxWebsites: 1,
+    maxPagesPerSite: 3,
+    dailyAiGenerations: 10,
+    monthlyAiGenerations: 30,
+    maxStorageBytes: 25 * 1024 * 1024, // 25 MB
+    maxUploadBytes: 2 * 1024 * 1024, // 2 MB
+    customDomainAllowed: false,
+    maxCustomDomains: 0,
+    removeBrandingAllowed: false,
+    advancedEditorAllowed: true,
+    aiReceptionistIncluded: true,
+    aiChatIncluded: true,
+    bookingIncluded: true,
+    googleCalendarIncluded: false,
+    seoLevel: 'basic',
+    analyticsIncluded: false,
+    supportLevel: 'community',
+    features: [
+      'Permanent Monthly Free Plan',
+      '1 AI-Powered Business Website',
+      'Up to 3 Pages & 30 AI Generations / month',
+      'Visual Website Editor & Responsive Preview',
+      'Free ONCEClic Subdomain (*.onceclic.com)',
+      '25 MB Media Storage',
+      'AI Receptionist Chat Widget & Lead Capture',
+      'Basic Appointment Booking',
+      'Includes ONCEClic Branding',
+    ],
+  },
+  STARTER: {
+    tier: 'STARTER',
+    name: 'Starter',
+    priceUsd: 19,
+    billingPeriod: 'month',
+    voiceMinutes: 199,
+    maxWebsites: 2,
+    maxPagesPerSite: 10,
+    dailyAiGenerations: 15,
+    monthlyAiGenerations: 100,
+    maxStorageBytes: 250 * 1024 * 1024, // 250 MB
+    maxUploadBytes: 5 * 1024 * 1024, // 5 MB
+    customDomainAllowed: true,
+    maxCustomDomains: 1,
+    removeBrandingAllowed: true,
+    advancedEditorAllowed: true,
+    aiReceptionistIncluded: true,
+    aiChatIncluded: true,
+    bookingIncluded: true,
+    googleCalendarIncluded: true,
+    seoLevel: 'basic',
+    analyticsIncluded: true,
+    supportLevel: 'standard',
+    features: [
+      '2 AI-Powered Business Websites',
+      'Up to 10 Pages / site & 100 AI Generations / mo',
+      '1 Custom Domain Connection',
+      'Remove ONCEClic Branding',
+      '250 MB Media Storage',
+      '199 AI Voice Minutes / month',
+      'Website AI Voice & Chat Receptionist',
+      'Appointment Booking & Lead Capture',
+      'Owner Email Notifications & Basic SEO',
+    ],
+  },
+  PRO: {
+    tier: 'PRO',
+    name: 'Pro',
+    priceUsd: 49,
+    billingPeriod: 'month',
+    voiceMinutes: 399,
+    maxWebsites: 5,
+    maxPagesPerSite: 20,
+    dailyAiGenerations: 30,
+    monthlyAiGenerations: 250,
+    maxStorageBytes: 500 * 1024 * 1024, // 500 MB
+    maxUploadBytes: 5 * 1024 * 1024, // 5 MB
+    customDomainAllowed: true,
+    maxCustomDomains: 5,
+    removeBrandingAllowed: true,
+    advancedEditorAllowed: true,
+    aiReceptionistIncluded: true,
+    aiChatIncluded: true,
+    bookingIncluded: true,
+    googleCalendarIncluded: true,
+    seoLevel: 'advanced',
+    analyticsIncluded: true,
+    supportLevel: 'priority',
+    highlight: true,
+    badge: 'Most Popular',
+    features: [
+      '5 AI-Powered Business Websites',
+      'Up to 20 Pages / site & 250 AI Generations / mo',
+      'Up to 5 Custom Domain Connections',
+      '500 MB Media Storage',
+      '399 AI Voice Minutes / month',
+      'Advanced AI Receptionist & Hosted Chat',
+      'Appointment Booking & Lead Management',
+      'Google Calendar Sync & Website Analytics',
+      'Advanced SEO & Priority Support',
+    ],
+  },
+  BUSINESS: {
+    tier: 'BUSINESS',
+    name: 'Business',
+    priceUsd: 99,
+    billingPeriod: 'month',
+    voiceMinutes: 699,
+    maxWebsites: 15,
+    maxPagesPerSite: 50,
+    dailyAiGenerations: 60,
+    monthlyAiGenerations: 600,
+    maxStorageBytes: 2 * 1024 * 1024 * 1024, // 2 GB
+    maxUploadBytes: 10 * 1024 * 1024, // 10 MB
+    customDomainAllowed: true,
+    maxCustomDomains: 15,
+    removeBrandingAllowed: true,
+    advancedEditorAllowed: true,
+    aiReceptionistIncluded: true,
+    aiChatIncluded: true,
+    bookingIncluded: true,
+    googleCalendarIncluded: true,
+    seoLevel: 'advanced',
+    analyticsIncluded: true,
+    supportLevel: 'dedicated_priority',
+    features: [
+      '15 AI-Powered Business Websites',
+      'Up to 50 Pages / site & 600 AI Generations / mo',
+      'Up to 15 Custom Domain Connections',
+      '2 GB Media Storage',
+      '699 AI Voice Minutes / month',
+      'Advanced Receptionist & Booking Configuration',
+      'Google Calendar Sync & Advanced Analytics',
+      'Advanced SEO & Dedicated Priority Support',
+    ],
+  },
+};
+
+export const PUBLIC_PLAN_TIERS: readonly UnifiedPlanTier[] = ['FREE', 'STARTER', 'PRO', 'BUSINESS'] as const;
 
 export interface PlanDetails {
   id: PlanTier;
@@ -917,6 +1092,16 @@ export interface PlanDetails {
 }
 
 export const SUBSCRIPTION_PLANS: Record<PlanTier, PlanDetails> = {
+  FREE: {
+    id: 'FREE',
+    name: UNIFIED_PLANS.FREE.name,
+    priceUsd: UNIFIED_PLANS.FREE.priceUsd,
+    billingPeriod: 'month',
+    voiceMinutes: UNIFIED_PLANS.FREE.voiceMinutes,
+    maxPhoneNumbers: 0,
+    maxMonthlyCalls: 0,
+    features: UNIFIED_PLANS.FREE.features,
+  },
   TRIAL: {
     id: 'TRIAL',
     name: '14-Day Free Trial',
@@ -926,79 +1111,44 @@ export const SUBSCRIPTION_PLANS: Record<PlanTier, PlanDetails> = {
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 5,
     features: [
-      '199 AI Voice Minutes (trial)',
-      'Website AI Voice Receptionist',
-      'Website Live Chat & Pre-Call Intake',
-      'One-Click Website Embed',
-      'Business Knowledge Base',
-      'Native Calendar & Google Calendar Sync',
+      '199 AI Voice Minutes (14-day trial pool)',
+      'AI Website Builder & Subdomain Publishing',
+      'Website AI Voice & Chat Receptionist',
+      'Business Knowledge Base & Native Calendar',
       'No Credit Card Required',
-      'Phone Numbers & PSTN (Coming Soon)',
     ],
   },
   STARTER: {
     id: 'STARTER',
-    name: 'Starter',
-    priceUsd: 19,
+    name: UNIFIED_PLANS.STARTER.name,
+    priceUsd: UNIFIED_PLANS.STARTER.priceUsd,
     billingPeriod: 'month',
-    voiceMinutes: 249,
+    voiceMinutes: UNIFIED_PLANS.STARTER.voiceMinutes,
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 20,
-    features: [
-      '249 AI Voice Minutes / month',
-      'Website AI Voice Receptionist',
-      'Website Live Chat & Pre-Call Intake',
-      'One-Click Website Embed',
-      'Business Knowledge Base',
-      'Native Calendar & Google Calendar Sync',
-      'Dashboard, Conversations & Usage Analytics',
-      'Email Notifications & Unbooked Lead Recovery',
-      'Phone Numbers & PSTN (Coming Soon)',
-    ],
+    features: UNIFIED_PLANS.STARTER.features,
   },
   PRO: {
     id: 'PRO',
-    name: 'ONCEClic Pro',
-    priceUsd: 49,
+    name: UNIFIED_PLANS.PRO.name,
+    priceUsd: UNIFIED_PLANS.PRO.priceUsd,
     billingPeriod: 'month',
-    voiceMinutes: 699,
+    voiceMinutes: UNIFIED_PLANS.PRO.voiceMinutes,
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 50,
     highlight: true,
     badge: 'Most Popular',
-    features: [
-      '699 AI Voice Minutes / month',
-      'Website AI Voice Receptionist',
-      'Website Live Chat & Pre-Call Intake',
-      'One-Click Website Embed',
-      'Business Knowledge Base',
-      'Native Calendar & Google Calendar Sync',
-      'Dashboard, Conversations & Usage Analytics',
-      'Email Notifications & Unbooked Lead Recovery',
-      'Priority Support',
-      'Phone Numbers & PSTN (Coming Soon)',
-    ],
+    features: UNIFIED_PLANS.PRO.features,
   },
   BUSINESS: {
     id: 'BUSINESS',
-    name: 'Business',
-    priceUsd: 99,
+    name: UNIFIED_PLANS.BUSINESS.name,
+    priceUsd: UNIFIED_PLANS.BUSINESS.priceUsd,
     billingPeriod: 'month',
-    voiceMinutes: 1199,
+    voiceMinutes: UNIFIED_PLANS.BUSINESS.voiceMinutes,
     maxPhoneNumbers: 0,
     maxMonthlyCalls: 100,
-    features: [
-      '1,199 AI Voice Minutes / month',
-      'Website AI Voice Receptionist',
-      'Website Live Chat & Pre-Call Intake',
-      'One-Click Website Embed',
-      'Business Knowledge Base',
-      'Native Calendar & Google Calendar Sync',
-      'Dashboard, Conversations & Usage Analytics',
-      'Email Notifications & Unbooked Lead Recovery',
-      'Dedicated Priority Support',
-      'Phone Numbers & PSTN (Coming Soon)',
-    ],
+    features: UNIFIED_PLANS.BUSINESS.features,
   },
 };
 
@@ -1007,6 +1157,7 @@ export const SUBSCRIPTION_PLANS: Record<PlanTier, PlanDetails> = {
  * Single source of truth — used by both backend enforcement and frontend display.
  */
 export const PLAN_PHONE_NUMBER_LIMITS: Record<PlanTier, number> = {
+  FREE: 0,
   TRIAL: 1,
   STARTER: 1,
   PRO: 3,
@@ -1019,6 +1170,7 @@ export const PLAN_PHONE_NUMBER_LIMITS: Record<PlanTier, number> = {
  * Single source of truth — used by both backend enforcement and frontend display.
  */
 export const PLAN_MONTHLY_CALL_LIMITS: Record<PlanTier, number> = {
+  FREE: 0,
   TRIAL: 5,
   STARTER: 20,
   PRO: 50,
@@ -1093,7 +1245,7 @@ export interface CustomerAIStatus {
   allowed: boolean;
   isExpired?: boolean;
   isExceeded?: boolean;
-  plan: 'TRIAL' | 'PRO' | 'INACTIVE';
+  plan: 'TRIAL' | 'PRO' | 'FREE' | 'INACTIVE';
   aiUsageStatus: AIUsageStatus;
   reason?: string;
 }
@@ -1614,21 +1766,22 @@ export interface VoiceCallRecord {
 }
 
 export interface VoicePlanLimit {
-  planTier: 'TRIAL' | 'STARTER' | 'PRO' | 'BUSINESS';
+  planTier: PlanTier;
   includedMinutes: number;
   overageAllowed: boolean;
   overageRatePerMinuteUsd?: number;
 }
 
-export const DEFAULT_VOICE_PLAN_LIMITS: Record<'TRIAL' | 'STARTER' | 'PRO' | 'BUSINESS', number> = {
+export const DEFAULT_VOICE_PLAN_LIMITS: Record<PlanTier, number> = {
+  FREE: 0,
   TRIAL: 199,
-  STARTER: 249,
-  PRO: 699,
-  BUSINESS: 1199,
+  STARTER: 199,
+  PRO: 399,
+  BUSINESS: 699,
 };
 
 export interface CustomerVoiceUsage {
-  planTier: 'TRIAL' | 'STARTER' | 'PRO' | 'BUSINESS';
+  planTier: PlanTier;
   // Minute-based usage (legacy — kept for backward compatibility)
   includedMinutes: number;
   usedMinutes: number;
@@ -2008,3 +2161,5 @@ export function validatePreCallIntakeForm(
     },
   };
 }
+
+export * from './websiteBuilder';

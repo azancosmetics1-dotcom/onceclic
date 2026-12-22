@@ -16,6 +16,7 @@ import {
   DayBusinessHours,
 } from '@onceclic/shared';
 import { PaddleBillingService } from './PaddleBillingService';
+import { CreemBillingService } from './CreemBillingService';
 import { AppointmentService, isGenuineServiceId } from './AppointmentService';
 import { isValidIanaTimezone, normalizeTimezone } from '../utils/timezone';
 import { KnowledgeService } from './KnowledgeService';
@@ -123,7 +124,12 @@ export class AuthService {
     const businessName = workspace.organization.name;
     const slug = workspace.organization.slug;
 
-    // If onboarding data was provided inline during registration, initialize knowledge & trial post-commit
+    // Provision permanent FREE subscription on signup
+    await CreemBillingService.createFreeSubscription(orgId).catch((err: any) => {
+      console.warn(`[AuthService] Deferred Free subscription creation for org ${orgId}:`, err?.message || err);
+    });
+
+    // If onboarding data was provided inline during registration, initialize knowledge post-commit
     if (hasOnboardingData && email) {
       try {
         await KnowledgeService.addSource({
@@ -133,11 +139,6 @@ export class AuthService {
           rawContent: params.businessKnowledge!.trim(),
           userId,
         });
-
-        const eligibility = await TrialService.checkEligibility(email);
-        if (eligibility.eligible) {
-          await TrialService.redeemTrial({ userId, organizationId: orgId, email });
-        }
       } catch (postErr) {
         // Compensate if optional inline onboarding fails so user isn't left in broken state
         await db.execute('DELETE FROM organizations WHERE id = $1', [orgId]).catch(() => {});
@@ -430,28 +431,25 @@ export class AuthService {
       throw new Error('Failed to index business knowledge. Please try submitting again.');
     }
 
-    // 6. Start 14-Day Free Trial (idempotent only for this same user+organization if retrying onboarding)
+    // 6. Ensure permanent FREE subscription is active (preserve existing TRIAL or paid subscription if present)
     let trialResult: any = null;
-    if (email) {
-      const existingOrgTrial = await db.getOne<{ user_id: string; organization_id: string; trial_ends_at: string }>(
-        `SELECT user_id, organization_id, trial_ends_at
-         FROM trial_redemptions
-         WHERE normalized_email = $1 AND user_id = $2 AND organization_id = $3`,
-        [normalizeEmail(email), params.userId, params.organizationId]
-      );
-      if (existingOrgTrial) {
-        trialResult = {
-          success: true,
-          trialEndsAt: new Date(existingOrgTrial.trial_ends_at),
-          message: '14-day free trial is already active for this workspace.',
-        };
-      } else {
-        trialResult = await TrialService.redeemTrial({
-          userId: params.userId,
-          organizationId: params.organizationId,
-          email,
-        });
-      }
+    const existingSub = await db.getOne<{ id: string; status: string; plan_tier: string | null; trial_ends_at: string }>(
+      'SELECT id, status, plan_tier, trial_ends_at FROM subscriptions WHERE organization_id = $1',
+      [params.organizationId]
+    );
+    if (!existingSub) {
+      const freeSub = await CreemBillingService.createFreeSubscription(params.organizationId);
+      trialResult = {
+        success: true,
+        trialEndsAt: new Date(freeSub.trialEndsAt),
+        message: 'Permanent Free plan is active for this workspace.',
+      };
+    } else {
+      trialResult = {
+        success: true,
+        trialEndsAt: existingSub.trial_ends_at ? new Date(existingSub.trial_ends_at) : new Date(),
+        message: 'Subscription is active for this workspace.',
+      };
     }
 
     // 7. Auto-provision AI voice receptionist (Gemini Live — no external assistant required)

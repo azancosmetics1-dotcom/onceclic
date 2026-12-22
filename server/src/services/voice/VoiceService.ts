@@ -2459,15 +2459,17 @@ export class VoiceService {
     price_id?: string;
     plan_tier?: string;
     trial_ends_at?: string;
-  } | null): 'TRIAL' | 'STARTER' | 'PRO' | 'BUSINESS' {
+  } | null): 'TRIAL' | 'FREE' | 'STARTER' | 'PRO' | 'BUSINESS' {
     if (!sub) return 'TRIAL';
+    const storedTier = ((sub as any)?.plan_tier || (sub as any)?.planTier || '')?.toUpperCase();
+    if (storedTier === 'FREE') return 'FREE';
+
     const isTrial = sub.status === SubscriptionStatus.TRIALING;
     const isActive = sub.status === SubscriptionStatus.ACTIVE || sub.status === SubscriptionStatus.PAST_DUE;
 
     if (isTrial) return 'TRIAL';
-    if (!isActive) return 'TRIAL';
+    if (!isActive) return storedTier === 'FREE' ? 'FREE' : 'TRIAL';
 
-    const storedTier = ((sub as any)?.plan_tier || (sub as any)?.planTier || '')?.toUpperCase();
     if (storedTier === 'STARTER' || storedTier === 'PRO' || storedTier === 'BUSINESS') {
       return storedTier as 'STARTER' | 'PRO' | 'BUSINESS';
     }
@@ -2494,7 +2496,7 @@ export class VoiceService {
     pendingCount: number;
     totalCount: number;
     limit: number;
-    planTier: 'TRIAL' | 'STARTER' | 'PRO' | 'BUSINESS';
+    planTier: 'TRIAL' | 'FREE' | 'STARTER' | 'PRO' | 'BUSINESS';
   }> {
     const d = database || db;
     const sub = await d.getOne<{
@@ -2563,7 +2565,10 @@ export class VoiceService {
     const isTrial = planTier === 'TRIAL' || sub?.status === SubscriptionStatus.TRIALING;
 
     // ── Minute limits ─────────────────────────────────────────────────────
-    const includedMinutes = config.voice.planLimits[planTier] || DEFAULT_VOICE_PLAN_LIMITS[planTier] || (isTrial ? 199 : 699);
+    const includedMinutes =
+      config.voice.planLimits[planTier] ??
+      DEFAULT_VOICE_PLAN_LIMITS[planTier] ??
+      (isTrial ? 199 : 0);
 
     // ── Call count limits (authoritative phone call ceiling) ───────────────
     const maxMonthlyCalls = PLAN_MONTHLY_CALL_LIMITS[planTier];
@@ -2651,7 +2656,7 @@ export class VoiceService {
 
     const remainingCalls = Math.max(0, maxMonthlyCalls - usedCalls);
     const callPercentageUsed = Math.min(100, Math.round((usedCalls / Math.max(1, maxMonthlyCalls)) * 100));
-    const minuteLimitReached = usedMinutes >= includedMinutes;
+    const minuteLimitReached = includedMinutes <= 0 || usedMinutes >= includedMinutes;
     const callLimitReached = usedCalls >= maxMonthlyCalls;
     const phoneNumberLimitReached = activePhoneNumbers >= maxPhoneNumbers;
 

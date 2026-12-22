@@ -179,7 +179,7 @@ export async function runTrialAndVoiceLimitsTests() {
   console.log('  ✓ 7. Expired trial (>14 days) is rejected from starting session');
 
   // -------------------------------------------------------------------------
-  // 8. Paid plan Starter gets 249 minutes
+  // 8. Paid plan Starter gets 199 minutes
   // -------------------------------------------------------------------------
   const orgStarter = await createTestOrg('starter_plan');
   await db.execute(
@@ -187,13 +187,13 @@ export async function runTrialAndVoiceLimitsTests() {
     [orgStarter.organizationId]
   );
   const usageStarter = await VoiceService.getVoiceUsage(orgStarter.organizationId);
-  assert.strictEqual(usageStarter.includedMinutes, 249, 'Starter plan must receive 249 minutes');
-  assert.strictEqual(usageStarter.remainingMinutes, 249, 'Starter remainingMinutes must equal 249');
+  assert.strictEqual(usageStarter.includedMinutes, 199, 'Starter plan must receive 199 minutes');
+  assert.strictEqual(usageStarter.remainingMinutes, 199, 'Starter remainingMinutes must equal 199');
   assert.strictEqual(usageStarter.planTier, 'STARTER');
-  console.log('  ✓ 8. Paid plan Starter gets 249 minutes');
+  console.log('  ✓ 8. Paid plan Starter gets 199 minutes');
 
   // -------------------------------------------------------------------------
-  // 9. Paid plan Pro gets 699 minutes
+  // 9. Paid plan Pro gets 399 minutes
   // -------------------------------------------------------------------------
   const orgPro = await createTestOrg('pro_plan');
   await db.execute(
@@ -201,13 +201,13 @@ export async function runTrialAndVoiceLimitsTests() {
     [orgPro.organizationId]
   );
   const usagePro = await VoiceService.getVoiceUsage(orgPro.organizationId);
-  assert.strictEqual(usagePro.includedMinutes, 699, 'Pro plan must receive 699 minutes');
-  assert.strictEqual(usagePro.remainingMinutes, 699, 'Pro remainingMinutes must equal 699');
+  assert.strictEqual(usagePro.includedMinutes, 399, 'Pro plan must receive 399 minutes');
+  assert.strictEqual(usagePro.remainingMinutes, 399, 'Pro remainingMinutes must equal 399');
   assert.strictEqual(usagePro.planTier, 'PRO');
-  console.log('  ✓ 9. Paid plan Pro gets 699 minutes');
+  console.log('  ✓ 9. Paid plan Pro gets 399 minutes');
 
   // -------------------------------------------------------------------------
-  // 10. Paid plan Business gets 1,199 minutes
+  // 10. Paid plan Business gets 699 minutes
   // -------------------------------------------------------------------------
   const orgBiz = await createTestOrg('business_plan');
   await db.execute(
@@ -215,10 +215,10 @@ export async function runTrialAndVoiceLimitsTests() {
     [orgBiz.organizationId]
   );
   const usageBiz = await VoiceService.getVoiceUsage(orgBiz.organizationId);
-  assert.strictEqual(usageBiz.includedMinutes, 1199, 'Business plan must receive 1,199 minutes');
-  assert.strictEqual(usageBiz.remainingMinutes, 1199, 'Business remainingMinutes must equal 1,199');
+  assert.strictEqual(usageBiz.includedMinutes, 699, 'Business plan must receive 699 minutes');
+  assert.strictEqual(usageBiz.remainingMinutes, 699, 'Business remainingMinutes must equal 699');
   assert.strictEqual(usageBiz.planTier, 'BUSINESS');
-  console.log('  ✓ 10. Paid plan Business gets 1,199 minutes');
+  console.log('  ✓ 10. Paid plan Business gets 699 minutes');
 
   // -------------------------------------------------------------------------
   // 11. Paid plan minutes hard cap: session blocked when 0 minutes remaining
@@ -228,7 +228,7 @@ export async function runTrialAndVoiceLimitsTests() {
        id, organization_id, provider, provider_call_id, caller_phone, direction,
        started_at, ended_at, duration_seconds, duration_minutes, status, outcome,
        counted_for_limit, created_at
-     ) VALUES ($1, $2, 'mock', $3, '+15551234567', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 14940, 249.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
+     ) VALUES ($1, $2, 'mock', $3, '+15551234567', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 11940, 199.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
     [uuidv4(), orgStarter.organizationId, `call_starter_exhaust_${Date.now()}`]
   );
   const sessionStarterExhausted = await VoiceService.startBrowserVoiceSession(orgStarter.organizationId);
@@ -423,7 +423,7 @@ export async function runTrialAndVoiceLimitsTests() {
   });
   const upgradedUsage = await VoiceService.getVoiceUsage(orgUpgrade.organizationId);
   assert.strictEqual(upgradedUsage.planTier, 'PRO', 'Plan tier must transition to PRO');
-  assert.strictEqual(upgradedUsage.includedMinutes, 699, 'Allowance must be exactly 699 minutes (no stacking with trial 199)');
+  assert.strictEqual(upgradedUsage.includedMinutes, 399, 'Allowance must be exactly 399 minutes (no stacking with trial 199)');
   console.log('  ✓ 23. Upgrade during trial ends trial and replaces allowance with paid plan allowance (no stacking)');
 
   // -------------------------------------------------------------------------
@@ -435,13 +435,13 @@ export async function runTrialAndVoiceLimitsTests() {
     `UPDATE subscriptions SET plan_tier = 'STARTER', status = 'ACTIVE' WHERE organization_id = $1`,
     [orgConcurrent.organizationId]
   );
-  // Consume 248 minutes out of 249 (1 minute left)
+  // Consume 198 minutes out of 199 (1 minute left)
   await db.execute(
     `INSERT INTO voice_call_records (
        id, organization_id, provider, provider_call_id, caller_phone, direction,
        started_at, ended_at, duration_seconds, duration_minutes, status, outcome,
        counted_for_limit, created_at
-     ) VALUES ($1, $2, 'mock', $3, '+15551234567', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 14880, 248.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
+     ) VALUES ($1, $2, 'mock', $3, '+15551234567', 'INBOUND', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 11880, 198.0, 'COMPLETED', 'GENERAL_INQUIRY', TRUE, CURRENT_TIMESTAMP)`,
     [uuidv4(), orgConcurrent.organizationId, `call_concurrent_${Date.now()}`]
   );
   // Start active in-flight call tracking
@@ -461,22 +461,23 @@ export async function runTrialAndVoiceLimitsTests() {
   console.log('  ✓ 24. Concurrent session protection prevents exceeding remaining minute allowance');
 
   // -------------------------------------------------------------------------
-  // 25. Billing config, serialized voice usage, and enforced allowances match (249 / 699 / 1,199)
+  // 25. Billing config, serialized voice usage, and enforced allowances match (0 / 199 / 399 / 699)
   // -------------------------------------------------------------------------
   const customerBillingCfg = toCustomerBillingConfig(config);
   assert.strictEqual(customerBillingCfg.plans.STARTER.priceUsd, 19);
-  assert.strictEqual(customerBillingCfg.plans.STARTER.voiceMinutes, 249);
+  assert.strictEqual(customerBillingCfg.plans.STARTER.voiceMinutes, 199);
   assert.strictEqual(customerBillingCfg.plans.PRO.priceUsd, 49);
-  assert.strictEqual(customerBillingCfg.plans.PRO.voiceMinutes, 699);
+  assert.strictEqual(customerBillingCfg.plans.PRO.voiceMinutes, 399);
   assert.strictEqual(customerBillingCfg.plans.BUSINESS.priceUsd, 99);
-  assert.strictEqual(customerBillingCfg.plans.BUSINESS.voiceMinutes, 1199);
+  assert.strictEqual(customerBillingCfg.plans.BUSINESS.voiceMinutes, 699);
+  assert.strictEqual(SUBSCRIPTION_PLANS.FREE.voiceMinutes, 0);
   assert.strictEqual(SUBSCRIPTION_PLANS.TRIAL.voiceMinutes, 199);
-  assert.strictEqual(SUBSCRIPTION_PLANS.STARTER.voiceMinutes, 249);
-  assert.strictEqual(SUBSCRIPTION_PLANS.PRO.voiceMinutes, 699);
-  assert.strictEqual(SUBSCRIPTION_PLANS.BUSINESS.voiceMinutes, 1199);
+  assert.strictEqual(SUBSCRIPTION_PLANS.STARTER.voiceMinutes, 199);
+  assert.strictEqual(SUBSCRIPTION_PLANS.PRO.voiceMinutes, 399);
+  assert.strictEqual(SUBSCRIPTION_PLANS.BUSINESS.voiceMinutes, 699);
   const serializedFallbackVoice = toCustomerVoiceConfig({ voiceUsage: {} });
-  assert.strictEqual(serializedFallbackVoice.voiceUsage.includedMinutes, 699, 'Default fallback allowance must be 699');
-  console.log('  ✓ 25. Displayed billing/serializer allowances match backend entitlements (199 / 249 / 699 / 1,199)');
+  assert.strictEqual(serializedFallbackVoice.voiceUsage.includedMinutes, 399, 'Default fallback allowance must be 399');
+  console.log('  ✓ 25. Displayed billing/serializer allowances match backend entitlements (0 / 199 / 399 / 699)');
 
   // -------------------------------------------------------------------------
   // 26. No customer-facing AI call-count limits or stale minute claims in UI pages
@@ -494,9 +495,9 @@ export async function runTrialAndVoiceLimitsTests() {
     assert.ok(!/Active\s*\([^)]*calls\)/i.test(src), `${label} must not show Active (... calls)`);
     assert.ok(!/Starter:\s*(?:50|149)\s*min|Pro:\s*(?:200|299)\s*min|Business:\s*(?:500|499)\s*min/i.test(src), `${label} must not contain stale minute copy`);
   }
-  assert.ok(pricingSrc.includes('249 min/mo') && pricingSrc.includes('699 min/mo') && pricingSrc.includes('1,199 min/mo'));
+  assert.ok(pricingSrc.includes('199 min/mo') && pricingSrc.includes('399 min/mo') && pricingSrc.includes('699 min/mo'));
   assert.ok(billingSrc.includes('AI voice minutes per month'));
-  assert.ok(faqSrc.includes('249 AI voice minutes per month') && faqSrc.includes('699 AI voice minutes per month') && faqSrc.includes('1,199 AI voice minutes per month'));
+  assert.ok(faqSrc.includes('199 AI voice minutes/month') && faqSrc.includes('399 AI voice minutes/month') && faqSrc.includes('699 AI voice minutes/month'));
   console.log('  ✓ 26. Customer-facing Pricing, Billing, and FAQ pages show voice minutes only with zero call-count claims');
 
   // -------------------------------------------------------------------------
@@ -532,7 +533,7 @@ export async function runTrialAndVoiceLimitsTests() {
   });
   const usageAfterScheduleCancel = await VoiceService.getVoiceUsage(orgPreserve.organizationId);
   assert.strictEqual(usageAfterScheduleCancel.usedMinutes, 30, 'Scheduled cancel must preserve existing usage without reset');
-  assert.strictEqual(usageAfterScheduleCancel.includedMinutes, 699, 'Pro allowance remains 699 minutes until period end');
+  assert.strictEqual(usageAfterScheduleCancel.includedMinutes, 399, 'Pro allowance remains 399 minutes until period end');
   console.log('  ✓ 27. Scheduled cancel and billing lifecycle preserve existing voice-minute usage');
 
   console.log('\n================================================================');

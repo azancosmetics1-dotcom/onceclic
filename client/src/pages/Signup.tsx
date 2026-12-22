@@ -93,7 +93,7 @@ export const Signup: React.FC = () => {
           <BrandLogo variant="dark" size="lg" />
         </Link>
         <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
-          Start your 14-day free trial
+          Create your ONCEClic account
         </h1>
         <p className="mt-2 text-xs text-slate-400">
           Already have an account?{' '}
@@ -117,7 +117,7 @@ export const Signup: React.FC = () => {
               </span>
             </div>
             <span className="text-[11px] font-semibold text-[#6657F5] bg-[#6657F5]/10 px-2.5 py-0.5 rounded-full border border-[#6657F5]/20 shrink-0">
-              14-Day Cardless Trial
+              Free Plan Included
             </span>
           </div>
 
@@ -258,12 +258,12 @@ export const Signup: React.FC = () => {
             <div className="pt-2 space-y-1.5 text-[#64748B] text-[11px]">
               <div className="flex items-center gap-1.5">
                 <Check className="w-3.5 h-3.5 text-[#6657F5]" />
-                <span>14-Day Free Trial &bull; No credit card required</span>
+                <span>Start Free ($0/month) &bull; No credit card required</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <Check className="w-3.5 h-3.5 text-[#6657F5]" />
                 <span>
-                  ${SUBSCRIPTION_PLANS[selectedPlan]?.priceUsd || 19}/month after trial &bull; Cancel anytime
+                  Upgrade anytime to {SUBSCRIPTION_PLANS[selectedPlan]?.name} (${SUBSCRIPTION_PLANS[selectedPlan]?.priceUsd || 19}/mo)
                 </span>
               </div>
             </div>

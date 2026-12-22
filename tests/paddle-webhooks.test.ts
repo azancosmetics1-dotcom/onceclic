@@ -25,15 +25,15 @@ export async function runPaddleWebhookTests() {
     businessKnowledge: 'Paddle SaaS Test Restaurant is open daily from 9 AM to 9 PM. Address: 1 Paddle Lane.',
   });
 
-  // 1. Initial State: Trialing with Pro access granted
+  // 1. Initial State: Permanent FREE (ACTIVE) without paid voice access
   const subInit = await PaddleBillingService.getSubscription(orgId);
-  if (subInit.subscription?.status !== SubscriptionStatus.TRIALING) {
-    throw new Error(`Expected initial status TRIALING but got ${subInit.subscription?.status}`);
+  if (subInit.subscription?.status !== SubscriptionStatus.ACTIVE) {
+    throw new Error(`Expected initial status ACTIVE (permanent FREE) but got ${subInit.subscription?.status}`);
   }
-  if (!subInit.isPro) {
-    throw new Error(`Expected isPro to be true during initial 7-day trial`);
+  if (subInit.isPro) {
+    throw new Error(`Expected isPro to be false on permanent FREE plan`);
   }
-  console.log('  ✓ New organization starts on 7-Day Trial (TRIALING status with paid access)');
+  console.log('  ✓ New organization starts on permanent FREE (ACTIVE status, non-Pro)');
 
   // 2. Test HMAC Signature Verification
   const testSecret = 'pdl_ntfset_01testsecretkey123456789';

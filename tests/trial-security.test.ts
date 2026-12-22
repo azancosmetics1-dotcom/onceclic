@@ -34,6 +34,9 @@ export async function runTrialSecurityTests() {
     businessKnowledge: 'Security Clinic 1 is open Monday to Friday 9 AM to 5 PM. Address: 1 Security Road.',
   });
 
+  // Explicitly redeem legacy 14-day trial for trial-security testing
+  await TrialService.redeemTrial({ userId: userId1, organizationId: orgId1, email: baseEmail });
+
   const sub1 = await PaddleBillingService.getSubscription(orgId1);
   if (sub1.subscription?.status !== SubscriptionStatus.TRIALING) {
     throw new Error(`Expected status TRIALING on first trial redemption, got ${sub1.subscription?.status}`);

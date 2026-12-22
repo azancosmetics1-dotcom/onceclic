@@ -31,6 +31,8 @@ const Welcome = lazy(() => import('./pages/Welcome').then((m) => ({ default: m.W
 
 const AppLayout = lazy(() => import('./components/AppLayout').then((m) => ({ default: m.AppLayout })));
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
+const WebsitesPage = lazy(() => import('./pages/Websites').then((m) => ({ default: m.WebsitesPage })));
+const WebsiteEditorPage = lazy(() => import('./pages/WebsiteEditor').then((m) => ({ default: m.WebsiteEditorPage })));
 const AnalyticsPage = lazy(() => import('./pages/Analytics').then((m) => ({ default: m.AnalyticsPage })));
 const IntegrationsPage = lazy(() => import('./pages/Integrations').then((m) => ({ default: m.IntegrationsPage })));
 const AIEmployeePage = lazy(() => import('./pages/AIEmployee').then((m) => ({ default: m.AIEmployeePage })));
@@ -46,6 +48,7 @@ const AdminTrialsPage = lazy(() => import('./pages/AdminTrials').then((m) => ({ 
 
 const HostedChat = lazy(() => import('./pages/HostedChat').then((m) => ({ default: m.HostedChat })));
 const PublicBooking = lazy(() => import('./pages/PublicBooking').then((m) => ({ default: m.PublicBooking })));
+const PublicWebsite = lazy(() => import('./pages/PublicWebsite').then((m) => ({ default: m.PublicWebsite })));
 
 const RouteFallback: React.FC = () => (
   <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
@@ -67,11 +70,37 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return <>{children}</>;
 };
 
+const PLATFORM_APP_HOSTS = new Set([
+  'onceclic.com',
+  'www.onceclic.com',
+  'api.onceclic.com',
+  'onceclic.netlify.app',
+  'localhost',
+  '127.0.0.1',
+  '0.0.0.0',
+]);
+
+export function isCustomOrSubdomainHost(hostname: string): boolean {
+  const host = (hostname || '').toLowerCase().trim().replace(/:\d+$/, '');
+  if (!host) return false;
+  if (PLATFORM_APP_HOSTS.has(host)) return false;
+  if (host.endsWith('.netlify.app')) return false;
+  return true;
+}
+
 export const App: React.FC = () => {
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+  const isHostedSiteDomain = isCustomOrSubdomainHost(currentHost);
+
   return (
     <AuthProvider>
       <BrowserRouter>
         <Suspense fallback={<RouteFallback />}>
+          {isHostedSiteDomain ? (
+            <Routes>
+              <Route path="*" element={<PublicWebsite hostMode hostname={currentHost} />} />
+            </Routes>
+          ) : (
           <Routes>
           {/* Public Marketing & Legal */}
           <Route path="/" element={<Home />} />
@@ -128,6 +157,8 @@ export const App: React.FC = () => {
             }
           >
             <Route index element={<Dashboard />} />
+            <Route path="websites" element={<WebsitesPage />} />
+            <Route path="websites/:websiteId/edit" element={<WebsiteEditorPage />} />
             <Route path="analytics" element={<AnalyticsPage />} />
             <Route path="integrations" element={<IntegrationsPage />} />
             <Route path="ai-employee" element={<AIEmployeePage />} />
@@ -148,9 +179,14 @@ export const App: React.FC = () => {
           {/* Public Dedicated Booking & Reservation Page */}
           <Route path="/book/:orgSlug" element={<PublicBooking />} />
 
+          {/* Public Published Website Renderer */}
+          <Route path="/site/:slug" element={<PublicWebsite />} />
+          <Route path="/site/:slug/*" element={<PublicWebsite />} />
+
           {/* Fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          )}
         </Suspense>
       </BrowserRouter>
     </AuthProvider>

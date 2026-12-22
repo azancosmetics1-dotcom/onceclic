@@ -284,11 +284,11 @@ export const AIReceptionistPage: React.FC = () => {
 
   const usage = config?.voiceUsage;
   const rawPlanTier = (usage?.planTier || 'PRO').toUpperCase();
-  const planTier = (['TRIAL', 'STARTER', 'PRO', 'BUSINESS'].includes(rawPlanTier)
+  const planTier = (['FREE', 'TRIAL', 'STARTER', 'PRO', 'BUSINESS'].includes(rawPlanTier)
     ? rawPlanTier
     : 'PRO') as keyof typeof DEFAULT_VOICE_PLAN_LIMITS;
   const usedMinutes = usage?.usedMinutes ?? config?.browserVoiceMinutes ?? 0;
-  const maxMinutes = usage?.includedMinutes ?? (DEFAULT_VOICE_PLAN_LIMITS[planTier] ?? 699);
+  const maxMinutes = usage?.includedMinutes ?? (DEFAULT_VOICE_PLAN_LIMITS[planTier] ?? 399);
   const minutePct = Math.min(100, Math.round((usedMinutes / Math.max(1, maxMinutes)) * 100));
   const isLimitReached = (usage?.remainingMinutes !== undefined && usage.remainingMinutes <= 0) || (usage?.minuteLimitReached ?? false) || (usedMinutes >= maxMinutes);
 

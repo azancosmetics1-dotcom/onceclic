@@ -47,13 +47,13 @@ export async function runPaddlePricingTests() {
   });
 
   const subTrial = await PaddleBillingService.getSubscription(orgId);
-  if (subTrial.subscription?.status !== SubscriptionStatus.TRIALING) {
-    throw new Error(`Expected status TRIALING, got ${subTrial.subscription?.status}`);
+  if (subTrial.subscription?.status !== SubscriptionStatus.ACTIVE) {
+    throw new Error(`Expected initial status ACTIVE (permanent FREE), got ${subTrial.subscription?.status}`);
   }
   if (subTrial.subscription?.paddleSubscriptionId || subTrial.subscription?.paddleCustomerId) {
-    throw new Error('Trial must start with no credit card / Paddle customer ID required');
+    throw new Error('Free plan must start with no credit card / Paddle customer ID required');
   }
-  console.log('  ✓ 4. No credit card required during trial (active without payment method)');
+  console.log('  ✓ 4. No credit card required on permanent Free plan (active without payment method)');
 
   // 4b. Deterministic Date Lifecycle Verification
   // Fresh trial: 2026-01-01T10:00:00Z -> 2026-01-08T10:00:00Z

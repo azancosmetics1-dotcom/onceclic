@@ -216,7 +216,7 @@ export const AIWebsiteBuilder: React.FC = () => {
                 </li>
                 <li className="flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-[#6657F5] shrink-0" />
-                  <span>14-day cardless free trial with 199 AI voice minutes</span>
+                  <span>Permanent Free plan ($0/mo) &bull; Paid plans from $19/mo</span>
                 </li>
               </ul>
             </div>

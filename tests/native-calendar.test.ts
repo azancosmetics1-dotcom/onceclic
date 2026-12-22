@@ -280,6 +280,12 @@ export async function runNativeCalendarTests(): Promise<void> {
     // C. Luna Voice + Public + Dashboard Native Flow & listAppointments Date Filter
     // =========================================================================
     console.log('Test C: Luna voice booking without Google Calendar + public/dashboard shared scheduling + listAppointments date filter');
+    await db.execute(
+      `UPDATE subscriptions
+       SET plan_tier = 'STARTER', status = 'ACTIVE', included_voice_minutes = 199, updated_at = CURRENT_TIMESTAMP
+       WHERE organization_id = $1`,
+      [orgAId]
+    );
     const sess = await DeepgramVoiceAgentService.createSessionTicket({ organizationId: orgAId });
     assert.ok(sess.sessionTicket, 'Session ticket must be created without Google Calendar');
 

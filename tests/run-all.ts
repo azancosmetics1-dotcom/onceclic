@@ -250,6 +250,10 @@ async function runAllTests() {
     await runPreCallIntakeAndLeadRecoveryTests();
     console.log('');
 
+    const { runWebsiteBuilderTests } = await import('./website-builder.test');
+    await runWebsiteBuilderTests();
+    console.log('');
+
     const duration = ((Date.now() - start) / 1000).toFixed(2);
     console.log('====================================================');
     console.log(`  ALL TESTS PASSED SUCCESSFULLY in ${duration}s!`);

@@ -113,12 +113,15 @@ export class TrialService {
         await db.execute(
           `UPDATE subscriptions
            SET status = $1,
-               trial_started_at = $2,
-               trial_ends_at = $3,
+               plan_tier = 'TRIAL',
+               included_voice_minutes = $2,
+               trial_started_at = $3,
+               trial_ends_at = $4,
                updated_at = CURRENT_TIMESTAMP
-           WHERE organization_id = $4`,
+           WHERE organization_id = $5`,
           [
             SubscriptionStatus.TRIALING,
+            config.voice.planLimits.TRIAL,
             trialStartedAt.toISOString(),
             trialEndsAt.toISOString(),
             params.organizationId,
@@ -127,12 +130,13 @@ export class TrialService {
       } else {
         await db.execute(
           `INSERT INTO subscriptions (
-             id, organization_id, status, trial_started_at, trial_ends_at, cancel_at_period_end, created_at, updated_at
-           ) VALUES ($1, $2, $3, $4, $5, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+             id, organization_id, status, plan_tier, included_voice_minutes, trial_started_at, trial_ends_at, cancel_at_period_end, created_at, updated_at
+           ) VALUES ($1, $2, $3, 'TRIAL', $4, $5, $6, FALSE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
           [
             uuidv4(),
             params.organizationId,
             SubscriptionStatus.TRIALING,
+            config.voice.planLimits.TRIAL,
             trialStartedAt.toISOString(),
             trialEndsAt.toISOString(),
           ]

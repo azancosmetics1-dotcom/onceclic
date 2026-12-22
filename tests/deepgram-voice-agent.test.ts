@@ -296,13 +296,13 @@ export async function runDeepgramVoiceAgentTests() {
   console.log('  -> PASS: Trial allowance (199m) hard-blocks new sessions');
 
   // --------------------------------------------------------------------------
-  // Test 13: Paid plan limits (Starter 249, Pro 699, Business 1,199)
+  // Test 13: Paid plan limits (Starter 199, Pro 399, Business 699)
   // --------------------------------------------------------------------------
   console.log('Test 13: Paid plan limits');
-  assert.strictEqual(config.creem.plans.STARTER.voiceMinutes, 249);
-  assert.strictEqual(config.creem.plans.PRO.voiceMinutes, 699);
-  assert.strictEqual(config.creem.plans.BUSINESS.voiceMinutes, 1199);
-  console.log('  -> PASS: Paid plan minutes verified: Starter=249, Pro=699, Business=1199');
+  assert.strictEqual(config.creem.plans.STARTER.voiceMinutes, 199);
+  assert.strictEqual(config.creem.plans.PRO.voiceMinutes, 399);
+  assert.strictEqual(config.creem.plans.BUSINESS.voiceMinutes, 699);
+  console.log('  -> PASS: Paid plan minutes verified: Starter=199, Pro=399, Business=699');
 
   // --------------------------------------------------------------------------
   // Test 14: 420-second session limit & 120-second reminder
@@ -10139,6 +10139,7 @@ export async function runDeepgramVoiceAgentTests() {
       businessName: 'Hudson Wellness Studio',
     });
     const rangeOrgId = rangeReg.organization!.id;
+    await TrialService.redeemTrial({ userId: rangeReg.user.id, organizationId: rangeOrgId, email: rangeOrgEmail });
     const rangeSvcId = `srv_range_${uuidv4().slice(0, 8)}`;
 
     // Pick a deterministic future winter weekday (EST = UTC-5) so EST offset behavior is verified cleanly
@@ -10285,7 +10286,7 @@ export async function runDeepgramVoiceAgentTests() {
       customerEmail: 'blocker@example.com',
       startTime: `${rangeDateStr}T22:00:00.000Z`,
       endTime: `${rangeDateStr}T22:30:00.000Z`,
-      source: 'WEB',
+      source: 'MANUAL',
     });
     const sExact5Blocked = await startRangeSession('exact_5pm_blocked');
     const rExact5Blocked = await ModularVoiceService.handleVoiceTurn({
@@ -10344,6 +10345,7 @@ export async function runDeepgramVoiceAgentTests() {
       businessName: 'Morning Only Dental',
     });
     const morningOrgId = morningOrgReg.organization!.id;
+    await TrialService.redeemTrial({ userId: morningOrgReg.user.id, organizationId: morningOrgId, email: morningOrgReg.user.email });
     const morningSvcId = `srv_morn_${uuidv4().slice(0, 8)}`;
     await db.execute(
       `UPDATE organizations SET timezone = 'America/Chicago', business_type = 'clinic' WHERE id = $1`,
@@ -10432,6 +10434,7 @@ export async function runDeepgramVoiceAgentTests() {
       businessName: 'Lumina Skin Studio',
     });
     const t1Id = t1Reg.organization!.id;
+    await TrialService.redeemTrial({ userId: t1Reg.user.id, organizationId: t1Id, email: t1Reg.user.email });
     const t1SvcId = `srv_t1_${uuidv4().slice(0, 8)}`;
     const t1Svc2Id = `srv_t1b_${uuidv4().slice(0, 8)}`;
     const targetBookDateStr = '2027-02-17'; // Wednesday
@@ -10466,6 +10469,7 @@ export async function runDeepgramVoiceAgentTests() {
       businessName: 'Thames Botanical Spa',
     });
     const t2Id = t2Reg.organization!.id;
+    await TrialService.redeemTrial({ userId: t2Reg.user.id, organizationId: t2Id, email: t2Reg.user.email });
     const t2SvcId = `srv_t2_${uuidv4().slice(0, 8)}`;
     await db.execute(
       `UPDATE organizations SET timezone = 'Europe/London', business_type = 'salon', address = '22 Baker Street, London' WHERE id = $1`,

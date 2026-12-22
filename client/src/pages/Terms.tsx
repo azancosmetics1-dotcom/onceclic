@@ -68,13 +68,13 @@ export const Terms: React.FC = () => {
           </section>
 
           <section className="oc-card-light p-6 sm:p-8 space-y-3">
-            <h2 className="text-lg font-bold text-[#080D1B]">4. Free Trial, Subscriptions &amp; Billing</h2>
+            <h2 className="text-lg font-bold text-[#080D1B]">4. Free Plan, Subscriptions &amp; Billing</h2>
             <div className="space-y-2.5 text-xs sm:text-sm">
               <p>
-                <strong className="text-[#080D1B]">14-Day Free Trial:</strong> All new users receive access to a 14-day free trial ($0.00). No credit card or payment information is required to start the trial. The trial is application-managed and will not automatically charge you.
+                <strong className="text-[#080D1B]">Permanent Free Plan ($0.00/month):</strong> All new users receive access to our permanent Free plan ($0.00/month, no credit card required), including AI Website Builder and AI chat/lead capture within Free limits (0 recurring voice minutes). Legacy 14-day trial accounts retain their original trial terms. Free accounts never automatically charge you.
               </p>
               <p>
-                <strong className="text-[#080D1B]">Paid Subscription Tiers:</strong> Following or during the trial, you may choose to upgrade to one of our monthly subscription tiers: <strong className="text-[#080D1B]">Starter ($19 USD/month)</strong>, <strong className="text-[#080D1B]">Pro ($49 USD/month)</strong>, or <strong className="text-[#080D1B]">Business ($99 USD/month)</strong>.
+                <strong className="text-[#080D1B]">Paid Subscription Tiers:</strong> You may choose to upgrade at any time to one of our monthly subscription tiers with included voice minutes: <strong className="text-[#080D1B]">Starter ($19 USD/month)</strong>, <strong className="text-[#080D1B]">Pro ($49 USD/month)</strong>, or <strong className="text-[#080D1B]">Business ($99 USD/month)</strong>.
               </p>
               <p>
                 <strong className="text-[#080D1B]">Merchant of Record:</strong> Payments, invoicing, and recurring billing for ONCEClic subscriptions are securely processed by <strong className="text-[#080D1B]">Creem</strong>, acting as our Merchant of Record. By upgrading to a paid subscription, you agree to Creem&apos;s checkout terms and policies.
